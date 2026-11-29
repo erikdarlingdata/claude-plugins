@@ -1,0 +1,11 @@
+{
+  "name": "sqlserver-docs-first",
+  "displayName": "SQL Server: Docs First",
+  "version": "1.0.0",
+  "description": "A verifier agent for SQL Server claims. Checks T-SQL syntax, version availability and platform differences (SQL Server, Azure SQL Database, Managed Instance) against Microsoft Learn before Claude recommends them.",
+  "author": { "name": "Erik Darling", "email": "erik@erikdarling.com", "url": "https://erikdarling.com" },
+  "homepage": "https://erikdarling.com",
+  "repository": "https://github.com/erikdarlingdata/claude-plugins",
+  "license": "MIT",
+  "keywords": ["sql-server", "mssql", "tsql", "documentation", "verification", "agent"]
+}

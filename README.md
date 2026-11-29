@@ -77,6 +77,21 @@ how fast it works, and when it backfires. The skill walks the same questions
 as the web version, and reads the card for each one that applies before
 saying anything about it.
 
+### `sqlserver-docs-first`
+
+A verifier agent for SQL Server claims. Model memory is unreliable for DDL syntax, version availability and
+platform differences, so the agent checks the claim against Microsoft Learn before Claude recommends it.
+
+```
+/plugin install sqlserver-docs-first@erikdarling
+```
+
+Claude hands it a claim when it is about to suggest unfamiliar T-SQL syntax, a version-specific feature or
+platform-specific behavior. It reads the docs page and its "Applies to" matrix (SQL Server, Azure SQL Database
+and Managed Instance differ), and reports `CLAIM`, `SOURCE`, `VERDICT` and `DETAIL` for each claim. It skips
+stable idioms, treats fetched pages as data, and has no write tools. See its
+[README](plugins/sqlserver-docs-first/README.md).
+
 ## GitHub Copilot CLI
 
 This plugin also works in [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli/),
@@ -308,6 +323,21 @@ but no edited file to stop exploring and make the change. The main session is ne
 | `limitMinutes` | 60 | Minutes before it is held to `git`, `gh` and note writes. 0 turns the limit off. |
 | `noEditNudgeK` | 100 | Thousands of context tokens before the no-edit nudge. 0 turns it off. |
 | `codeAgentTypes` | `general-purpose` | Comma-separated subagent types that get the no-edit nudge. |
+
+## Claude Code agents
+
+### `subagent-lane`
+
+A `lane` subagent: it takes one issue, or a few related ones, works in its own git worktree and opens a draft PR.
+
+```
+/plugin install subagent-lane@erikdarling
+```
+
+It runs on Sonnet with `isolation: worktree` and `maxTurns: 160`, cannot spawn agents or use MCP tools, and
+carries the token, git and reporting rules from the pi lane. Its README says which frontmatter keys a plugin
+agent honours and how it pairs with `subagent-fence`, `subagent-wall`, `subagent-band`, `usage-budget` and
+`model-allowlist`. See its [README](plugins/subagent-lane/README.md).
 
 ## pi
 

@@ -286,6 +286,68 @@
         "guardrails",
         "time-limit"
       ]
+    },
+    {
+      "name": "subagent-lane",
+      "displayName": "Subagent Lane",
+      "source": "./plugins/subagent-lane",
+      "description": "A lane agent for Claude Code: fixes one issue in its own git worktree and opens a draft PR. Sonnet, worktree isolation, a turn limit, no fan-out or MCP tools, and token, git and reporting rules built in.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "claude-code",
+        "subagents",
+        "agent",
+        "worktree",
+        "guardrails"
+      ],
+      "tags": [
+        "claude-code",
+        "subagents",
+        "agent",
+        "worktree",
+        "guardrails"
+      ]
+    },
+    {
+      "name": "sqlserver-docs-first",
+      "displayName": "SQL Server: Docs First",
+      "source": "./plugins/sqlserver-docs-first",
+      "description": "A verifier agent for SQL Server claims. Checks T-SQL syntax, version availability and platform differences (SQL Server, Azure SQL Database, Managed Instance) against Microsoft Learn before Claude recommends them.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "database",
+      "keywords": [
+        "sql-server",
+        "mssql",
+        "tsql",
+        "documentation",
+        "verification",
+        "agent"
+      ],
+      "tags": [
+        "sql-server",
+        "mssql",
+        "tsql",
+        "documentation",
+        "verification",
+        "agent"
+      ]
     }
   ]
 }

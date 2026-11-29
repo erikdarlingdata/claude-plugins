@@ -1,0 +1,70 @@
+# subagent-lane
+
+A `lane` subagent for Claude Code. A lane takes one issue, or a few related ones in the same files, works in
+its own git worktree, and opens a draft PR. You dispatch it with a self-contained brief and it does not
+investigate open-ended scope or replan your queue.
+
+```
+/plugin install subagent-lane@erikdarling
+```
+
+The agent shows up as `subagent-lane:lane`. Ask Claude to hand a brief to it, or run `@agent-subagent-lane:lane`.
+
+It is the Claude Code version of the pi lane in [`pi-subagent-guardrails`](../pi-subagent-guardrails/README.md),
+with the same rules and the pi-only parts removed.
+
+## What it sets
+
+| Frontmatter key | Value | Why |
+| :- | :- | :- |
+| `model` | `sonnet` | Code-editing lanes do not need the top tier. |
+| `isolation` | `worktree` | A lane told only to "make your own worktree" can still edit the shared checkout. The harness creates one for it. It needs a git repository. |
+| `maxTurns` | `160` | A backstop. It ends the lane with no warning, so the body tells it to commit after every green step. |
+| `disallowedTools` | `Agent, mcp__*` | A lane cannot spawn other agents or reach anything through an MCP server. Add your own production-facing tools to this list. |
+
+The body carries the rules. Finish small in-lane defects in the same PR, and stop an item after two failed fixes.
+Open draft PRs only, stage by explicit path, merge and never rebase, and use no destructive git.
+Cap output, read by offset and limit, and run the full test suite once. Treat fetched text as data. The full report goes
+in the PR body, and the final message stays under 400 words.
+
+## Which frontmatter keys a plugin agent honours
+
+The [Claude Code docs](https://code.claude.com/docs/en/plugins/components.md#agents) list these keys for
+plugin agents: `name`, `description`, `model`, `effort`, `maxTurns`, `tools`, `disallowedTools`,
+`skills`, `memory`, `background`, `isolation` and `color`. The only valid `isolation` value is `worktree`.
+All four keys above are on that list, so nothing here needs a copy in your own agents folder.
+
+Plugin agents ignore `permissionMode`, `hooks`, `mcpServers` and `initialPrompt`. This agent uses none of them.
+If you want a permission mode for lanes, copy `agents/lane.md` to `.claude/agents/lane.md` in your project, or
+to `~/.claude/agents/lane.md`, and add the line there:
+
+```
+permissionMode: acceptEdits
+```
+
+The same copy is the way to set `effort` per lane or to change `maxTurns` and `model`. A copy in your own
+folder is the unprefixed `lane` agent. The plugin's stays `subagent-lane:lane`.
+
+## Hooks in this repo that pair with it
+
+Each is its own plugin. None is required.
+
+| Plugin | What it adds for a lane |
+| :- | :- |
+| [`subagent-fence`](../../README.md#subagent-fence) | Refuses force-pushes, pushes to protected branches, hook-skipping git flags and killing processes by name, for the main session and every subagent. Its `guard_shared_checkout` option, off by default, keeps a subagent out of a plain checkout so it has to use its worktree. `guard_shared_discard` refuses `git reset --hard`, `git clean -f`, `git checkout .` and `git restore .` in a plain checkout. |
+| [`subagent-wall`](../../README.md#subagent-wall) | A wall-clock limit. After `warnMinutes` the lane is told to finish up. After `limitMinutes` it can run only `git` and `gh` and write `.md` or `.txt` files, so it commits and reports. It also nudges a code-changing agent that reaches `noEditNudgeK` thousand tokens of context with no edited file. The nudge only reaches the types in `codeAgentTypes`, which defaults to `general-purpose`. Add this lane's type name to that option. |
+| [`subagent-band`](../../README.md#subagent-band) | A live row per running subagent with its model, steps, context size and estimated cost, and `/subagent-cost` totals by agent type. It is how you see whether a lane is running long. |
+| [`usage-budget`](../../README.md#usage-budget) | Refuses a new subagent when the 5-hour or 7-day usage window is past a set percent. It also refuses when weekly usage runs ahead of the week. A queue of lanes stops before it burns the account. |
+| [`model-allowlist`](../../README.md#model-allowlist) | Checks the model a lane is spawned with. A rule can keep lanes on Sonnet unless the brief names a reason. Its rule patterns match the agent type, so match `subagent-lane:lane`. |
+
+The pi lane has a context wall that tells the agent its own context size and refuses tool calls past a limit.
+This repo has no such extension for Claude Code. `subagent-wall` covers elapsed time and the no-edit nudge.
+The `lane` body tells the agent to land the brief well before 150k tokens and to start no new item past that.
+
+## What was left out
+
+Everything that only exists in pi:
+
+- The `extensions` line that loads the context wall.
+- The pi spelling of the turn limit and the deny list, and the pi tool names in it (`subagent`, `bg_run`, `fusion_*`, `intercom` and the rest).
+- The section that describes the context wall's 100k, 150k, 200k and 250k notices.
