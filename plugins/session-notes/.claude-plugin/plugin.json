@@ -2,7 +2,7 @@
   "name": "session-notes",
   "displayName": "Session Notes",
   "description": "Two skills that carry a session across compaction or a restart: context-save writes a CONTEXT.md (task, decisions, work done and left, pointers, and the state to re-check), and continue reads it with any plan or todo file, git status and git log, then says where to pick up.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": {
     "name": "Erik Darling",
     "email": "erik@erikdarling.com",

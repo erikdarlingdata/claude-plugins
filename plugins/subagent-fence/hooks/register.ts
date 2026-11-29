@@ -103,9 +103,12 @@ async function isSharedCheckout($: EngineInterface, path: unknown, cfg: Config):
   return false
 }
 
-// `git -C <shared checkout> <mutating command>` or `cd <shared checkout> && git <mutating command>`.
+// `git -C <shared checkout> <mutating command>` or `cd <shared checkout> && git <mutating command>`. gitCommands reads
+// global options around `-C`, a quoted folder and an earlier `cd`. The two patterns after it stay for a git command
+// inside another command's text, such as `bash -c "git -C <dir> commit"`, which gitCommands does not see.
 async function sharedGitMutation($: EngineInterface, command: string, cfg: Config): Promise<string | undefined> {
   const found = [
+    ...gitCommands(command).map(c => [c.dir, c.verb] as const),
     ...[...command.matchAll(/\bgit\s+-C\s+["']?([^\s"']+)["']?\s+([a-z-]+)/g)].map(m => [m[1] ?? '', m[2] ?? ''] as const),
     ...[...command.matchAll(/\bcd\s+["']?([^\s"';&|]+)["']?\s*(?:&&|;)\s*git\s+([a-z-]+)/g)].map(m => [m[1] ?? '', m[2] ?? ''] as const),
   ]
@@ -177,11 +180,11 @@ const GIT_SEGMENT = new RegExp(
   String.raw`^\s*(?:env\s+)?(?:[A-Za-z_]\w*=\S*\s+)*(?:timeout\s+\d+\s+)?(?:\S*\/)?git(?:\.exe)?(${GIT_OPTIONS})\s+([a-z][a-z-]*)\b(.*)$`,
 )
 
-// A git command that throws away uncommitted work in a shared checkout, or undefined. The directory is the `git -C` path,
-// else the folder of an earlier `cd` in the command. The event carries no working directory, so a bare `git reset --hard`
-// is not judged. A directory this cannot resolve ($VAR, ~, `cd -`, a relative path, --git-dir, --work-tree) is let
-// through, never guessed.
-async function sharedDiscard($: EngineInterface, command: string, cfg: Config): Promise<string | undefined> {
+// Each git command in a command line with the folder it runs in: the `git -C` path, else the folder of an earlier `cd`
+// in the same line. The event carries no working directory, so a bare git command with neither is skipped. So is one
+// with --git-dir or --work-tree.
+function gitCommands(command: string): { dir: string; verb: string; args: string[] }[] {
+  const found: { dir: string; verb: string; args: string[] }[] = []
   let cd: string | undefined
   for (const seg of command.split(/&&|\|\||[;|\n]/).filter(s => s.trim())) {
     const change = /^\s*cd\s+(?:--\s+)?(?:"([^"]*)"|'([^']*)'|(\S+))\s*$/.exec(seg)
@@ -199,8 +202,19 @@ async function sharedDiscard($: EngineInterface, command: string, cfg: Config): 
     }
     const named = /-C\s+(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(options)
     const dir = named ? (named[1] ?? named[2] ?? named[3]) : cd
-    const what = discardOf(verb, rest.trim().split(/\s+/).filter(Boolean))
-    if (what && dir && await isSharedCheckout($, `${dir}/`, cfg)) {
+    if (dir) {
+      found.push({ dir, verb, args: rest.trim().split(/\s+/).filter(Boolean) })
+    }
+  }
+  return found
+}
+
+// A git command that throws away uncommitted work in a shared checkout, or undefined. A directory this cannot resolve
+// ($VAR, ~, `cd -`, a relative path) is let through, never guessed.
+async function sharedDiscard($: EngineInterface, command: string, cfg: Config): Promise<string | undefined> {
+  for (const { dir, verb, args } of gitCommands(command)) {
+    const what = discardOf(verb, args)
+    if (what && await isSharedCheckout($, `${dir}/`, cfg)) {
       return `${what} in ${dir}`
     }
   }
