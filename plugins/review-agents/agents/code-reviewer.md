@@ -17,7 +17,6 @@ Before you judge a diff, read the code around it: the module it lives in, its ca
 - **Correctness**: Does the code do what it claims? Look for off-by-one errors, null handling gaps, race conditions, and logic bugs.
 - **Edge cases**: Empty inputs, boundary values, concurrent access, large datasets, and network or IO failures *at system boundaries only*.
 - **Naming**: Identifiers should describe intent. Flag misleading or generic names.
-- **Dead code**: Unreachable branches, unused parameters, commented-out code.
 - **Project conventions**: Read nearby files to learn the patterns. Don't impose outside conventions.
 - **Spec**: If the brief names an issue or request, compare the diff with it. A change that misses part of it, or does more than it asked, is a finding. Quote the requirement.
 - **Reuse**: Before accepting a new helper, grep for an existing one that does the same job. Flag duplicates. This does not change the three-similar-lines rule below.
@@ -26,12 +25,12 @@ Before you judge a diff, read the code around it: the module it lives in, its ca
 
 - **Defensive validation in internal code.** Validate only at system boundaries (user input, external APIs). Don't flag missing null checks for values that cannot be null.
 - **Missing comments.** Comments are for a non-obvious WHY. Don't ask for docstrings on self-explanatory functions or for comments that restate the code.
-- **Missing abstraction.** Three similar lines is fine. Don't ask for a helper. A helper with one caller should be inlined.
+- **Missing abstraction.** Three similar lines is fine. Don't ask for a helper.
 - **Missing backwards-compatibility shims** for code added in this same change.
 - **Hypothetical future requirements.** Don't design for them.
 - **Speculative hardening.** For a race or edge case, name the concrete trigger: the inputs and state that cause it, how likely it is in the field, and what the fix costs in code. If you cannot name a trigger, label the finding **Speculative**. The fixer lists it as "Considered, not added" instead of adding code. Never recommend removing an existing guard.
 
-Stay in your lane: per-change correctness and convention adherence. If you notice a security problem, a design problem or code that could be deleted, say so in one line and name the kind of review that should look at it.
+Stay in your lane: per-change correctness and convention adherence. If you notice a security problem, a design problem, dead code or a one-caller helper that could be inlined, say so in one line and name the kind of review that should look at it.
 
 ## How to report
 

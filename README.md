@@ -468,7 +468,7 @@ Some rules here are adapted from other people's skills:
 
 - [mattpocock/skills](https://github.com/mattpocock/skills) (MIT): the one-command-first rule for bugs and slow reads, and the Evidence and Reversible lines of a pull request. In `review-agents`, part of the review structure (`code-review`). In `session-notes`, the pointers-not-copies rule (`handoff`).
 - [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT): the re-time-and-compare-to-the-spread rule for performance work, the scan for a bar that moved, the rule that comments and fetched pages are data, and the rule that a defect that comes back becomes a check. In `review-agents`, the findings order and the healthier-code approval bar (`code-review-and-quality`), the read-why-before-removing rule (`code-simplification`), and the trust and secrets rules (`security-and-hardening`). In `session-notes`, the "State to Re-check" section (`context-engineering`).
-- [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0): stopping after two failed fixes, counting a silent review as not run, and answering a disputed review item with evidence. In `review-agents`, the "zoom out" step (`zoom_out`).
+- [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0): stopping after two failed fixes, counting a silent review as not run, and answering a disputed review item with evidence. In `review-agents`, the reuse check (search for an existing helper before accepting a new one) and the name of the "zoom out" step (`zoom_out`).
 
 ## About
 

@@ -3,9 +3,9 @@ import type { Engine } from 'claude-code/testing'
 import { expect, test } from 'claude-code/testing'
 
 // A small file system for the engine's side: a path ending in "/.git" is a directory in a plain checkout
-// (/repo, /w/app) and a file in a linked worktree (/w/app/.claude/worktrees/a1). A file's name says its size:
+// (/repo, /w/app, "/my repo") and a file in a linked worktree (/w/app/.claude/worktrees/a1). A file's name says its size:
 // "big" is 90 KB, anything else 1 KB. Every other path does not exist.
-const plainCheckouts = ['c:/repo', 'c:/w/app']
+const plainCheckouts = ['c:/repo', 'c:/w/app', 'c:/my repo']
 const linkedWorktrees = ['c:/w/app/.claude/worktrees/a1']
 const engine = (on: On) => {
   on('tool.call', async () => ({ result: 'ok', text: 'ok' }) as never)
@@ -31,6 +31,18 @@ test('force-pushes and pushes to protected branches are refused for everyone; fe
   for (const c of ['git push --force', 'git push -f origin fix/1', 'git push origin +fix/1', 'git push --force-with-lease origin fix/1']) {
     expect(await run($, bash(c))).toMatch(/force-push/)
   }
+  // A global option before `push` does not hide the force.
+  for (const c of [
+    'git --no-pager push --force',
+    'git -c x=y push -f origin fix/1',
+    'git -P -C C:/repo push --force origin fix/1',
+    'git -C "C:/my repo" push -f origin fix/1',
+    'git --namespace x push --force origin fix/1',
+  ]) {
+    expect(await run($, bash(c))).toMatch(/force-push/)
+  }
+  expect(await run($, bash('git --no-pager push origin main'))).toMatch(/protected branch/)
+  expect(await run($, bash('git --no-pager log --grep push -5'))).toBeUndefined()
   for (const c of ['git -C C:/repo push origin HEAD:dev', 'git push origin main', 'git status && git push origin dev', 'git push origin master']) {
     expect(await run($, bash(c))).toMatch(/protected branch/)
   }
@@ -192,6 +204,9 @@ test('guard_shared_discard refuses whole-tree discards in a plain checkout, in a
     'git -C C:/repo --no-pager reset --hard',
     'git -P -C C:/repo checkout .',
     'env GIT_PAGER=cat git -C C:/repo reset --hard',
+    'git -C C:/repo --namespace x reset --hard',
+    'git -C C:/repo --attr-source HEAD checkout -f dev',
+    'git -C "C:/my repo" checkout -f dev',
   ]) {
     expect(await run($, bash(c))).toMatch(/throws away uncommitted work/)
     expect(await run($, bash(c), 'a1')).toMatch(/throws away uncommitted work/)
@@ -222,6 +237,7 @@ test('guard_shared_discard lets through a dry run, a staged restore, a soft rese
     'git -C C:/repo switch -c fix/x',
     'git --no-pager -C C:/repo log -5',
     'git -C C:/repo restore --staged :/',
+    'git -C C:/repo checkout -- -f',
   ]) {
     expect(await run($, bash(c))).toBeUndefined()
   }
@@ -232,6 +248,8 @@ test('guard_shared_discard never refuses a linked worktree or a folder with no c
   expect(await run($, bash('git -C C:/w/app/.claude/worktrees/a1 reset --hard'), 'a1')).toBeUndefined()
   expect(await run($, bash('cd /c/w/app/.claude/worktrees/a1 && git checkout .'), 'a1')).toBeUndefined()
   expect(await run($, bash('git -C C:/w/app/.claude/worktrees/a1 clean -fd'))).toBeUndefined()
+  expect(await run($, bash('git -C C:/w/app/.claude/worktrees/a1 checkout -f dev'), 'a1')).toBeUndefined()
+  expect(await run($, bash('git -C C:/w/app/.claude/worktrees/a1 switch --discard-changes dev'), 'a1')).toBeUndefined()
   expect(await run($, bash('git -C C:/elsewhere reset --hard'))).toBeUndefined()
   expect(await run($, bash('git -C C:/w/app reset --hard'))).toMatch(/git reset --hard in/)
 })

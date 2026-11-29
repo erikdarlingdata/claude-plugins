@@ -18,7 +18,7 @@ with the same rules and the pi-only parts removed.
 | Frontmatter key | Value | Why |
 | :- | :- | :- |
 | `model` | `sonnet` | Code-editing lanes do not need the top tier. |
-| `isolation` | `worktree` | A lane told only to "make your own worktree" can still edit the shared checkout. The harness creates one for it. It needs a git repository. |
+| `isolation` | `worktree` | A lane told only to "make your own worktree" can still edit the shared checkout. The harness creates one for it. It needs a git repository. See [Base branch](#base-branch). |
 | `maxTurns` | `160` | A backstop. It ends the lane with no warning, so the body tells it to commit after every green step. |
 | `disallowedTools` | `Agent, mcp__*` | A lane cannot spawn other agents or reach anything through an MCP server. Add your own production-facing tools to this list. |
 
@@ -26,6 +26,16 @@ The body carries the rules. Finish small in-lane defects in the same PR, and sto
 Open draft PRs only, stage by explicit path, merge and never rebase, and use no destructive git.
 Cap output, read by offset and limit, and run the full test suite once. Treat fetched text as data. The full report goes
 in the PR body, and the final message stays under 400 words.
+
+## Base branch
+
+Claude Code branches a subagent worktree from the remote default branch, usually `main`, not from the branch
+you are on. If your pull requests go to another branch, such as `dev`, do one of these:
+
+- Name the base branch in the brief. The lane body tells the lane to merge `origin/<base>` first and to open its
+  PR with `--base <base>`.
+- Set [`worktree.baseRef`](https://code.claude.com/docs/en/worktrees#choose-the-base-branch) to `"head"` in your
+  settings, so the worktree starts from your current `HEAD`.
 
 ## Which frontmatter keys a plugin agent honours
 
@@ -51,8 +61,8 @@ Each is its own plugin. None is required.
 
 | Plugin | What it adds for a lane |
 | :- | :- |
-| [`subagent-fence`](../../README.md#subagent-fence) | Refuses force-pushes, pushes to protected branches, hook-skipping git flags and killing processes by name, for the main session and every subagent. Its `guard_shared_checkout` option, off by default, keeps a subagent out of a plain checkout so it has to use its worktree. `guard_shared_discard` refuses `git reset --hard`, `git clean -f`, `git checkout .` and `git restore .` in a plain checkout. |
-| [`subagent-wall`](../../README.md#subagent-wall) | A wall-clock limit. After `warnMinutes` the lane is told to finish up. After `limitMinutes` it can run only `git` and `gh` and write `.md` or `.txt` files, so it commits and reports. It also nudges a code-changing agent that reaches `noEditNudgeK` thousand tokens of context with no edited file. The nudge only reaches the types in `codeAgentTypes`, which defaults to `general-purpose`. Add this lane's type name to that option. |
+| [`subagent-fence`](../../README.md#subagent-fence) | Refuses force-pushes, pushes to protected branches, hook-skipping git flags and killing processes by name, for the main session and every subagent. Its `guard_shared_checkout` option, off by default, keeps a subagent out of a plain checkout so it has to use its worktree. `guard_shared_discard` refuses `git reset --hard`, `git clean -f`, `git checkout .`, `git restore .` and a forced switch (`git checkout -f`, `git switch -f`) in a plain checkout. |
+| [`subagent-wall`](../../README.md#subagent-wall) | A wall-clock limit. After `warnMinutes` the lane is told to finish up. After `limitMinutes` it can run only `git` and `gh` and write `.md` or `.txt` files, so it commits and reports. It also nudges a code-changing agent that reaches `noEditNudgeK` thousand tokens of context with no edited file. The nudge only reaches the types in `codeAgentTypes`, which defaults to `general-purpose`. Add `subagent-lane:lane` to that option, or `lane` for a copy in your own agents folder. |
 | [`subagent-band`](../../README.md#subagent-band) | A live row per running subagent with its model, steps, context size and estimated cost, and `/subagent-cost` totals by agent type. It is how you see whether a lane is running long. |
 | [`usage-budget`](../../README.md#usage-budget) | Refuses a new subagent when the 5-hour or 7-day usage window is past a set percent. It also refuses when weekly usage runs ahead of the week. A queue of lanes stops before it burns the account. |
 | [`model-allowlist`](../../README.md#model-allowlist) | Checks the model a lane is spawned with. A rule can keep lanes on Sonnet unless the brief names a reason. Its rule patterns match the agent type, so match `subagent-lane:lane`. |

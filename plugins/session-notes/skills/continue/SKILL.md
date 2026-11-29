@@ -15,7 +15,9 @@ Pick up where the last session or context compaction left off.
    - A `.internal/` subdirectory
    - A `docs/` subdirectory
 
-   Use Glob to search: `**/{CONTEXT,PLAN,TODO,plan,todo}.md`
+   Search only these four places, with one Glob each, such as `{CONTEXT,PLAN,TODO,plan,todo}.md` and `.internal/{CONTEXT,PLAN,TODO,plan,todo}.md`. Don't search the whole tree with `**/`: it also finds the TODO files of vendored packages and dependency folders.
+
+   If the user names a file (`context-save` takes a filename), read that file too.
 
 2. **Read all found files** in parallel.
 

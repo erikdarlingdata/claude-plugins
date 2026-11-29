@@ -31,4 +31,4 @@ The agents set no `effort`. Plugin agents also ignore `hooks`, `mcpServers` and 
 
 ## Credits
 
-The reviewer's severity ordering and "does it leave the code healthier" bar, the simplifier's read-why-before-removing rule and the security reviewer's trust and secrets rules are reworded from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT). The review structure comes in part from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT), and the "zoom out" step from [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0).
+The reviewer's severity ordering and "does it leave the code healthier" bar, the simplifier's read-why-before-removing rule and the security reviewer's trust and secrets rules are reworded from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT). The review structure comes in part from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT), and the reuse check and the name of the "zoom out" step from [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0).
