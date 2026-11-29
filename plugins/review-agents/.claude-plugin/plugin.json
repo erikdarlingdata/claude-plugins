@@ -1,0 +1,15 @@
+{
+  "name": "review-agents",
+  "displayName": "Review Agents",
+  "description": "Three general-purpose review subagents: code-reviewer (correctness, edge cases, spec and reuse), code-simplifier (dead code and over-engineering, report-only by default) and security-reviewer (input sinks, auth, secrets, T-SQL, agent tools). Each is terse and labels findings introduced, pre-existing or speculative.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Erik Darling",
+    "email": "erik@erikdarling.com",
+    "url": "https://erikdarling.com"
+  },
+  "homepage": "https://erikdarling.com",
+  "repository": "https://github.com/erikdarlingdata/claude-plugins",
+  "license": "MIT",
+  "keywords": ["claude-code", "subagents", "code-review", "security-review", "simplification"]
+}

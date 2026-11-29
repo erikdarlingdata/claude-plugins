@@ -286,6 +286,128 @@
         "guardrails",
         "time-limit"
       ]
+    },
+    {
+      "name": "review-agents",
+      "displayName": "Review Agents",
+      "source": "./plugins/review-agents",
+      "description": "Three general-purpose review subagents: code-reviewer, code-simplifier (report-only by default) and security-reviewer. Findings are checked against callers and tests, labelled introduced or pre-existing, and existing guards are never recommended for removal.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "claude-code",
+        "subagents",
+        "code-review",
+        "security-review",
+        "simplification"
+      ],
+      "tags": [
+        "claude-code",
+        "subagents",
+        "code-review",
+        "security-review",
+        "simplification"
+      ]
+    },
+    {
+      "name": "session-notes",
+      "displayName": "Session Notes",
+      "source": "./plugins/session-notes",
+      "description": "context-save writes a CONTEXT.md (task, decisions, pointers, and the state to re-check) and continue reads it with plan and todo files, git status and git log to resume after compaction or a restart.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "claude-code",
+        "handoff",
+        "context",
+        "session",
+        "compaction"
+      ],
+      "tags": [
+        "claude-code",
+        "handoff",
+        "context",
+        "session",
+        "compaction"
+      ]
+    },
+    {
+      "name": "subagent-lane",
+      "displayName": "Subagent Lane",
+      "source": "./plugins/subagent-lane",
+      "description": "A lane agent for Claude Code: fixes one issue in its own git worktree and opens a draft PR. Sonnet, worktree isolation, a turn limit, no fan-out or MCP tools, and token, git and reporting rules built in.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "claude-code",
+        "subagents",
+        "agent",
+        "worktree",
+        "guardrails"
+      ],
+      "tags": [
+        "claude-code",
+        "subagents",
+        "agent",
+        "worktree",
+        "guardrails"
+      ]
+    },
+    {
+      "name": "sqlserver-docs-first",
+      "displayName": "SQL Server: Docs First",
+      "source": "./plugins/sqlserver-docs-first",
+      "description": "A verifier agent for SQL Server claims. Checks T-SQL syntax, version availability and platform differences (SQL Server, Azure SQL Database, Managed Instance) against Microsoft Learn before Claude recommends them.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "database",
+      "keywords": [
+        "sql-server",
+        "mssql",
+        "tsql",
+        "documentation",
+        "verification",
+        "agent"
+      ],
+      "tags": [
+        "sql-server",
+        "mssql",
+        "tsql",
+        "documentation",
+        "verification",
+        "agent"
+      ]
     }
   ]
 }
