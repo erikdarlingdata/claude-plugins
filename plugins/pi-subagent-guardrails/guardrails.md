@@ -30,8 +30,8 @@ wakes is the bill.
 - **One agent per issue is not a plan.** Batch small RELATED issues (same files or subsystem) into ONE agent that
   works them in rank order, sized to finish inside the subagent wall-clock limit (section 4). Measured 2026-09-23: a
   Sonnet lane closed 3–4 related issues in 35–45 minutes. A large or unrelated item gets its own agent.
-- **Size a default-tier lane to about 80 tool calls.** A lane's context grows with every call. On one fleet, every
-  lane that went past 200k tokens had made 90 or more calls, and each was a job with several parts. Split such a job
+- **Size a default-tier lane to about 80 tool calls.** A lane's context grows with every call. Measured 2026-11-28 on one
+  fleet: every lane that went past 200k tokens had made 90 or more calls, and each was a job with several parts. Split such a job
   before dispatch.
 - **Code-editing agents run isolated** (pi and Claude Code: `isolation: "worktree"`). A brief that says "make your own
   worktree" is not enough: 2 of 12 lanes edited the shared checkout anyway. Read-only reviewers need no isolation.
@@ -50,7 +50,7 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 |---|---|---|---|
 | **default** | `openrouter/~anthropic/claude-sonnet-latest` | `sonnet` | Mechanical or narrow work: a one-file fix, a grep-driven audit, a flake investigation, recon, verification. |
 | **top** | `openrouter/~anthropic/claude-opus-latest` | `opus` | Design, security review, or hard debugging only. Name which one in the brief. |
-| small | `openrouter/~openai/gpt-luna-latest` | `haiku` | Pure lookups. (GPT Luna is about 20× cheaper than the default. Use Haiku instead if your provider allows it.) |
+| small | `openrouter/~openai/gpt-luna-latest` | `haiku` | Pure lookups, and text-only edits such as docs (never a build or a test run). (GPT Luna is about 20× cheaper than the default. Use Haiku instead if your provider allows it.) |
 | rare | `openrouter/~anthropic/claude-fable-latest`, or Opus if your provider blocks it | `fable` (Fable 5) | Only these three, named in the brief: a tie-break on a tier-1 security or design PR when Opus review rounds conflict; the validator in a design crew; a short, high-judgment coordinator session. Never a worker, a routine reviewer, or a long-running coordinator. About 2.5× the top tier and 5× the default per token. |
 
 - On pi, the model comes from the agent file (set pi-subagents' `strictAgentFiles: true` so every spawn uses one), or from an explicit
@@ -59,7 +59,7 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 - On pi, a child on any model outside the watchdog's `models.allowed` list (the tiers you use) is **hard-stopped** as
   soon as it starts.
 - A worker escalates to top only for one of the three top-tier reasons, named in its brief.
-- **The small tier never builds or runs tests.** On one fleet, text-only Haiku 5.5 lanes cost about a thirtieth of a
+- **The small tier never builds or runs tests.** Measured 2026-11-28 on one fleet: text-only Haiku 5.5 lanes cost about a thirtieth of a
   default-tier lane. All 4 landed. Two others also built and ran a test. Both came close to or went
   past the 100k-token price step. One failed and needed a default-tier redo and a second review round. A brief that
   builds or tests goes to the default tier.
@@ -120,10 +120,11 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 - **Coordinators don't trust notifications for deadlines.** Set a wall-clock check at each lane's deadline (pi: a
   named `bg_run` `sleep` timer). At every agent report, check that the shared checkout is still clean.
 - **Coordinators do not tend PRs by hand.** Every coordinator turn reads its whole context again, so a coordinator
-  turn costs more than a lane turn. Over one day on one fleet, the coordinator cost about twice as much as its 41
+  turn costs more than a lane turn. Measured over one day (2026-11-28) on one fleet: the coordinator cost about twice as much as its 41
   lanes together. About 60% of its shell calls were CI checks, review checks, merges and log updates. Wait on CI with
   a background script that merges the PR by itself. It merges only when every required check passed, the review
-  approves the current head commit, and the PR can merge. Otherwise it wakes the coordinator. Never give it a PR that
+  approves the current head commit, the branch is up to date with its base (or the repo uses a merge queue), and
+  the PR can merge. Otherwise it wakes the coordinator. Never give it a PR that
   waits on a sign-off from outside CI, such as a performance measurement.
 - **Write a handoff fresh, and do not append to it.** Keep it under ~8 KB.
   An append-only handoff turned into a stale 150-line file that misled the next read.
@@ -161,7 +162,7 @@ Also:
   On 2026-09-23 this caught real defects in 6 of 25 agent PRs, for far less than a revert. A security PR always gets
   review round 1.
 - **Check for a fix before you file a CI failure.** Run `git log` on the failing test's file. Compare the last
-  merge time with the failure times. One issue filed without that check cost a lane run, and the lane found that the
+  merge time with the failure times. Measured 2026-11-28: one issue filed without that check cost a lane run, and the lane found that the
   failure was already fixed.
 - **Agent PRs open as drafts** (`gh pr create --draft`); the coordinator readies each one after verifying it. A draft
   can't be merged from the UI. On 2026-09-23 three PRs opened ready were merged mid-verification, and one put a
