@@ -89,8 +89,8 @@
       "name": "subagent-fence",
       "displayName": "Subagent Fence",
       "source": "./plugins/subagent-fence",
-      "description": "Refuses force-pushes, pushes to protected branches, git commands that skip hooks and kills by process name; optionally bans folders, keeps subagents out of shared checkouts, stops whole-file reads of big files and refuses reset --hard, clean -f and whole-tree checkout or restore in a shared checkout.",
-      "version": "1.1.0",
+      "description": "Refuses force-pushes, pushes to protected branches, git commands that skip hooks and kills by process name; optionally bans folders, keeps subagents out of shared checkouts, stops whole-file reads of big files and refuses reset --hard, clean -f whole-tree checkout or restore, and forced switches in a shared checkout.",
+      "version": "1.1.1",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",

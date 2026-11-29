@@ -180,6 +180,18 @@ test('guard_shared_discard refuses whole-tree discards in a plain checkout, in a
     'cd /c/repo && git reset --hard',
     'cd "C:\\repo" && git status && git restore .',
     'git -c core.autocrlf=false -C C:/repo reset --hard',
+    'git -C C:/repo checkout -f dev',
+    'git -C C:/repo checkout --force dev',
+    'git -C C:/repo checkout -qf dev',
+    'git -C C:/repo switch -f dev',
+    'git -C C:/repo switch --force dev',
+    'git -C C:/repo switch --discard-changes dev',
+    'git -C C:/repo checkout -- ./',
+    'git -C C:/repo restore :/',
+    'git --no-pager -C C:/repo reset --hard',
+    'git -C C:/repo --no-pager reset --hard',
+    'git -P -C C:/repo checkout .',
+    'env GIT_PAGER=cat git -C C:/repo reset --hard',
   ]) {
     expect(await run($, bash(c))).toMatch(/throws away uncommitted work/)
     expect(await run($, bash(c), 'a1')).toMatch(/throws away uncommitted work/)
@@ -205,6 +217,11 @@ test('guard_shared_discard lets through a dry run, a staged restore, a soft rese
     'git -C C:/repo reset',
     'git -C C:/repo status',
     'git -C C:/repo commit -m "reset --hard"',
+    'git -C C:/repo checkout -b fix/x',
+    'git -C C:/repo switch dev',
+    'git -C C:/repo switch -c fix/x',
+    'git --no-pager -C C:/repo log -5',
+    'git -C C:/repo restore --staged :/',
   ]) {
     expect(await run($, bash(c))).toBeUndefined()
   }

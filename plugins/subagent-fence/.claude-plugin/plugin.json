@@ -1,7 +1,7 @@
 {
   "name": "subagent-fence",
   "displayName": "Subagent Fence",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Refuses force-pushes, pushes to protected branches, --no-verify and kills by process name; optionally fences off listed paths, a subagent's edits to a shared checkout and its whole-file reads of large files, and the git commands that discard uncommitted work in a shared checkout",
   "author": { "name": "Erik Darling", "email": "erik@erikdarling.com", "url": "https://erikdarling.com" },
   "homepage": "https://erikdarling.com",
@@ -55,7 +55,7 @@
     "guard_shared_discard": {
       "type": "boolean",
       "title": "Refuse discarding uncommitted work in a shared checkout",
-      "description": "In a plain git checkout (one whose .git is a folder), for the main session and subagents alike, refuse git reset --hard, git clean -f (a dry run is allowed), git checkout . and git restore . (git restore --staged . is allowed). It judges the folder from git -C or an earlier cd in the same command, so a bare git reset --hard is not caught. Work in your own worktree instead. Off by default, because it also stops you doing this in your only checkout.",
+      "description": "In a plain git checkout (one whose .git is a folder), for the main session and subagents alike, refuse git reset --hard, git clean -f (a dry run is allowed), git checkout . and git restore . (git restore --staged . is allowed), and a forced switch: git checkout -f and git switch -f or --discard-changes. It judges the folder from git -C or an earlier cd in the same command, so a bare git reset --hard is not caught. Work in your own worktree instead. Off by default, because it also stops you doing this in your only checkout.",
       "default": false
     },
     "shared_checkout_root": {

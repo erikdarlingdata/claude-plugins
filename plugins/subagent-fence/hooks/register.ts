@@ -128,8 +128,14 @@ function cleanIsForced(args: string[]): boolean {
   return force && !dry
 }
 
-// What a git verb with these arguments throws away, or undefined: reset --hard, a forced clean, checkout of the whole
-// tree (`.`, `-- .`, `<tree> -- .`), restore of the whole tree (not `--staged` alone).
+// A pathspec that names the whole tree: `.`, `./`, `:/` or `:/.`.
+const wholeTree = (args: string[]) => args.some(a => a === '.' || a === './' || a === ':/' || a === ':/.')
+// A short-option group with this letter (`-f`, `-qf`), never a long option or a value.
+const shortFlag = (args: string[], letter: string) => args.some(a => /^-[A-Za-z]+$/.test(a) && a.slice(1).includes(letter))
+
+// What a git verb with these arguments throws away, or undefined: reset --hard, a forced clean, checkout or restore of
+// the whole tree (`.`, `-- .`, `<tree> -- .`, `./`, `:/`; restore not `--staged` alone), and a forced branch switch
+// (`checkout -f`, `switch -f`, `switch --discard-changes`), which drops every uncommitted change in the tree.
 function discardOf(verb: string, args: string[]): string | undefined {
   if (verb === 'reset') {
     return args.includes('--hard') ? 'git reset --hard' : undefined
@@ -138,9 +144,15 @@ function discardOf(verb: string, args: string[]): string | undefined {
     return cleanIsForced(args) ? 'git clean -f' : undefined
   }
   if (verb === 'checkout') {
-    return args.includes('.') ? 'git checkout .' : undefined
+    if (args.includes('--force') || shortFlag(args, 'f')) {
+      return 'git checkout -f'
+    }
+    return wholeTree(args) ? 'git checkout .' : undefined
   }
-  if (verb === 'restore' && args.includes('.')) {
+  if (verb === 'switch') {
+    return args.includes('--force') || args.includes('--discard-changes') || shortFlag(args, 'f') ? 'git switch -f' : undefined
+  }
+  if (verb === 'restore' && wholeTree(args)) {
     const staged = args.includes('--staged') || args.some(a => /^-[A-Za-z]*S[A-Za-z]*$/.test(a))
     const worktree = args.includes('--worktree') || args.some(a => /^-[A-Za-z]*W[A-Za-z]*$/.test(a))
     return !staged || worktree ? 'git restore .' : undefined
@@ -148,7 +160,9 @@ function discardOf(verb: string, args: string[]): string | undefined {
   return undefined
 }
 
-const GIT_SEGMENT = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:timeout\s+\d+\s+)?(?:\S*\/)?git(?:\.exe)?((?:\s+-[Cc]\s+\S+)*)\s+([a-z-]+)\b(.*)$/
+// Global options before the verb: `-C <dir>`, `-c <key=value>`, and any other short or long option (`-P`, `--no-pager`,
+// `--git-dir=<dir>`). An `env` prefix and variable assignments are skipped.
+const GIT_SEGMENT = /^\s*(?:env\s+)?(?:[A-Za-z_]\w*=\S*\s+)*(?:timeout\s+\d+\s+)?(?:\S*\/)?git(?:\.exe)?((?:\s+(?:-[Cc]\s+\S+|-[A-Za-z]|--[a-z][\w-]*(?:=\S+)?))*)\s+([a-z-]+)\b(.*)$/
 
 // A git command that throws away uncommitted work in a shared checkout, or undefined. The directory is the `git -C` path,
 // else the folder of an earlier `cd` in the command. The event carries no working directory, so a bare `git reset --hard`
