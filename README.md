@@ -121,8 +121,8 @@ Four more guards are off until you set them. One bans folders: nothing reads,
 writes or enters them. One keeps a subagent from editing a plain git checkout,
 or running a changing git command there, so it works in its own worktree. One
 refuses, in any session, the git commands that throw away uncommitted work in a
-plain checkout: `git reset --hard`, `git clean -f`, `git checkout .` and
-`git restore .`. It reads the folder from `git -C` or an earlier `cd` in the
+plain checkout: `git reset --hard`, `git clean -f`, `git checkout .`,
+`git restore .`, and a forced switch (`git checkout -f`, `git switch -f`). It reads the folder from `git -C` or an earlier `cd` in the
 same command, so a bare `git reset --hard` is not caught. One stops a subagent
 reading a big text file whole instead of by offset and limit.
 
@@ -135,7 +135,7 @@ reading a big text file whole instead of by offset and limit.
 | `guard_kill_by_name` | on | Refuse killing processes by name |
 | `banned_paths` | none | Folders that nothing reads, writes or enters |
 | `guard_shared_checkout` | off | Keep subagents out of plain git checkouts |
-| `guard_shared_discard` | off | In a plain checkout, refuse `git reset --hard`, `git clean -f` (not a dry run), `git checkout .` and `git restore .` (not `--staged`), in any session. A linked worktree is never refused. Uses `shared_checkout_root` |
+| `guard_shared_discard` | off | In a plain checkout, refuse `git reset --hard`, `git clean -f` (not a dry run), `git checkout .` and `git restore .` (not `--staged`), and `git checkout -f` / `git switch -f` or `--discard-changes`, in any session. A linked worktree is never refused. Uses `shared_checkout_root` |
 | `shared_checkout_root` | empty | Limit the shared-checkout guards to checkouts at or under this folder: the checkout itself or a folder that holds it. Empty detects a plain checkout anywhere: a folder whose `.git` is a directory, where a linked worktree has a `.git` file |
 | `read_limit_bytes` | 0 (off) | Refuse a subagent's `Read` of a text file over this size when it gives no `limit` |
 
