@@ -33,6 +33,15 @@ wakes is the bill.
 - **Size a default-tier lane to about 80 tool calls.** A lane's context grows with every call. Measured 2026-11-28 on one
   fleet: every lane that went past 200k tokens had made 90 or more calls, and each was a job with several parts. Split such a job
   before dispatch.
+- **A tool-call budget in a brief is not a limit, and `max_turns` counts turns, not tool calls.** Some models send
+  several tool calls in one turn. Measured 2026-11-29 on 14 Gemini 4 Neon review runs: 2.5–4.1 calls per turn (up to
+  7), against exactly 1 for Opus. The runs used 16–37 turns, so a 90-turn limit never applied, and 10 of 12 went past
+  the "about 70 tool calls" budget in their brief. On pi, the agent file's `max_turns` also wins over the caller's. Set
+  `max_turns` in each agent file from that model's measured calls per turn, and keep the last turns for the report.
+- **Reviewers search first, then read narrow spans.** The same Gemini runs read 2.5–3× more text than the Opus
+  reviewers (median tool result about 7k characters against 2.5k), and about half of their cost was uncached input.
+  Put this in the reviewer's agent file: search with `rg` or `grep` first, read at most about 120 lines around each
+  hit, do not read a range again, and make at most 2 tool calls per turn.
 - **Code-editing agents run isolated** (pi and Claude Code: `isolation: "worktree"`). A brief that says "make your own
   worktree" is not enough: 2 of 12 lanes edited the shared checkout anyway. Read-only reviewers need no isolation.
 - **Don't spawn for work you can do in a few tool calls:** verification, `gh` checks, a small edit, one read.

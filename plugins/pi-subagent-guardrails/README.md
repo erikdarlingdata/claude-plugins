@@ -86,7 +86,7 @@ Copy [`agents/lane.md`](agents/lane.md) to `~/.pi/agent/agents/lane.md` and disp
 `subagent_type: "lane"`. What it encodes:
 
 - **Model and isolation:** Sonnet, `isolation: worktree` (2 of 12 lanes told to "make your own worktree" edited the
-  shared checkout anyway), and `max_turns: 100`.
+  shared checkout anyway), and `max_turns: 160`, so the context wall stops a lane before the turn limit does.
 - **Git discipline:** draft PRs only, explicit-path staging, and no destructive git.
 - **Token rules:** the dispatch-prompt lines from `guardrails.md`, a 400-word final message, and the full report in
   the PR body.
