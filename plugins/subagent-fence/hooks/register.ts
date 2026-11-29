@@ -53,10 +53,16 @@ function readConfig(options: PluginOptions): Config {
   }
 }
 
+// Global options between `git` and the verb: `-C <dir>` and `-c <key=value>` (the value may be quoted), the long options
+// that take a separate value (`--namespace x`, `--git-dir x`), and any other short or long option (`-P`, `--no-pager`,
+// `--git-dir=<dir>`). No capture groups, so it can sit inside other patterns.
+const GIT_OPTIONS =
+  String.raw`(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--(?:namespace|attr-source|config-env|git-dir|work-tree)\s+\S+|-[A-Za-z]|--[a-z][\w-]*(?:=\S+)?))*`
+
 // Each `git push` in a command: refused when it forces, or names a protected branch as a target.
 function pushProblem(command: string, cfg: Config): string | undefined {
-  for (const m of command.matchAll(/\bgit\b(?:\s+-C\s+\S+)?\s+push\b([^;&|\n]*)/g)) {
-    const words = m[1].trim().split(/\s+/).filter(Boolean)
+  for (const m of command.matchAll(new RegExp(String.raw`\bgit\b${GIT_OPTIONS}\s+push\b([^;&|\n]*)`, 'g'))) {
+    const words = (m[1] ?? '').trim().split(/\s+/).filter(Boolean)
     if (cfg.forcePush && words.some(w => /^(--force|--force-with-lease(=.*)?|--force-if-includes|-[a-zA-Z]*f[a-zA-Z]*)$/.test(w))) {
       return 'a force-push'
     }
@@ -100,8 +106,8 @@ async function isSharedCheckout($: EngineInterface, path: unknown, cfg: Config):
 // `git -C <shared checkout> <mutating command>` or `cd <shared checkout> && git <mutating command>`.
 async function sharedGitMutation($: EngineInterface, command: string, cfg: Config): Promise<string | undefined> {
   const found = [
-    ...[...command.matchAll(/\bgit\s+-C\s+["']?([^\s"']+)["']?\s+([a-z-]+)/g)].map(m => [m[1], m[2]]),
-    ...[...command.matchAll(/\bcd\s+["']?([^\s"';&|]+)["']?\s*(?:&&|;)\s*git\s+([a-z-]+)/g)].map(m => [m[1], m[2]]),
+    ...[...command.matchAll(/\bgit\s+-C\s+["']?([^\s"']+)["']?\s+([a-z-]+)/g)].map(m => [m[1] ?? '', m[2] ?? ''] as const),
+    ...[...command.matchAll(/\bcd\s+["']?([^\s"';&|]+)["']?\s*(?:&&|;)\s*git\s+([a-z-]+)/g)].map(m => [m[1] ?? '', m[2] ?? ''] as const),
   ]
   for (const [dir, verb] of found) {
     if (MUTATING_GIT.has(verb) && await isSharedCheckout($, `${dir}/`, cfg)) {
@@ -130,8 +136,13 @@ function cleanIsForced(args: string[]): boolean {
 
 // A pathspec that names the whole tree: `.`, `./`, `:/` or `:/.`.
 const wholeTree = (args: string[]) => args.some(a => a === '.' || a === './' || a === ':/' || a === ':/.')
-// A short-option group with this letter (`-f`, `-qf`), never a long option or a value.
-const shortFlag = (args: string[], letter: string) => args.some(a => /^-[A-Za-z]+$/.test(a) && a.slice(1).includes(letter))
+// The options of a git verb: the arguments before `--`. A path after `--` may start with `-`.
+const optionsOf = (args: string[]) => (args.includes('--') ? args.slice(0, args.indexOf('--')) : args)
+// A short-option group with this letter (`-f`, `-qf`), never a long option, a value or a path after `--`.
+const shortFlag = (args: string[], letter: string) =>
+  optionsOf(args).some(a => /^-[A-Za-z]+$/.test(a) && a.slice(1).includes(letter))
+// A long option before `--`.
+const longFlag = (args: string[], ...names: string[]) => optionsOf(args).some(a => names.includes(a))
 
 // What a git verb with these arguments throws away, or undefined: reset --hard, a forced clean, checkout or restore of
 // the whole tree (`.`, `-- .`, `<tree> -- .`, `./`, `:/`; restore not `--staged` alone), and a forced branch switch
@@ -144,13 +155,13 @@ function discardOf(verb: string, args: string[]): string | undefined {
     return cleanIsForced(args) ? 'git clean -f' : undefined
   }
   if (verb === 'checkout') {
-    if (args.includes('--force') || shortFlag(args, 'f')) {
+    if (longFlag(args, '--force') || shortFlag(args, 'f')) {
       return 'git checkout -f'
     }
     return wholeTree(args) ? 'git checkout .' : undefined
   }
   if (verb === 'switch') {
-    return args.includes('--force') || args.includes('--discard-changes') || shortFlag(args, 'f') ? 'git switch -f' : undefined
+    return longFlag(args, '--force', '--discard-changes') || shortFlag(args, 'f') ? 'git switch -f' : undefined
   }
   if (verb === 'restore' && wholeTree(args)) {
     const staged = args.includes('--staged') || args.some(a => /^-[A-Za-z]*S[A-Za-z]*$/.test(a))
@@ -160,9 +171,11 @@ function discardOf(verb: string, args: string[]): string | undefined {
   return undefined
 }
 
-// Global options before the verb: `-C <dir>`, `-c <key=value>`, and any other short or long option (`-P`, `--no-pager`,
-// `--git-dir=<dir>`). An `env` prefix and variable assignments are skipped.
-const GIT_SEGMENT = /^\s*(?:env\s+)?(?:[A-Za-z_]\w*=\S*\s+)*(?:timeout\s+\d+\s+)?(?:\S*\/)?git(?:\.exe)?((?:\s+(?:-[Cc]\s+\S+|-[A-Za-z]|--[a-z][\w-]*(?:=\S+)?))*)\s+([a-z-]+)\b(.*)$/
+// One git command: the global options (see GIT_OPTIONS), the verb and its arguments. An `env` prefix and variable
+// assignments are skipped. The verb starts with a letter, so an option is never read as the verb.
+const GIT_SEGMENT = new RegExp(
+  String.raw`^\s*(?:env\s+)?(?:[A-Za-z_]\w*=\S*\s+)*(?:timeout\s+\d+\s+)?(?:\S*\/)?git(?:\.exe)?(${GIT_OPTIONS})\s+([a-z][a-z-]*)\b(.*)$`,
+)
 
 // A git command that throws away uncommitted work in a shared checkout, or undefined. The directory is the `git -C` path,
 // else the folder of an earlier `cd` in the command. The event carries no working directory, so a bare `git reset --hard`
@@ -177,12 +190,16 @@ async function sharedDiscard($: EngineInterface, command: string, cfg: Config): 
       continue
     }
     const m = GIT_SEGMENT.exec(seg)
-    if (!m || /--(git-dir|work-tree)\b/.test(m[1] + m[3])) {
+    if (!m) {
       continue
     }
-    const named = /-C\s+(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(m[1])
+    const [, options = '', verb = '', rest = ''] = m
+    if (/--(git-dir|work-tree)\b/.test(options + rest)) {
+      continue
+    }
+    const named = /-C\s+(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(options)
     const dir = named ? (named[1] ?? named[2] ?? named[3]) : cd
-    const what = discardOf(m[2], m[3].trim().split(/\s+/).filter(Boolean))
+    const what = discardOf(verb, rest.trim().split(/\s+/).filter(Boolean))
     if (what && dir && await isSharedCheckout($, `${dir}/`, cfg)) {
       return `${what} in ${dir}`
     }
