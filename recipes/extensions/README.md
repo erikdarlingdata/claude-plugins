@@ -283,3 +283,11 @@ from $0.143 to $0.081 to $0.090.
   hyperlinks through a terminal path that cannot render them.
 - A write-only output surface needs a self-test. `/linktest` exists because an
   OSC sequence can fail silently while the extension believes it succeeded.
+
+## Scripts
+
+Standalone Python scripts in `recipes/scripts/`, standard library only.
+
+| File | Purpose | Usage |
+| --- | --- | --- |
+| `memory-lint.py` | For Claude Code memory folders (an index plus one markdown file per memory). Counts files no index links, links to missing files, `[[name]]` links that name no file, files missing `name:` or `type:` frontmatter, duplicate names, and an index over its size cap. Never prints file contents | `python memory-lint.py <memory-folder> [--index NAME ...] [--limit BYTES] [--no-wikilinks]` |

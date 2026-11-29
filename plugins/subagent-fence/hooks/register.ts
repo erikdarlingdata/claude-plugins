@@ -28,6 +28,7 @@ type Config = {
   bannedRoots: string[]
   bannedInCommand: RegExp[]
   sharedCheckout: boolean
+  sharedDiscard: boolean
   sharedRoot: string
   readLimitBytes: number
 }
@@ -46,6 +47,7 @@ function readConfig(options: PluginOptions): Config {
     bannedRoots,
     bannedInCommand: bannedRoots.map(root => new RegExp(`(^|[^a-z0-9_.-])${escapeRegex(root)}(?=[/'"\\s;&|)]|$)`)),
     sharedCheckout: flag(options.guard_shared_checkout, false),
+    sharedDiscard: flag(options.guard_shared_discard, false),
     sharedRoot: norm(options.shared_checkout_root),
     readLimitBytes: Number.isFinite(limit) && limit > 0 ? limit : 0,
   }
@@ -109,6 +111,71 @@ async function sharedGitMutation($: EngineInterface, command: string, cfg: Confi
   return undefined
 }
 
+// `git clean` forced without a dry run: -f in any short group or --force, and no -n or --dry-run.
+function cleanIsForced(args: string[]): boolean {
+  let force = false
+  let dry = false
+  for (const t of args) {
+    if (t === '--force') {
+      force = true
+    } else if (t === '--dry-run') {
+      dry = true
+    } else if (/^-[A-Za-z]+$/.test(t)) {
+      force ||= t.slice(1).includes('f')
+      dry ||= t.slice(1).includes('n')
+    }
+  }
+  return force && !dry
+}
+
+// What a git verb with these arguments throws away, or undefined: reset --hard, a forced clean, checkout of the whole
+// tree (`.`, `-- .`, `<tree> -- .`), restore of the whole tree (not `--staged` alone).
+function discardOf(verb: string, args: string[]): string | undefined {
+  if (verb === 'reset') {
+    return args.includes('--hard') ? 'git reset --hard' : undefined
+  }
+  if (verb === 'clean') {
+    return cleanIsForced(args) ? 'git clean -f' : undefined
+  }
+  if (verb === 'checkout') {
+    return args.includes('.') ? 'git checkout .' : undefined
+  }
+  if (verb === 'restore' && args.includes('.')) {
+    const staged = args.includes('--staged') || args.some(a => /^-[A-Za-z]*S[A-Za-z]*$/.test(a))
+    const worktree = args.includes('--worktree') || args.some(a => /^-[A-Za-z]*W[A-Za-z]*$/.test(a))
+    return !staged || worktree ? 'git restore .' : undefined
+  }
+  return undefined
+}
+
+const GIT_SEGMENT = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:timeout\s+\d+\s+)?(?:\S*\/)?git(?:\.exe)?((?:\s+-[Cc]\s+\S+)*)\s+([a-z-]+)\b(.*)$/
+
+// A git command that throws away uncommitted work in a shared checkout, or undefined. The directory is the `git -C` path,
+// else the folder of an earlier `cd` in the command. The event carries no working directory, so a bare `git reset --hard`
+// is not judged. A directory this cannot resolve ($VAR, ~, `cd -`, a relative path, --git-dir, --work-tree) is let
+// through, never guessed.
+async function sharedDiscard($: EngineInterface, command: string, cfg: Config): Promise<string | undefined> {
+  let cd: string | undefined
+  for (const seg of command.split(/&&|\|\||[;|\n]/).filter(s => s.trim())) {
+    const change = /^\s*cd\s+(?:--\s+)?(?:"([^"]*)"|'([^']*)'|(\S+))\s*$/.exec(seg)
+    if (change) {
+      cd = change[1] ?? change[2] ?? change[3]
+      continue
+    }
+    const m = GIT_SEGMENT.exec(seg)
+    if (!m || /--(git-dir|work-tree)\b/.test(m[1] + m[3])) {
+      continue
+    }
+    const named = /-C\s+(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(m[1])
+    const dir = named ? (named[1] ?? named[2] ?? named[3]) : cd
+    const what = discardOf(m[2], m[3].trim().split(/\s+/).filter(Boolean))
+    if (what && dir && await isSharedCheckout($, `${dir}/`, cfg)) {
+      return `${what} in ${dir}`
+    }
+  }
+  return undefined
+}
+
 const deny = (why: string) => ({ deny: `subagent-fence: ${why}` })
 
 export const register: Register = (on, options) => {
@@ -139,6 +206,10 @@ export const register: Register = (on, options) => {
       }
       if (cfg.killByName && KILL_BY_NAME.test(command)) {
         return deny('killing processes by name can kill other sessions\' processes. Kill by PID only.')
+      }
+      const discard = cfg.sharedDiscard ? await sharedDiscard($, command, cfg) : undefined
+      if (discard) {
+        return deny(`${discard} throws away uncommitted work, and other sessions keep theirs in a shared checkout. Work in your own worktree.`)
       }
     }
 
