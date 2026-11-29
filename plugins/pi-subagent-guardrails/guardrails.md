@@ -110,6 +110,7 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   appending forever.
 - **At most 2 adversarial review rounds per PR.** Reviewer agents and multi-model validation calls (`fusion_validate`)
   both count. A third-round finding lands only if it is High, and then as a follow-up issue, not a third round.
+- **A review that returns nothing, or errors, counts as not run, never as clean.** A finding already settled (fixed, or contested and ruled on) stays settled in later rounds unless new code changes it.
 
 ## 4. Session length
 
@@ -160,6 +161,8 @@ Also:
 - The tiers order NEW work. They are never a reason to file a small fix instead of doing it: a gap in something you
   just shipped, or a small in-lane defect (under ~30 minutes), gets fixed now (the "Finish the work" rule).
 - Re-rank at every wave boundary.
+- **Perf work starts with one timing command, before any theory.** Write one command that drives the slow read on seeded data and fails when it runs over the bar. It runs in seconds, gives the same answer every run, and needs nobody watching. Run it before reading code for a cause, and put the command and its output in the PR body. After the fix it passes, and it still fails on the old code. Re-time the way you timed the baseline: same command, same window, same cold or warm cache. Change one thing at a time. A gain inside the run-to-run spread is not a gain: revert it. A faster read that returns different rows or turns a test red is reverted too. Keep one table of your product's time bars. Each row names the check that enforces it, or says "not enforced yet". A bar with a number and no check is a wish.
+- The timing rule is adapted from the `diagnosing-bugs` skill in github.com/mattpocock/skills (MIT license), and the re-time rule from the `performance-optimization` skill in github.com/addyosmani/agent-skills (MIT license).
 - **Verify before arming, cheaply.** The coordinator reads each PR's core product diff and checks the one or two
   invariants an agent most often misses:
   - storage precision (PostgreSQL and DuckDB keep microseconds);
@@ -170,6 +173,7 @@ Also:
 
   On 2026-09-23 this caught real defects in 6 of 25 agent PRs, for far less than a revert. A security PR always gets
   review round 1.
+- **Bar moved.** Scan each diff for a raised timeout or threshold, a new skipped test, a looser assertion, a new warning suppression, or a check or pin that was weakened. Each needs a sentence in the PR body saying why its rule no longer holds, or the PR goes back.
 - **Check for a fix before you file a CI failure.** Run `git log` on the failing test's file. Compare the last
   merge time with the failure times. Measured 2026-11-28: one issue filed without that check cost a lane run, and the lane found that the
   failure was already fixed.
@@ -203,6 +207,7 @@ at or below these rules. The pi settings below are the recommended ones; the plu
   pi-subagent-guardrails package. It reports per agent: turns, base/mean/peak context, the cost split, the largest tool
   results, build/test/push counts, milestones, and violations of the dispatch lines. A proposed change to a brief, an
   agent file or a threshold names the agent-report number it should move, and the next wave's report checks it.
+- **A defect that comes back becomes a check.** If the same defect shows up in a second wave's PRs, add a test, a hook or a script that catches it. Another written rule does not count. Name the check in the handoff.
 - **Claude Code has no watchdog.** Every rule here is honor system there.
 
 **Honor system everywhere:** the 8-subagent cap where no harness enforces it, follow-up discipline, no running handoff files, the

@@ -639,7 +639,9 @@ migration:
 5. Check for `AGENTS.override.md`; it replaces `AGENTS.md`/`CLAUDE.md` for that
    directory and can silently defeat a shared symlink strategy.
 
-Rule of thumb: **push conventions, point at archives**.
+Rule of thumb: **push conventions, point at archives**. If you keep Claude
+memory folders around, `recipes/scripts/memory-lint.py` finds broken links,
+missing frontmatter and an index that has outgrown its cap.
 
 ## 11. Files, package maintenance, and recovery
 

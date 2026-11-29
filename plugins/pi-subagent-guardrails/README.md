@@ -87,7 +87,7 @@ Copy [`agents/lane.md`](agents/lane.md) to `~/.pi/agent/agents/lane.md` and disp
 
 - **Model and isolation:** Sonnet, `isolation: worktree` (2 of 12 lanes told to "make your own worktree" edited the
   shared checkout anyway), and `max_turns: 160`, so the context wall stops a lane before the turn limit does.
-- **Git discipline:** draft PRs only, explicit-path staging, and no destructive git.
+- **Git discipline:** draft PRs only, explicit-path staging, merge instead of rebase, and no destructive git (a lane may delete its own pushed branch).
 - **Token rules:** the dispatch-prompt lines from `guardrails.md`, a 400-word final message, and the full report in
   the PR body.
 - **No fan-out:** `disallowed_tools` removes spawning, workflow, fusion, background, messaging and MCP tools, so a
@@ -112,7 +112,7 @@ Copy [`agents/lane.md`](agents/lane.md) to `~/.pi/agent/agents/lane.md` and disp
   - `past-handoff-unpushed` and `unpushed-at-end`;
   - `final-message-long` and `waits-on-notification`;
   - `edit-outside-worktree` and `forbidden-path`;
-  - `destructive-git` and `kill-by-name`.
+  - `destructive-git` and `kill-by-name`. `destructive-git` also fires on a lane's own-branch delete after its push: read the detail.
 
 With `--session <parent session .jsonl>` it also reads each agent's type, description and status, and the watchdog's audit entries, and finds that session's task directory by itself.
 

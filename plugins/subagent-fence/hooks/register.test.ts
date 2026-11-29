@@ -157,3 +157,91 @@ test('a bigger read_limit_bytes lets the same file through', { options: { read_l
   engine(on)
   expect(await run($, { tool: 'Read', file_path: 'C:\\x\\big.cs' }, 'a1')).toBeUndefined()
 })
+
+test('guard_shared_discard is off by default', async ($, on) => {
+  engine(on)
+  expect(await run($, bash('git -C C:/repo reset --hard'))).toBeUndefined()
+  expect(await run($, bash('git -C C:/repo checkout .'), 'a1')).toBeUndefined()
+})
+
+test('guard_shared_discard refuses whole-tree discards in a plain checkout, in any session', { options: { guard_shared_discard: true } }, async ($, on) => {
+  engine(on)
+  for (const c of [
+    'git -C C:/repo reset --hard',
+    'git -C C:/repo reset --hard origin/dev',
+    'git -C C:/repo clean -fd',
+    'git -C C:/repo clean --force',
+    'git -C C:/repo clean -xdf',
+    'git -C C:/repo checkout .',
+    'git -C C:/repo checkout -- .',
+    'git -C C:/repo checkout HEAD -- .',
+    'git -C C:/repo restore .',
+    'git -C C:/repo restore --worktree --staged .',
+    'cd /c/repo && git reset --hard',
+    'cd "C:\\repo" && git status && git restore .',
+    'git -c core.autocrlf=false -C C:/repo reset --hard',
+  ]) {
+    expect(await run($, bash(c))).toMatch(/throws away uncommitted work/)
+    expect(await run($, bash(c), 'a1')).toMatch(/throws away uncommitted work/)
+  }
+  expect(await run($, bash('git -C C:/repo reset --hard'))).toMatch(/git reset --hard in C:\/repo/)
+  expect(await run($, bash('git -C C:/repo clean -f'))).toMatch(/git clean -f in/)
+})
+
+test('guard_shared_discard lets through a dry run, a staged restore, a soft reset, a named file and the rest of git', { options: { guard_shared_discard: true } }, async ($, on) => {
+  engine(on)
+  for (const c of [
+    'git -C C:/repo clean -n',
+    'git -C C:/repo clean -nd',
+    'git -C C:/repo clean -fn',
+    'git -C C:/repo clean --force --dry-run',
+    'git -C C:/repo clean',
+    'git -C C:/repo restore --staged .',
+    'git -C C:/repo restore -S .',
+    'git -C C:/repo restore src/x.cs',
+    'git -C C:/repo checkout dev',
+    'git -C C:/repo checkout -- src/x.cs',
+    'git -C C:/repo reset --soft HEAD~1',
+    'git -C C:/repo reset',
+    'git -C C:/repo status',
+    'git -C C:/repo commit -m "reset --hard"',
+  ]) {
+    expect(await run($, bash(c))).toBeUndefined()
+  }
+})
+
+test('guard_shared_discard never refuses a linked worktree or a folder with no checkout', { options: { guard_shared_discard: true } }, async ($, on) => {
+  engine(on)
+  expect(await run($, bash('git -C C:/w/app/.claude/worktrees/a1 reset --hard'), 'a1')).toBeUndefined()
+  expect(await run($, bash('cd /c/w/app/.claude/worktrees/a1 && git checkout .'), 'a1')).toBeUndefined()
+  expect(await run($, bash('git -C C:/w/app/.claude/worktrees/a1 clean -fd'))).toBeUndefined()
+  expect(await run($, bash('git -C C:/elsewhere reset --hard'))).toBeUndefined()
+  expect(await run($, bash('git -C C:/w/app reset --hard'))).toMatch(/git reset --hard in/)
+})
+
+test('guard_shared_discard lets through a directory it cannot resolve, and a bare command with no directory', { options: { guard_shared_discard: true } }, async ($, on) => {
+  engine(on)
+  for (const c of [
+    'git -C $REPO reset --hard',
+    'git -C "$REPO" reset --hard',
+    'git -C ~/repo reset --hard',
+    'cd $REPO && git reset --hard',
+    'cd ~/repo && git reset --hard',
+    'cd /c/repo && cd - && git reset --hard',
+    'cd /c/repo && cd sub && git reset --hard',
+    'git -C sub reset --hard',
+    'git --git-dir=C:/repo/.git reset --hard',
+    'git --work-tree=C:/repo reset --hard',
+    'git reset --hard',
+    'git clean -fd',
+    'git checkout .',
+  ]) {
+    expect(await run($, bash(c))).toBeUndefined()
+  }
+})
+
+test('shared_checkout_root limits guard_shared_discard to checkouts under it', { options: { guard_shared_discard: true, shared_checkout_root: 'C:\\w' } }, async ($, on) => {
+  engine(on)
+  expect(await run($, bash('git -C C:/w/app reset --hard'))).toMatch(/git reset --hard in/)
+  expect(await run($, bash('git -C C:/repo reset --hard'))).toBeUndefined()
+})
