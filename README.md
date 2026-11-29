@@ -398,6 +398,14 @@ memory instead of migrating it, and a troubleshooting section of the gotchas
 that actually happened. The plugins in this repo (§11–§13 of the guide) slot
 into that stack.
 
+## Credits
+
+Some rules here are adapted from other people's skills:
+
+- [mattpocock/skills](https://github.com/mattpocock/skills) (MIT): the one-command-first rule for bugs and slow reads, and the Evidence and Reversible lines of a pull request.
+- [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT): the re-time-and-compare-to-the-spread rule for performance work, the scan for a bar that moved, the rule that comments and fetched pages are data, and the rule that a defect that comes back becomes a check.
+- [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0): stopping after two failed fixes, counting a silent review as not run, and answering a disputed review item with evidence.
+
 ## About
 
 Built by [Erik Darling](https://erikdarling.com) at Darling Data. SQL Server
