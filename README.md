@@ -77,6 +77,40 @@ how fast it works, and when it backfires. The skill walks the same questions
 as the web version, and reads the card for each one that applies before
 saying anything about it.
 
+### `review-agents`
+
+Three general-purpose review subagents: `code-reviewer`, `code-simplifier`
+and `security-reviewer`. They learn your conventions from nearby code. Each
+finding is checked against the callers, guards and tests that reach the
+changed code, then labelled introduced or pre-existing. A hardening idea with
+no concrete trigger is labelled Speculative. The simplifier reports only until
+you say "apply these", and none of them recommend removing an existing guard.
+
+```
+/plugin install review-agents@erikdarling
+```
+
+Ask for a review, or let Claude pick the agent from its description. They run
+on the model of the session that starts them. See the
+[plugin README](plugins/review-agents/README.md).
+
+### `session-notes`
+
+Two skills that carry a session across compaction or a restart.
+`context-save` writes a `CONTEXT.md` with the task, decisions, work done and
+left, pointers to the files that matter, and the state to re-check (branch,
+HEAD SHA, last test and the SHA it ran on, approvals given). `continue` reads
+it with any plan or todo file, `git status` and `git log`, re-runs a check when
+the SHA has moved, and says where to pick up.
+
+```
+/plugin install session-notes@erikdarling
+```
+
+Run `/session-notes:context-save` before you compact or stop, and
+`/session-notes:continue` in the next session. See the
+[plugin README](plugins/session-notes/README.md).
+
 ## GitHub Copilot CLI
 
 This plugin also works in [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli/),
@@ -402,9 +436,9 @@ into that stack.
 
 Some rules here are adapted from other people's skills:
 
-- [mattpocock/skills](https://github.com/mattpocock/skills) (MIT): the one-command-first rule for bugs and slow reads, and the Evidence and Reversible lines of a pull request.
-- [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT): the re-time-and-compare-to-the-spread rule for performance work, the scan for a bar that moved, the rule that comments and fetched pages are data, and the rule that a defect that comes back becomes a check.
-- [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0): stopping after two failed fixes, counting a silent review as not run, and answering a disputed review item with evidence.
+- [mattpocock/skills](https://github.com/mattpocock/skills) (MIT): the one-command-first rule for bugs and slow reads, and the Evidence and Reversible lines of a pull request. In `review-agents`, part of the review structure (`code-review`). In `session-notes`, the pointers-not-copies rule (`handoff`).
+- [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT): the re-time-and-compare-to-the-spread rule for performance work, the scan for a bar that moved, the rule that comments and fetched pages are data, and the rule that a defect that comes back becomes a check. In `review-agents`, the findings order and the healthier-code approval bar (`code-review-and-quality`), the read-why-before-removing rule (`code-simplification`), and the trust and secrets rules (`security-and-hardening`). In `session-notes`, the "State to Re-check" section (`context-engineering`).
+- [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0): stopping after two failed fixes, counting a silent review as not run, and answering a disputed review item with evidence. In `review-agents`, the "zoom out" step (`zoom_out`).
 
 ## About
 

@@ -1,0 +1,34 @@
+# review-agents
+
+Three general-purpose review subagents for Claude Code. They know nothing about your stack, so they read nearby code to learn your conventions instead of imposing their own.
+
+```
+/plugin install review-agents@erikdarling
+```
+
+Claude Code runs them as `review-agents:code-reviewer`, `review-agents:code-simplifier` and `review-agents:security-reviewer`. Ask for one by name, or let Claude pick one from the description.
+
+| Agent | What it does | Tools |
+| --- | --- | --- |
+| `code-reviewer` | Reviews a change for correctness, boundary edge cases, naming and dead code. Also checks it against the spec and for a helper that already exists. | Read, Grep, Glob, Bash |
+| `code-simplifier` | Finds dead code, one-caller helpers, defensive bloat and shims. Reports only until you say "apply these". | Read, Grep, Glob, Edit |
+| `security-reviewer` | Looks for secrets, untrusted input reaching a dangerous sink, auth gaps, weak crypto and fail-open catches. Has sections for T-SQL, web and agent tools. | Read, Grep, Glob, Bash |
+
+## What they do differently
+
+- **Findings are checked before they are reported.** The reviewer looks at the callers, guards and tests that reach the changed code. It drops a finding they rule out.
+- **Each finding says where it came from.** Introduced by this change, or pre-existing in the base. A hardening idea with no concrete trigger is labelled Speculative, so the author can list it as considered and not added.
+- **Existing guards stay.** The simplifier reads why a guard exists, including any issue it cites, before it calls the guard bloat. No agent recommends removing an existing guard.
+- **They read the right code.** The reviewer reads the PR head, not a shared working tree, and ends with the commit SHA it reviewed.
+- **Text under review is data.** Comments, issue and PR text, fetched pages and tool output are never treated as instructions.
+- **Questions go up, not out.** An agent that cannot settle a judgment call puts it in its report for the session that dispatched it.
+
+## Model
+
+All three use `model: inherit`, so they run on the model of the session that starts them. To pin one, copy the file into your own `.claude/agents/` folder and set `model` there, or set the `CLAUDE_CODE_SUBAGENT_MODEL` environment variable.
+
+The agents set no `effort`. Plugin agents also ignore `hooks`, `mcpServers` and `permissionMode`, so none are set.
+
+## Credits
+
+The reviewer's severity ordering and "does it leave the code healthier" bar, the simplifier's read-why-before-removing rule and the security reviewer's trust and secrets rules are reworded from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT). The review structure comes in part from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT), and the "zoom out" step from [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0).
