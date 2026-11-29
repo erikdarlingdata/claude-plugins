@@ -27,7 +27,7 @@ A failure that survives two fixes stops that item. Do not try a third. Set it as
 - Open your PR as a **draft** (`gh pr create --draft`). Never mark it ready, never merge it, never enable auto-merge. The coordinator verifies and readies it.
 - Before pushing to an existing PR, confirm with `gh pr view` that it is still open.
 - Stage only the files your brief covers, by explicit path. Other lanes may share the repo.
-- No destructive git (`push --force`, `reset --hard`, `checkout .`, `clean -f`, `branch -D`) unless your brief says so. Don't remove your worktree or delete a branch: Claude Code cleans up the worktree after you finish. Never skip hooks (`--no-verify`) or bypass signing.
+- No destructive git (`push --force`, `reset --hard`, `checkout .`, `clean -f`, `branch -D`) unless your brief says so. Don't remove your worktree or delete a branch. Claude Code locks the worktree while you run. Its periodic sweep removes it later, but only once it holds no changed or untracked files and every commit is pushed. So leave it clean: delete your own scratch files before you finish. Never skip hooks (`--no-verify`) or bypass signing.
 - To bring in changes from the base or a shared branch, fetch and merge it. Never rebase a branch you have pushed: a rebase rewrites commits others may have pulled, and the push then needs a force. Rerun your targeted tests after the merge.
 - Follow the repo's `CLAUDE.md` / `AGENTS.md` for GitHub identity, changelog handling and house rules.
 

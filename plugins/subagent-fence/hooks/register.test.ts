@@ -131,6 +131,22 @@ test('a subagent may not edit or change a plain git checkout; a linked worktree 
   expect(await run($, bash('cd /c/w/app && git stash'), 'a1')).toMatch(/git stash in/)
   expect(await run($, bash('git -C C:/w/app log -1'), 'a1')).toBeUndefined()
   expect(await run($, bash('git -C C:/w/app/.claude/worktrees/a1 commit -m x'), 'a1')).toBeUndefined()
+
+  // A quoted folder with a space, global options around -C, a cd before an earlier git, and git inside another command.
+  for (const c of [
+    'git -C "C:/my repo" commit -m x',
+    'cd "C:/my repo" && git commit -m x',
+    'git --no-pager -C C:/w/app commit -m x',
+    'git -C C:/w/app --no-pager commit -m x',
+    'git -c user.name=x -C C:/w/app commit -m x',
+    'cd /c/w/app && git status && git commit -m x',
+    'bash -c "git -C C:/w/app commit -m x"',
+  ]) {
+    expect(await run($, bash(c), 'a1')).toMatch(/git commit in/)
+    expect(await run($, bash(c))).toBeUndefined()
+  }
+  expect(await run($, bash('git -C "C:/my repo" log -1'), 'a1')).toBeUndefined()
+  expect(await run($, bash('git --no-pager -C C:/w/app/.claude/worktrees/a1 commit -m x'), 'a1')).toBeUndefined()
 })
 
 test('shared_checkout_root limits the shared-checkout guard to checkouts under it', { options: { guard_shared_checkout: true, shared_checkout_root: 'C:\\w' } }, async ($, on) => {
