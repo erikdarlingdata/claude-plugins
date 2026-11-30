@@ -22,7 +22,7 @@ A review finding is a claim until something checks it. The verifier checks it by
 
 1. Run a reviewer and collect its findings.
 2. Group the findings you plan to act on into batches of 3 to 6 related ones.
-3. Start one `finding-verifier` for each batch. Give it each finding's claim and location. If the finding has a severity and a proposed fix from the reviewer, add them. Name the branch or commit to check, and the commit that the reviewer read. Do not give it the reviewer's evidence or reasoning. A verifier that reads the reviewer's path walks the same path and agrees.
+3. Start one `finding-verifier` for each batch. Give it each finding's claim and location. If the finding has a severity and a proposed fix from the reviewer, add them. Name the branch or commit to check, and the commit that the reviewer read. If the changes are not committed, say that in place of the branch. Do not give it the reviewer's evidence or reasoning. A verifier that reads the reviewer's path walks the same path and agrees.
 4. Read each block, not only the verdict word. Fix the CONFIRMED findings. A CONFIRMED block can say that only part of a finding holds, or that the proposed fix is wrong. If a REFUTED block names a different defect at the same place, keep that defect. Drop the other REFUTED findings and the ALREADY-FIXED ones. Decide about each CANNOT PROVE yourself: it names what the verifier needs.
 
 The verifier refutes a finding on one of three grounds:
@@ -31,9 +31,9 @@ The verifier refutes a finding on one of three grounds:
 - No supported setup reaches the trigger.
 - The trigger needs access that already owns the system.
 
-A fourth ground, that the current code already fixed it, gets its own verdict. Each CONFIRMED verdict marks what was proved and what was inferred, gives a severity, and says whether the proposed fix is right.
+A fourth ground, that the current code already fixed it, gets its own verdict. Each CONFIRMED verdict marks what was proved and what was inferred, gives a severity, and says whether a proposed fix is right.
 
-The verifier can run the repo's existing tests, and a small repro in a temporary folder outside the repo. It does not edit files, commit or push.
+The verifier can run the repo's existing tests, and a small repro in a temporary folder outside the repo. It runs a test that connects to a database, a service or another host only when the prompt names one for it. It does not edit files, commit or push.
 
 An example prompt:
 
