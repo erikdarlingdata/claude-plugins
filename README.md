@@ -92,6 +92,32 @@ and Managed Instance differ), and reports `CLAIM`, `SOURCE`, `VERDICT` and `DETA
 stable idioms, treats fetched pages as data, and has no write tools. See its
 [README](plugins/sqlserver-docs-first/README.md).
 
+### `sqlserver-write-guard`
+
+A hook that stops Claude from running SQL that writes or changes settings, unless the command is aimed at a copy
+server you name. It checks `sqlcmd`, `Invoke-Sqlcmd`, dbatools commands and MCP SQL tools. It comes from Erik
+Darling's AI for Database Teams course.
+
+```
+/plugin install sqlserver-write-guard@erikdarling
+```
+
+Blocked everywhere, the copy included: `SHUTDOWN`, `KILL`, `RECONFIGURE`, `sp_configure` with a value,
+`xp_cmdshell`, clearing caches, `BACKUP` and `RESTORE`, `GRANT`, `REVOKE` and `DENY`, creating or dropping logins,
+users, roles and databases, and connecting as `sa`. Allowed only on the copy: `INSERT`, `UPDATE`, `DELETE`,
+`MERGE`, `TRUNCATE`, `CREATE`, `ALTER`, `DROP`, `SELECT INTO`, and dbatools commands that change things. Reads, and
+temp tables and table variables, are fine anywhere.
+
+It is a seatbelt, and the login is the lock. It reads the text of a command, so dynamic SQL built from pieces, a
+procedure that writes, code that opens its own connection (`pyodbc`, `SqlConnection`) and linked servers get past
+it. Run Claude with a login that cannot write.
+
+Name the copy in `.claude/sqlserver-write-guard.json` in your project, like `{"copy_servers": ["DEV-SQL01"]}`, or
+in the plugin's `copy_servers` setting. With neither, writes are blocked on every server. The hook needs Python 3.7
+or newer (`python3` or `python`), and on Windows it needs Git for Windows. A session-start check warns you when
+there is no Python, because the guard would otherwise be off without a word. See its
+[README](plugins/sqlserver-write-guard/README.md).
+
 ### `review-agents`
 
 Four general-purpose review subagents: `code-reviewer`, `code-simplifier`,

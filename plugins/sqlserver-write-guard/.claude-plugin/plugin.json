@@ -1,0 +1,19 @@
+{
+  "name": "sqlserver-write-guard",
+  "displayName": "SQL Server: Write Guard",
+  "version": "1.0.0",
+  "description": "A PreToolUse hook that stops Claude from running SQL that writes or changes settings, unless it is aimed at a copy server you name. Covers sqlcmd, Invoke-Sqlcmd, dbatools, and MCP SQL tools. A seatbelt, not a lock.",
+  "author": { "name": "Erik Darling", "email": "erik@erikdarling.com", "url": "https://erikdarling.com" },
+  "homepage": "https://erikdarling.com",
+  "repository": "https://github.com/erikdarlingdata/claude-plugins",
+  "license": "MIT",
+  "keywords": ["sql-server", "mssql", "tsql", "hook", "safety", "guardrails", "sqlcmd", "dbatools"],
+  "userConfig": {
+    "copy_servers": {
+      "type": "string",
+      "title": "Copy servers",
+      "description": "Host names of the SQL Servers that are a copy, where writes are allowed, separated by commas (for example DEV-SQL01,DEV-SQL02). Host names only: every instance and port on a named host counts as the copy. Leave empty to block writes on every server. A .claude/sqlserver-write-guard.json file in the project overrides this.",
+      "default": ""
+    }
+  }
+}
