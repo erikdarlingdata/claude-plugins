@@ -508,6 +508,38 @@
         "regression",
         "models"
       ]
+    },
+    {
+      "name": "perfmon-oncall",
+      "displayName": "Performance Monitor: On-Call Investigator",
+      "source": "./plugins/perfmon-oncall",
+      "description": "A read-only on-call agent for Performance Monitor Lite and Darling. It claims an open investigation request, reads the collected data with read tools only, and submits one report with a verdict, the root cause, evidence marked verified or inferred, and a summary. Level 1: it never calls a write or action tool and proposes no action.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "database",
+      "keywords": [
+        "sql-server",
+        "performance-monitor",
+        "on-call",
+        "alerts",
+        "mcp",
+        "agent"
+      ],
+      "tags": [
+        "sql-server",
+        "performance-monitor",
+        "on-call",
+        "alerts",
+        "mcp",
+        "agent"
+      ]
     }
   ]
 }
