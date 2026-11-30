@@ -120,3 +120,26 @@ test('a pacing_types that is not a valid pattern spawns the agent unchanged', { 
   expect(await spawn($, seen, 'lane')).toBe(BRIEF)
   expect(await spawn($, seen, 'code-reviewer')).toBe(BRIEF)
 })
+
+// The lines file quotes each bullet, an agent file holds the same rule bare.
+const QUOTED = '- "Never paste full test output. Grep for the failures".\n- "Read files by offset and limit."'
+const QUOTED_LINES = `# Every dispatch\n\n${QUOTED}\n`
+const BARE_RULE = '- Never paste full test output. Grep for the failures. A test log saved to a file is still test output.'
+
+test('a quoted bullet the agent file holds unquoted is not added', async ($, on) => {
+  const seen = engineBottom(on, { [`${CONFIG}/DISPATCH-LINES.md`]: QUOTED_LINES, [`${CONFIG}/agents/lane.md`]: `---\nname: lane\n---\n\n${BARE_RULE}\n` })
+  expect(await spawn($, seen, 'lane')).toBe(BRIEF)
+})
+
+test('a quoted bullet that neither the agent file nor the prompt holds is added once', async ($, on) => {
+  const seen = engineBottom(on, { [`${CONFIG}/DISPATCH-LINES.md`]: QUOTED_LINES, [`${CONFIG}/agents/lane.md`]: '---\nname: lane\n---\n\nUse the repo scripts.\n' })
+  const out = await spawn($, seen, 'lane')
+  expect(out).toBe(`${BRIEF}\n\nLines every dispatch includes:\n\n${QUOTED}`)
+  expect(out.split('Never paste full test output').length - 1).toBe(1)
+})
+
+test('a prompt that already holds the quoted lines gets nothing added', async ($, on) => {
+  const seen = engineBottom(on, { [`${CONFIG}/DISPATCH-LINES.md`]: QUOTED_LINES })
+  const prompt = `${BRIEF}\n\n${QUOTED}`
+  expect(await spawn($, seen, 'lane', prompt)).toBe(prompt)
+})

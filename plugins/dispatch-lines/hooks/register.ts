@@ -8,6 +8,8 @@ const slashes = (p: string) => p.trim().replace(/\\/g, '/').replace(/\/+$/, '')
 const text = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim() : fallback)
 // Compared without case or runs of whitespace, so a re-wrapped copy of a line still counts as present.
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
+// A block's first line without its list marker and quotes: the lines file quotes each bullet, an agent file holds the same rule bare.
+const core = (line: string) => squash(line.trim().replace(/^(?:[-*+]|\d+\.)\s+/, '').replace(/^["“”]+/, '').replace(/["“”]+\.?$/, ''))
 
 // The text under the first heading, and under the second one. Text before the first heading and under a third is ignored.
 function blocksOf(markdown: string): string[] {
@@ -50,7 +52,7 @@ export const register: Register = (on, options: PluginOptions) => {
       : ''
     const prompt = squash(e.prompt ?? '')
     const missing = wanted.filter(block => {
-      const first = squash(block.split('\n').find(l => l.trim()) ?? '')
+      const first = core(block.split('\n').find(l => l.trim()) ?? '')
 
       return first !== '' && !prompt.includes(first) && !agentFile.includes(first)
     })

@@ -229,6 +229,7 @@ that match `pacing_types`. For example:
 
 Never paste full test output. Grep for the failures and the totals.
 Read files by offset and limit. Never read a whole large file.
+One command per shell call. Never chain commands with `&&`, `||` or a semicolon, never `cd` before another command (use absolute paths or `git -C`), and never delete recursively. A pipe into `head`, `tail`, `grep` or `cut` is fine. A chained call can wait hours for a permission prompt nobody sees, or time out. A denied or timed-out chained call is not a ban on the work: split it into single commands and run each one. Only a single command that is denied again is off limits: skip that step, name it in your report and finish the rest.
 
 # Pacing
 
@@ -238,7 +239,9 @@ Never end your turn to wait for a background notification.
 
 A block is left out when the prompt already contains its first line, or when the
 agent's own file (`<type>.md` in the agents folder) does, so an agent that already
-carries the lines does not get them twice. Types in `skip_types` are never touched.
+carries the lines does not get them twice. The first line is compared without its
+list marker and its quotes, so a quoted bullet in your file matches the same rule
+written bare in the agent's file. Types in `skip_types` are never touched.
 If the file is missing, a pattern does not parse, or anything else fails, the agent
 spawns unchanged.
 

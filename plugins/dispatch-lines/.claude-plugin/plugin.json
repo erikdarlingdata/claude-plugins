@@ -1,7 +1,7 @@
 {
   "name": "dispatch-lines",
   "displayName": "Dispatch Lines",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Adds your standing lines (token, reading and reporting rules) to every subagent prompt at spawn, unless the prompt or the agent's own file already carries them",
   "author": { "name": "Erik Darling", "email": "erik@erikdarling.com", "url": "https://erikdarling.com" },
   "homepage": "https://erikdarling.com",
