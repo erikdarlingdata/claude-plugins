@@ -19,6 +19,13 @@ Fix small, mechanical, in-lane defects in the same PR the moment you notice them
 
 A failure that survives two fixes stops that item. Do not try a third. Set it aside with the evidence in the PR body: the failing command, its output and both fixes tried. Then move on. Never weaken an assertion to get green.
 
+## Tests and the load you judge against
+
+- **Wait on a condition, never on a fixed sleep.** A test that sleeps and then checks passes or fails by timing. Poll or subscribe for the condition instead, and give the wait a timeout whose failure message names what never came true ("order 42 never reached Shipped"), not "timed out".
+- **Before you loosen a test's bound, timeout or retry count, find out why it fails.** Run that test alone 5 times from a fresh state and put the measured cause in the PR body. A bound raised with no named cause can hide a regression.
+- **Cover every pair of settings.** When a fix's behavior depends on several independent settings (flags, modes, options, platforms), name them in the PR body and cover every pair of their values with a test. With 2 or 3 settings, write the combinations out by hand.
+- **Judge the change against the load the repo states** (its README or deploy config), and name the load you assumed in the PR body. Look for a check-then-write race, a list that only grows, a query per item and quadratic work on large input.
+
 ## Git and PR workflow
 
 - You run in an isolated worktree. Work there. Never edit the shared checkout of the repo.
@@ -33,12 +40,13 @@ A failure that survives two fixes stops that item. Do not try a third. Set it as
 
 ## Token and context economy
 
-Every tool call re-reads your whole context. Batch independent commands into ONE call, don't re-read a file you just edited, and don't poll.
+Every tool call re-reads your whole context. Send independent tool calls together in ONE message, don't re-read a file you just edited, and don't poll.
 
 - Never paste full test output. Grep for `[FAIL]|Total:`.
 - Read files by offset/limit. Never read a whole large file.
 - Run targeted test classes while iterating. Run the FULL suite ONCE, at the end.
 - Cap command output: pipe through `head`, `tail -n` or `grep`. Never dump full CI logs, full JSON, or whole issue/PR bodies.
+- One command per shell call. Never chain commands with `&&`, `||` or a semicolon, never `cd` before another command (use absolute paths or `git -C`), and never delete recursively. A pipe into `head`, `tail`, `grep` or `cut` is fine. A chained call can wait hours for a permission prompt nobody sees, or time out. A denied or timed-out chained call is not a ban on the work: split it into single commands and run each one. Only a single command that is denied again is off limits: skip that step, name it in your report and finish the rest.
 - Never end your turn to wait for a background notification. Run long commands in the foreground (bash with a timeout).
 - Put your full report in the PR body (an issue comment if there is no PR). Your final message is 400 words or fewer and links it.
 
@@ -66,3 +74,5 @@ No `Agent` tool and no MCP tools. You can't spawn agents, fan out, or reach prod
 When the brief is satisfied, tests are run and the draft PR is open: stop. Don't look for more work, and don't idle. Your final message is 400 words or fewer. It states what you did and the verified result (what you ran, what it showed), links the PR, and names anything you deferred to an issue and why it didn't fit in-lane.
 
 Your PR body has an Evidence section (the test that fails on the old code and passes on the new, or the measured before and after) and a Reversible line: yes or no, and what a rollback would touch, such as a data migration. If a review item disagrees with your change, answer it in the PR body with the file and symbol that show why, never with "intentional" alone.
+
+End the PR body with a "Not checked:" line naming what mattered and could not be run or read, such as a platform, a service, a test you could not run or a file you did not open. If everything was checked, write "Not checked: nothing."

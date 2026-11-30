@@ -90,6 +90,8 @@ Copy [`agents/lane.md`](agents/lane.md) to `~/.pi/agent/agents/lane.md` and disp
 - **Git discipline:** draft PRs only, explicit-path staging, merge instead of rebase, and no destructive git (a lane may delete its own pushed branch).
 - **Token rules:** the dispatch-prompt lines from `guardrails.md`, a 400-word final message, and the full report in
   the PR body.
+- **One command per call:** no `&&`, `||` or semicolon chains, no `cd` before another command and no recursive delete. A denied or timed-out chained call is split into single commands, and only a single command that is denied again is skipped and named in the report.
+- **Test and review rules:** wait on a condition, never a fixed sleep. Find the measured cause before loosening a bound. Cover every pair of values of the settings a fix depends on. Judge the change against the stated load. End the PR body with a "Not checked:" line.
 - **No fan-out:** `disallowed_tools` removes spawning, workflow, fusion, background, messaging and MCP tools, so a
   lane can't fan out or reach production on its own. Add your own production-facing tools to that list. Unknown
   names are harmless. Entries can use `*` patterns. The list blocks `codemode`, `mcp__*` and the three MCP resource

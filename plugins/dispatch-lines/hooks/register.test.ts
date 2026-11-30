@@ -120,3 +120,55 @@ test('a pacing_types that is not a valid pattern spawns the agent unchanged', { 
   expect(await spawn($, seen, 'lane')).toBe(BRIEF)
   expect(await spawn($, seen, 'code-reviewer')).toBe(BRIEF)
 })
+
+// The lines file quotes each bullet, an agent file holds the same rule bare.
+const QUOTED = '- "Never paste full test output. Grep for the failures".\n- "Read files by offset and limit."'
+const QUOTED_LINES = `# Every dispatch\n\n${QUOTED}\n`
+const BARE_RULE = '- Never paste full test output. Grep for the failures. A test log saved to a file is still test output.'
+
+test('a quoted bullet the agent file holds unquoted is not added', async ($, on) => {
+  const seen = engineBottom(on, { [`${CONFIG}/DISPATCH-LINES.md`]: QUOTED_LINES, [`${CONFIG}/agents/lane.md`]: `---\nname: lane\n---\n\n${BARE_RULE}\n` })
+  expect(await spawn($, seen, 'lane')).toBe(BRIEF)
+})
+
+test('a quoted bullet that neither the agent file nor the prompt holds is added once', async ($, on) => {
+  const seen = engineBottom(on, { [`${CONFIG}/DISPATCH-LINES.md`]: QUOTED_LINES, [`${CONFIG}/agents/lane.md`]: '---\nname: lane\n---\n\nUse the repo scripts.\n' })
+  const out = await spawn($, seen, 'lane')
+  expect(out).toBe(`${BRIEF}\n\nLines every dispatch includes:\n\n${QUOTED}`)
+  expect(out.split('Never paste full test output').length - 1).toBe(1)
+})
+
+test('a prompt that already holds the quoted lines gets nothing added', async ($, on) => {
+  const seen = engineBottom(on, { [`${CONFIG}/DISPATCH-LINES.md`]: QUOTED_LINES })
+  const prompt = `${BRIEF}\n\n${QUOTED}`
+  expect(await spawn($, seen, 'lane', prompt)).toBe(prompt)
+})
+
+// A second profile folder (CLAUDE_CONFIG_DIR) usually has no files of its own: the ones under ~/.claude are used.
+const PROFILE = { CLAUDE_CONFIG_DIR: 'C:/Work', HOME: 'C:/Home' }
+
+test('a profile folder without its own lines file uses the one under the home folder', async ($, on) => {
+  const seen = engineBottom(on, { 'C:/Home/.claude/DISPATCH-LINES.md': LINES }, PROFILE)
+  expect(await spawn($, seen, 'code-reviewer')).toBe(`${BRIEF}\n\nLines every dispatch includes:\n\n${EVERY}`)
+})
+
+test('a profile folder with its own lines file does not read the home one', async ($, on) => {
+  const seen = engineBottom(on, { 'C:/Work/DISPATCH-LINES.md': '# Mine\n\nUse the repo scripts.\n', 'C:/Home/.claude/DISPATCH-LINES.md': LINES }, PROFILE)
+  expect(await spawn($, seen, 'code-reviewer')).toBe(`${BRIEF}\n\nLines every dispatch includes:\n\nUse the repo scripts.`)
+})
+
+test('a lines_file that is missing is not replaced by the home one', { options: { lines_file: 'D:/missing.md' } }, async ($, on) => {
+  const seen = engineBottom(on, { 'C:/Home/.claude/DISPATCH-LINES.md': LINES }, PROFILE)
+  expect(await spawn($, seen, 'code-reviewer')).toBe(BRIEF)
+})
+
+test('a profile folder without its own agent file finds the one under the home folder', async ($, on) => {
+  const seen = engineBottom(on, { 'C:/Home/.claude/DISPATCH-LINES.md': LINES, 'C:/Home/.claude/agents/lane.md': `---\nname: lane\n---\n\n${EVERY}\n\n${PACING}\n` }, PROFILE)
+  expect(await spawn($, seen, 'lane')).toBe(BRIEF)
+  expect(await spawn($, seen, 'code-reviewer')).toContain(EVERY)
+})
+
+test('an agents_dir that lacks the file is not replaced by the home one', { options: { agents_dir: 'D:/Agents' } }, async ($, on) => {
+  const seen = engineBottom(on, { 'C:/Home/.claude/DISPATCH-LINES.md': LINES, 'C:/Home/.claude/agents/lane.md': EVERY }, PROFILE)
+  expect(await spawn($, seen, 'lane')).toContain(EVERY)
+})

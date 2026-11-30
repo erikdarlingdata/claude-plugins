@@ -148,7 +148,7 @@
       "displayName": "Dispatch Lines",
       "source": "./plugins/dispatch-lines",
       "description": "Adds your standing lines (token, reading and reporting rules) to every subagent prompt at spawn, from a markdown file, unless the prompt or the agent's own file already carries them.",
-      "version": "1.0.0",
+      "version": "1.0.2",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
@@ -319,8 +319,8 @@
       "name": "review-agents",
       "displayName": "Review Agents",
       "source": "./plugins/review-agents",
-      "description": "Three general-purpose review subagents: code-reviewer, code-simplifier (report-only by default) and security-reviewer. Findings are checked against callers and tests, labelled introduced or pre-existing, each finding says what happens if it is skipped, the report names what was not checked, and existing guards are never recommended for removal.",
-      "version": "1.1.0",
+      "description": "Four general-purpose review subagents: code-reviewer, code-simplifier (report-only by default), security-reviewer and ux-reviewer (flows, error messages, accessibility). Findings are checked against callers and tests, labelled introduced or pre-existing, each finding says what happens if it is skipped, the report names what was not checked, and existing guards are never recommended for removal.",
+      "version": "1.2.0",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
@@ -349,8 +349,8 @@
       "name": "subagent-lane",
       "displayName": "Subagent Lane",
       "source": "./plugins/subagent-lane",
-      "description": "A lane agent for Claude Code: fixes one issue in its own git worktree and opens a draft PR. Sonnet, worktree isolation, a turn limit, no fan-out or MCP tools, and token, git and reporting rules built in.",
-      "version": "1.0.1",
+      "description": "A lane agent for Claude Code: fixes one issue in its own git worktree and opens a draft PR. Sonnet, worktree isolation, a turn limit, no fan-out or MCP tools, and token, git, test and reporting rules built in, plus a lane-audit script that measures where a lane's tokens went.",
+      "version": "1.1.0",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
