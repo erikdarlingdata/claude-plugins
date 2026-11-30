@@ -63,3 +63,19 @@ test('a rule that is not a valid pattern is skipped, not fatal', { options: { ru
   expect(await spawn($, 'lane', 'opus')).toMatch(/lane may only use opus/)
   expect(await spawn($, 'lane', 'opus', 'a design task')).toBeUndefined()
 })
+
+// A SendMessage follow-up reaches agent.spawn with `resume` set and the agent's resolved full id in `model`.
+const resume = async ($: Engine, subagentType: string, model: string | undefined, prompt = 'Fix the off-by-one in the grid.') =>
+  (await $.agent.spawn({ prompt, description: 'x', subagentType, resume: { agentId: 'a1' }, ...(model ? { model } : {}) })).deny
+
+test('a resume passes with the resolved full id, while a new spawn naming it is still refused', async ($, on) => {
+  on('agent.spawn', async () => ({ model: 'claude-sonnet-5-5', agentId: 'a1' }))
+  expect(await resume($, 'worker-medium', 'claude-sonnet-5-5')).toBeUndefined()
+  expect(await spawn($, 'worker-medium', 'claude-sonnet-5-5')).toMatch(/pinned model id/)
+})
+
+test('a resume passes a model that a rule would refuse on a new spawn', { options: { rules: RULES } }, async ($, on) => {
+  on('agent.spawn', async () => ({ model: 'x', agentId: 'a1' }))
+  expect(await resume($, 'lane', 'opus')).toBeUndefined()
+  expect(await spawn($, 'lane', 'opus')).toMatch(/lane may only use opus when the brief says why/)
+})

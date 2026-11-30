@@ -120,7 +120,7 @@
       "displayName": "Model Allowlist",
       "source": "./plugins/model-allowlist",
       "description": "Refuses a subagent spawn that names a pinned model id, and enforces your own per-agent-type model rules.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
