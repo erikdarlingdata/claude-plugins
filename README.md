@@ -123,8 +123,8 @@ good cases. It comes from Erik Darling's AI for Database Teams courses.
 ```
 
 `scripts/run_evals.py` runs a JSON case file of three kinds. A `hook` case feeds a payload on stdin
-to a hook command and expects `allow` or `deny`, with an optional word the reason must contain, and a
-hook that crashes fails the case. A `command` case runs a shell command and checks the exit code and
+to a hook command and expects `allow` or `deny`. A deny case names a word the reason must contain, and
+a hook that crashes fails the case. A `command` case runs a shell command and checks the exit code and
 regular expressions on stdout, which covers known-answer SQL such as a `sqlcmd` run of a harness query
 that prints a fail row. A `model` case sends a prompt to `claude -p` with no tools, several times, grades
 each answer with regular expressions, and prints the phrase each one matched, hits out of runs, and the

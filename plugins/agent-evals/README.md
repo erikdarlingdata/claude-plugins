@@ -101,8 +101,9 @@ whatever the case expected. A hook meant to block that crashes lets everything t
 crash must never read as a pass. `ask` and `defer` match neither `allow` nor `deny`.
 
 Since exit code 2 means deny, a hook command with a mistyped script path exits 2 under Python
-and would read as a deny. The runner reads exit 2 with Python's "can't open file" message as
-an error, and refuses a deny case with no `reason_contains`. A hook that runs past its
+and would read as a deny. The runner reads exit 2 with a missing-file message (Python's "can't
+open file", or "No such file or directory" from Perl and others) as an error, and refuses a
+deny case with no `reason_contains`. A hook that runs past its
 `timeout` is killed together with everything it started.
 
 A hook case runs the command written in the case file. It does not test the wiring: the
@@ -125,7 +126,8 @@ it with `sqlcmd -b` and match `FAIL` in `must_not_match`. Also add a `must_match
 `pass` row the harness should print. A harness whose join returns no rows prints no `FAIL` row,
 and `must_not_match` alone passes it. `-b` makes `sqlcmd` exit with a nonzero code on a T-SQL
 error, which the case's `exit_code` then catches. A `must_match` pattern that matches the empty
-string (such as `pass|`) is refused, because it would pass every output. Patterns use Python's
+string is refused, because it passes an empty output, and one like `pass|` passes every output.
+To require no output, use `must_not_match` with `\S`. Patterns use Python's
 `re.search`, so use `(?m)` when you anchor with `^` and `$` on a line.
 
 ### `model`

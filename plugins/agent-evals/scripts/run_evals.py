@@ -76,8 +76,9 @@ def _patterns(case, field):
         except re.error as e:
             raise CaseFileError(f"case {case['id']!r}: {field} has a bad regular expression '{source}': {e}")
         if field == "must_match" and pattern.search(""):
-            # Like a mistyped field, a pattern that matches nothing at all grades nothing: it passes every answer.
-            raise CaseFileError(f"case {case['id']!r}: must_match '{source}' matches the empty string, so it would pass every answer")
+            # A pattern that matches nothing at all passes an empty answer, and one like 'pass|' passes every answer.
+            raise CaseFileError(f"case {case['id']!r}: must_match '{source}' matches the empty string, so it passes an empty answer"
+                                " (and a pattern like 'pass|' passes every answer). To require no output, use must_not_match '\\S'")
         compiled.append((source, pattern))
     return compiled
 
@@ -294,9 +295,9 @@ def parse_hook(code, stdout, stderr):
     if code is None:
         return "error", stderr
     if code == 2:
-        if "can't open file" in stderr:
-            # Python exits 2 when it can't open the script, which would read as a deny of everything.
-            return "error", f"the hook command exited 2 with Python's can't-open-file error, so the script was not found: {brief(stderr)}"
+        if "can't open file" in stderr or "No such file or directory" in stderr:
+            # Python and Perl exit 2 when they can't open the script, which would read as a deny of everything.
+            return "error", f"the hook command exited 2 with a file-not-found error, so the script was probably not found: {brief(stderr)}"
         data = _json_object(stdout.strip())
         if data is not None:
             decision, reason = _decision(data)

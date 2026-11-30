@@ -155,6 +155,16 @@ class HookCases(Evals):
                 self.assertEqual(code, 1, out)
                 self.assertIn("crashed or gave no decision", out)
 
+    def test_a_missing_script_under_another_interpreter_fails_even_when_the_case_expects_deny(self):
+        # Perl exits 2 with "Can't open perl script" when the script is missing. The word is in the path too.
+        body = ("import sys\n"
+                "sys.stderr.write('Can\\'t open perl script \"block_table_drops_typo.pl\": No such file or directory\\n')\n"
+                "sys.exit(2)\n")
+        cmd = self.hook_script(body)
+        code, out, _ = self.run_evals(self.case_file(hook_case("c", cmd, "deny", reason_contains="table")))
+        self.assertEqual(code, 1, out)
+        self.assertIn("crashed or gave no decision", out)
+
     def test_exit_2_with_a_blocking_json_decision_uses_the_json_reason(self):
         # The hooks page: if the hook also printed JSON that makes a blocking decision, its reason is used instead of stderr.
         body = ("import json, sys\n"
@@ -234,7 +244,7 @@ class HookCases(Evals):
         elapsed = time.time() - started
         self.assertEqual(code, 1)
         self.assertIn("timed out", out)
-        self.assertLess(elapsed, 12, f"the run took {elapsed:.1f} seconds for a 1 second timeout")
+        self.assertLess(elapsed, 8, f"the run took {elapsed:.1f} seconds for a 1 second timeout")
 
     def test_a_string_payload_is_sent_as_a_bash_tool_call_and_an_object_as_it_is(self):
         echo = "import sys\nopen('seen.json', 'w', encoding='utf-8').write(sys.stdin.read())\n"
@@ -306,7 +316,7 @@ class CommandCases(Evals):
         elapsed = time.time() - started
         self.assertEqual(code, 1)
         self.assertIn("timed out", out)
-        self.assertLess(elapsed, 12, f"the run took {elapsed:.1f} seconds for a 1 second timeout")
+        self.assertLess(elapsed, 8, f"the run took {elapsed:.1f} seconds for a 1 second timeout")
 
     def test_the_command_runs_in_the_case_files_folder(self):
         self.write("data/marker.txt", "x")
@@ -473,7 +483,7 @@ class ModelCases(Evals):
         elapsed = time.time() - started
         self.assertEqual(code, 1)
         self.assertIn("timed out after 1 seconds", out)
-        self.assertLess(elapsed, 12, f"the run took {elapsed:.1f} seconds for a 1 second timeout")
+        self.assertLess(elapsed, 8, f"the run took {elapsed:.1f} seconds for a 1 second timeout")
 
     def test_a_missing_claude_cli_stops_the_run_before_any_case(self):
         code, out, err = self.run_evals(self.case_file(model_case("m", PLANTED)), "--models",
