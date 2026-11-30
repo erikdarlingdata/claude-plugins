@@ -182,7 +182,17 @@ def load_copy_servers():
             return [], f" ({PROJECT_FILE} couldn't be read: {type(e).__name__}: {e})"
         return bare_host_names(names, PROJECT_FILE)
     raw = os.environ.get("CLAUDE_PLUGIN_OPTION_COPY_SERVERS") or ""
-    return bare_host_names([n for n in raw.split(",") if n.strip()], "the copy_servers plugin setting")
+    pieces = [n for n in raw.split(",") if n.strip()]
+    # The setting is split on commas, so DEV-SQL01,1433 would become the names
+    # DEV-SQL01 and 1433 and pass the bare host check as two copies. Windows
+    # allows no computer name made only of digits, so a piece of only digits is
+    # a port and the whole list is refused.
+    for n in pieces:
+        if n.strip().isdigit():
+            return [], (f" (the copy_servers plugin setting has {n.strip()!r}, which looks like a port. "
+                        "A port isn't allowed, and names are separated by commas, so DEV-SQL01,1433 reads "
+                        "as the two names DEV-SQL01 and 1433. Name the host alone, such as DEV-SQL01)")
+    return bare_host_names(pieces, "the copy_servers plugin setting")
 
 
 def split_commands(cmd, shell):

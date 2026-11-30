@@ -79,8 +79,11 @@ Each name must be a bare host name, and case does not matter. The hook compares 
 (`tcp:DEV-SQL01,1433`) and an instance (`DEV-SQL01\INST1`) are dropped, so both count as `DEV-SQL01`. So every
 instance and port on a named host counts as the copy. A copy that is one instance on a host with a production instance
 cannot be told apart from it. For `localhost`, every port counts, including a tunnel to a production server. A name
-with an instance (`SQL01\DEV`), a port (`DEV-SQL01,1433`), a `tcp:` prefix, an empty host, or anything that is not a
-string makes the whole list invalid. Writes are then blocked on every server, and the block message names the entry.
+with an instance (`SQL01\DEV`), a `tcp:` prefix, an empty host, or anything that is not a string makes the whole list
+invalid. So does a port (`DEV-SQL01,1433`). In the project file that entry is refused as written. In the setting, which
+is split on commas, it reads as the names `DEV-SQL01` and `1433`, and a name of only digits is refused as a port, since
+Windows allows no computer name of only digits. Writes are then blocked on every server, and the block message names
+the entry.
 
 ## Python requirement
 
@@ -92,9 +95,11 @@ a hook command too. Use the live check below to see whether it is running.
 Claude Code runs a hook that cannot start (no Python) as a non-blocking error, which would leave the guard off
 without a word. Two things cover that:
 
-- The hook command first runs `python3 -c ""` and discards its output. If that works it runs the hook with `python3`,
-  and if not it runs it with `python`. macOS has no `python` by default, and Windows may have only the Microsoft Store
-  stub for one of them, so it falls back when `python3` does not run, wherever the stub prints its text.
+- The hook command first runs `python` with a test that it is 3.7 or newer, and discards its output. If that passes it
+  runs the hook with `python`, and if not it runs it with `python3`. macOS has no `python` by default, Windows may have
+  only the Microsoft Store stub for one of them, and an old `python` may sit beside a newer `python3`, so it falls back
+  when `python` does not run or is too old, wherever the stub prints its text. `python` goes first because the Store
+  `python3` alias is slow to start on Windows.
 - A `SessionStart` hook checks that one of them runs and is 3.7 or newer. If neither does, it shows a warning to you
   and tells Claude that SQL writes are not being checked.
 

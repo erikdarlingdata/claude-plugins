@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if python3 -c \"\" </dev/null >/dev/null 2>&1; then python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/block_sql_writes.py\"; else python \"${CLAUDE_PLUGIN_ROOT}/hooks/block_sql_writes.py\"; fi",
+            "command": "if python -c \"import sys; sys.exit(sys.version_info < (3, 7))\" </dev/null >/dev/null 2>&1; then python \"${CLAUDE_PLUGIN_ROOT}/hooks/block_sql_writes.py\"; else python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/block_sql_writes.py\"; fi",
             "timeout": 10
           }
         ]

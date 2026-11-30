@@ -547,6 +547,15 @@ class CopyServerConfig(unittest.TestCase):
                 got, reason = self.decide(server, d, option=option)
                 self.assertEqual(got, "deny", f"{server} option={option!r}")
                 self.assertIn("not a bare host name", reason)
+        # A port typed the way it is typed after -S splits on the comma into a
+        # name and a number. The number is a port, so the whole list is refused.
+        for option in ("localhost,1433", "DEV-SQL01,1433"):
+            for server in (option, option.split(",")[0] + ",1434", P):
+                got, reason = self.decide(server, d, option=option)
+                self.assertEqual(got, "deny", f"{server} option={option!r}")
+                self.assertIn("'1433'", reason)
+                self.assertIn("port isn't allowed", reason)
+                self.assertIn("separated by commas", reason)
         # A read is still fine.
         self.assertEqual(self.decide(P, d, option="SQL01\\DEV", statement="SELECT 1;")[0], "allow")
 
@@ -634,29 +643,36 @@ class Wiring(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(decode(p)[0], "deny")
 
-    def run_with_failing_python3(self, stdout_text):
-        """Run the PreToolUse command with a python3 that fails, first on PATH.
+    def run_with_failing_python(self, failing, stdout_text, old=False):
+        """Run the PreToolUse command with a failing interpreter first on PATH.
 
-        The fake python3 prints stdout_text to stdout (or nothing) and its own
-        text to stderr, then exits 49. A fake python in front of the real one
-        logs each run, so the test can count how often the hook ran.
+        failing is "python" or "python3". The fake prints stdout_text to stdout
+        (or nothing) and its own text to stderr, then exits 49. With old=True it
+        is an interpreter that starts but fails the version test: it exits 0 for
+        -c "" and 1 for everything else. A shim named for the other interpreter
+        sits in front of the real one and logs each run, so the test can count
+        how often the hook ran.
         """
         if os.name == "nt" and not find_bash():
             raise unittest.SkipTest("bash not found")
+        working = "python3" if failing == "python" else "python"
         tmp = tempfile.mkdtemp(prefix="guardfake_")
         self.addCleanup(shutil.rmtree, tmp, True)
         log = os.path.join(tmp, "python-runs.log")
-        fake3 = os.path.join(tmp, "python3")
-        with open(fake3, "w", newline="\n") as f:
+        fake = os.path.join(tmp, failing)
+        with open(fake, "w", newline="\n") as f:
             f.write("#!/bin/sh\n")
-            if stdout_text:
-                f.write(f"echo '{stdout_text}'\n")
-            f.write("echo 'Python was not found' >&2\nexit 49\n")
-        shim = os.path.join(tmp, "python")
+            if old:
+                f.write('[ "$1" = "-c" ] && [ -z "$2" ] && exit 0\nexit 1\n')
+            else:
+                if stdout_text:
+                    f.write(f"echo '{stdout_text}'\n")
+                f.write("echo 'Python was not found' >&2\nexit 49\n")
+        shim = os.path.join(tmp, working)
         with open(shim, "w", newline="\n") as f:
             f.write(f"#!/bin/sh\necho \"$@\" >> '{pathlib.Path(log).as_posix()}'\n"
                     f"exec '{pathlib.Path(sys.executable).as_posix()}' \"$@\"\n")
-        os.chmod(fake3, 0o755)
+        os.chmod(fake, 0o755)
         os.chmod(shim, 0o755)
         data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo sqlcmd RECONFIGURE"},
                            "cwd": T}).encode("utf-8")
@@ -666,20 +682,33 @@ class Wiring(unittest.TestCase):
             runs = [line for line in f if "block_sql_writes.py" in line]
         return p, runs
 
-    def test_a_python3_that_fails_on_stderr_falls_through_to_python_once(self):
-        p, runs = self.run_with_failing_python3("")
+    def assert_one_deny_and_one_run(self, p, runs):
         self.assertEqual(p.returncode, 0, p.stderr)
         # stdout is exactly one JSON object, a deny.
         self.assertEqual(json.loads(p.stdout.decode("utf-8"))["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertEqual(len(runs), 1, runs)
 
+    def test_a_python3_that_fails_on_stderr_does_not_reach_the_hook(self):
+        # python is tried first, so a failing python3 behind it is never run.
+        self.assert_one_deny_and_one_run(*self.run_with_failing_python("python3", ""))
+
     def test_a_python3_that_prints_to_stdout_and_fails_still_gives_one_json_object(self):
+        self.assert_one_deny_and_one_run(
+            *self.run_with_failing_python("python3", "Python was not found; run without arguments to install"))
+
+    def test_a_python_that_fails_on_stderr_falls_through_to_python3_once(self):
+        self.assert_one_deny_and_one_run(*self.run_with_failing_python("python", ""))
+
+    def test_a_python_that_prints_to_stdout_and_fails_still_gives_one_json_object(self):
         # The Microsoft Store stub may print its text to stdout. Its text must not
         # reach Claude Code ahead of the decision.
-        p, runs = self.run_with_failing_python3("Python was not found; run without arguments to install")
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(json.loads(p.stdout.decode("utf-8"))["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.assertEqual(len(runs), 1, runs)
+        self.assert_one_deny_and_one_run(
+            *self.run_with_failing_python("python", "Python was not found; run without arguments to install"))
+
+    def test_a_python_that_is_too_old_falls_through_to_python3_once(self):
+        # A python that starts but fails the version test must not run the hook,
+        # which would exit 1 with no decision and let the call through.
+        self.assert_one_deny_and_one_run(*self.run_with_failing_python("python", "", old=True))
 
     def test_the_pretooluse_command_allows_a_read(self):
         data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": T}).encode()
