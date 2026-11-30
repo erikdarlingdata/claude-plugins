@@ -496,6 +496,7 @@ Some rules here are adapted from other people's skills:
 - [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT): the re-time-and-compare-to-the-spread rule for performance work, the scan for a bar that moved, the rule that comments and fetched pages are data, and the rule that a defect that comes back becomes a check. In `review-agents`, the findings order and the healthier-code approval bar (`code-review-and-quality`), the read-why-before-removing rule (`code-simplification`), and the trust and secrets rules (`security-and-hardening`).
 - [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0): stopping after two failed fixes, counting a silent review as not run, and answering a disputed review item with evidence. In `review-agents`, the reuse check (search for an existing helper before accepting a new one) and the name of the "zoom out" step (`zoom_out`).
 - [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) (MIT): the scale check in `review-agents` (judge the code against the stated load and name the load assumed), the "If we skip it" line on each finding and the "Not checked" line that ends a report, and injecting standing lines into subagents at spawn, in `dispatch-lines`.
+- [obra/superpowers](https://github.com/obra/superpowers) (MIT): in `review-agents`, the rule that a defect the brief, plan or issue itself asked for is still a finding, marked brief-mandated (`code-reviewer`).
 
 ## About
 
