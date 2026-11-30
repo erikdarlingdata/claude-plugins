@@ -285,6 +285,8 @@ A pinned model id goes stale: a dated or versioned name keeps pointing at an
 old model after the tier moves on. This refuses a spawn that names one and asks
 for a tier alias (`opus`, `sonnet`, `haiku`) instead. A spawn with no model is
 always allowed, because the agent file or the parent decides then.
+A follow-up message to a finished subagent is also always allowed, because it continues an
+agent that already passed the check.
 
 You can add rules of your own. One example: the `lane` agent runs Sonnet, and
 Opus only when the brief says design, security or hard debugging. With no rules,

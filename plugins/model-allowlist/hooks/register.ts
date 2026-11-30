@@ -33,6 +33,12 @@ export const register: Register = (on, options: PluginOptions) => {
   const rules = list(options.rules).map(parseRule).filter((r): r is Rule => r !== undefined && r.model !== '')
 
   on('agent.spawn', async ($, e, next) => {
+    if (e.resume) {
+      // A follow-up to a finished subagent, or a teammate brought back from disk. It continues an agent whose first
+      // spawn already passed this check, and the engine carries the agent's resolved full id in `model` here, which
+      // the pinned-id check would refuse every time. The engine ignores a changed model on a resume anyway.
+      return next(e)
+    }
     const named = e.model?.trim().toLowerCase()
     if (!named) {
       return next(e) // the agent file's model, or the parent's: set by config, not by this call
