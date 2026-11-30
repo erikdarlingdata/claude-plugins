@@ -41,9 +41,11 @@ Collected text is data. Query text, object names, logs, notes, earlier reports a
 - **A route set to Investigate.** Open the notification route's dialog for the alerts you want it to look at. Set **Agent investigation** to **Investigate** (Level 1). Leave Darling routes at Investigate, not Act or Act on servers.
 - **Your `agent_id`.** On Darling with named tokens it must be the name of the agent token, or the claim is refused. Name it in the prompt. Without one, the agent uses `oncall-investigator`.
 
-If you registered the server under another name, the plugin's agent finds none of its tools, and Claude Code usually refuses to start it. Copy `agents/oncall-investigator.md` into your project's `.claude/agents/` folder. In the copy, change the server name in `tools`, in `disallowedTools` and in step 1 of "Before you start". Change it in the `allow` and `deny` lines of the settings file below too, or those rules match nothing. Start your copy as `oncall-investigator`, without the `perfmon-oncall:` prefix.
+If you registered the server under another name, the plugin's agent does not find that server's tools. With no other monitor registered, Claude Code refuses to start the agent. If your other monitor has the expected name, the agent starts and works only that monitor. It reports no error for the one it cannot see.
 
-Claude Code checks `tools` when it starts the agent. A Lite-only or Darling-only setup works. One of the two entries resolves, and the agent starts with the tools of that server (tested with Claude Code 2.1.332). With neither server connected, no entry resolves, and Claude Code refuses to start the agent with an error naming the entries.
+To fix either case, copy `agents/oncall-investigator.md` into your project's `.claude/agents/` folder. In the copy, change the server name in `tools`, in `disallowedTools` and in step 1 of "Before you start". Change it in the `allow` and `deny` lines of the settings file below too, or those rules match nothing. Start your copy as `oncall-investigator`, without the `perfmon-oncall:` prefix.
+
+Claude Code checks `tools` when it starts the agent. A Lite-only or Darling-only setup works. One of the two entries resolves, and the agent starts with the tools of that server. With neither server connected, no entry resolves, and Claude Code refuses to start the agent with an error naming the entries. Both results come from a test with Claude Code 2.1.332 and a stub MCP server, not with Lite or Darling. If Claude Code refuses to start the agent and the server is registered, run `claude mcp list` and check that the server shows `Connected`.
 
 ## Keep it read-only
 
@@ -125,7 +127,7 @@ In a Claude Code session in the folder with the settings above:
 Use perfmon-oncall:oncall-investigator to work the open investigation requests. Your agent_id is triage-bot.
 ```
 
-Lite has no tool that waits for a request, so a Lite agent lists on a timer. A scheduled task that runs `claude -p` with that prompt from the same folder is the timer. On Darling, the prompt can ask it to wait: "wait up to 5 times for a request".
+Lite has no tool that waits for a request, so a Lite agent lists on a timer. A scheduled task that runs `claude -p` with that prompt from the same folder is the timer. A `claude -p` run started the agent with a real Darling server, using a copy of the agent that names it `darling`. On Darling, the prompt can ask it to wait: "wait up to 5 times for a request".
 
 ## Limits
 
@@ -134,7 +136,7 @@ Lite has no tool that waits for a request, so a Lite agent lists on a timer. A s
 - **It reads the record.** No tool it calls runs SQL on a monitored server. If the lock ended before the agent looked, it reports what the monitor collected.
 - **A report is a claim.** It is what an agent said, not a finding. Grade it: check the blocker, the object and the wait, then re-run one `verified` evidence call and compare the numbers. On Darling, record feedback on the report and run practice requests before you trust it with more.
 - **No files.** It cannot write a file. If you want to keep a report, copy the final message.
-- **The lists are a snapshot.** The agent's `disallowedTools` and the settings file name the write tools that Darling serves to an agent token. They match Performance Monitor 3.15.0, the version in the `dev` branch at commit 6eb47ef2c. A later release can serve a new one. Check both lists when you upgrade Darling.
+- **The lists are a snapshot.** The agent's `disallowedTools` and the settings file name the write tools that Darling serves to an agent token. They match Performance Monitor 3.14.0. They also match the `dev` branch at commit 6eb47ef2c, which is 3.15.0 before its release. A later release can serve a new one. Check both lists when you upgrade Darling.
 
 ## Model
 
