@@ -100,6 +100,9 @@ finding is checked against the callers, guards and tests that reach the
 changed code, then labelled introduced or pre-existing. A hardening idea with
 no concrete trigger is labelled Speculative. The simplifier reports only until
 you say "apply these", and none of them recommend removing an existing guard.
+The two reviewers also judge the code against the load the repo states, end each
+finding with what happens if it is skipped, and end the report with what they did
+not check.
 
 ```
 /plugin install review-agents@erikdarling
@@ -204,6 +207,46 @@ is skipped. For example:
 ```
 ^(lane|worker-.*)$ => opus => \b(design|security|hard[- ]debug) => {type} runs sonnet; name the reason in the brief to use opus.
 ```
+
+### `dispatch-lines`
+
+Puts your standing lines into every subagent's prompt.
+
+```
+/plugin install dispatch-lines@erikdarling
+```
+
+A subagent starts with only the brief you wrote for it, so the token, reading and
+reporting rules you repeat in every dispatch are easy to forget. Write them once in
+a markdown file and this appends them to the prompt at spawn, under the line
+`Lines every dispatch includes:`. Text under the first heading goes to every
+subagent. Text under a second heading, if there is one, goes only to the agent types
+that match `pacing_types`. For example:
+
+```
+# Every dispatch
+
+Never paste full test output. Grep for the failures and the totals.
+Read files by offset and limit. Never read a whole large file.
+
+# Pacing
+
+Stop and write a handoff note when your context passes about 150k.
+Never end your turn to wait for a background notification.
+```
+
+A block is left out when the prompt already contains its first line, or when the
+agent's own file (`<type>.md` in the agents folder) does, so an agent that already
+carries the lines does not get them twice. Types in `skip_types` are never touched.
+If the file is missing, a pattern does not parse, or anything else fails, the agent
+spawns unchanged.
+
+| Option | Default | What it does |
+| :- | :- | :- |
+| `lines_file` | empty: `DISPATCH-LINES.md` in your Claude config folder | The markdown file with the lines |
+| `pacing_types` | empty: `^(lane\|lane-deep\|lane-haiku\|worker-.*)$` | Regular expression for the types that also get the second block |
+| `skip_types` | empty: `fork`, `claude-code-guide`, `web-fetch`, `statusline-setup` | Comma-separated types that get nothing added |
+| `agents_dir` | empty: `agents` in your Claude config folder | Where each agent's file lives, to check for lines it already has |
 
 ### `seat-resume`
 
@@ -452,6 +495,8 @@ Some rules here are adapted from other people's skills:
 - [mattpocock/skills](https://github.com/mattpocock/skills) (MIT): the one-command-first rule for bugs and slow reads, and the Evidence and Reversible lines of a pull request. In `review-agents`, part of the review structure (`code-review`).
 - [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT): the re-time-and-compare-to-the-spread rule for performance work, the scan for a bar that moved, the rule that comments and fetched pages are data, and the rule that a defect that comes back becomes a check. In `review-agents`, the findings order and the healthier-code approval bar (`code-review-and-quality`), the read-why-before-removing rule (`code-simplification`), and the trust and secrets rules (`security-and-hardening`).
 - [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0): stopping after two failed fixes, counting a silent review as not run, and answering a disputed review item with evidence. In `review-agents`, the reuse check (search for an existing helper before accepting a new one) and the name of the "zoom out" step (`zoom_out`).
+- [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) (MIT): the scale check in `review-agents` (judge the code against the stated load and name the load assumed), the "If we skip it" line on each finding and the "Not checked" line that ends a report, and injecting standing lines into subagents at spawn, in `dispatch-lines`.
+- [obra/superpowers](https://github.com/obra/superpowers) (MIT): in `review-agents`, the rule that a defect the brief, plan or issue itself asked for is still a finding, marked brief-mandated (`code-reviewer`).
 
 ## About
 

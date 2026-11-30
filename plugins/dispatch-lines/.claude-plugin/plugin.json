@@ -1,0 +1,36 @@
+{
+  "name": "dispatch-lines",
+  "displayName": "Dispatch Lines",
+  "version": "1.0.0",
+  "description": "Adds your standing lines (token, reading and reporting rules) to every subagent prompt at spawn, unless the prompt or the agent's own file already carries them",
+  "author": { "name": "Erik Darling", "email": "erik@erikdarling.com", "url": "https://erikdarling.com" },
+  "homepage": "https://erikdarling.com",
+  "repository": "https://github.com/erikdarlingdata/claude-plugins",
+  "license": "MIT",
+  "userConfig": {
+    "lines_file": {
+      "type": "string",
+      "title": "Lines file",
+      "description": "A markdown file. The text under its first heading goes to every subagent. The text under its second heading, if any, goes only to the agent types in the pacing types option. Leave empty for DISPATCH-LINES.md inside your Claude config folder (CLAUDE_CONFIG_DIR, else the .claude folder in your home folder).",
+      "default": ""
+    },
+    "pacing_types": {
+      "type": "string",
+      "title": "Pacing agent types",
+      "description": "A case-insensitive regular expression. The second block is added only to a subagent whose type matches it. Leave empty for ^(lane|lane-deep|lane-haiku|worker-.*)$.",
+      "default": ""
+    },
+    "skip_types": {
+      "type": "string",
+      "title": "Agent types to skip",
+      "description": "Comma-separated agent types that get nothing added. Leave empty for fork, claude-code-guide, web-fetch, statusline-setup.",
+      "default": ""
+    },
+    "agents_dir": {
+      "type": "string",
+      "title": "Agent files folder",
+      "description": "Where each agent's definition lives, as <type>.md. A block the agent's file already contains is not added again. Leave empty for agents inside your Claude config folder.",
+      "default": ""
+    }
+  }
+}
