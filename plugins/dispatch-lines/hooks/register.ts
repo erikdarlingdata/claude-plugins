@@ -39,16 +39,25 @@ export const register: Register = (on, options: PluginOptions) => {
 
     const configDir = await $.env.get('CLAUDE_CONFIG_DIR')
     const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || ''
-    const config = slashes(configDir || `${home}/.claude`)
-    const [every = '', pace = ''] = blocksOf(await readText($, slashes(text(options.lines_file, `${config}/DISPATCH-LINES.md`))))
+    const homeClaude = `${slashes(home)}/.claude`
+    const config = slashes(configDir || homeClaude)
+    // A second profile folder usually has no files of its own: an empty read falls back to the same file under ~/.claude. An explicit option is never second-guessed.
+    const readOrHome = async (explicit: string, path: string, sub: string) => {
+      const own = await readText($, path)
+
+      return own.trim() || explicit || config === homeClaude ? own : readText($, `${homeClaude}/${sub}`)
+    }
+    const linesOption = text(options.lines_file, '')
+    const [every = '', pace = ''] = blocksOf(await readOrHome(linesOption, slashes(linesOption || `${config}/DISPATCH-LINES.md`), 'DISPATCH-LINES.md'))
     const wanted = [every, pacing.test(type) ? pace : ''].filter(Boolean)
     if (wanted.length === 0) {
       return next(e)
     }
 
     // The agent's own file, when its type is a plain name.
+    const agentsOption = text(options.agents_dir, '')
     const agentFile = /^[\w.-]+$/.test(type)
-      ? squash(await readText($, `${slashes(text(options.agents_dir, `${config}/agents`))}/${type}.md`))
+      ? squash(await readOrHome(agentsOption, `${slashes(agentsOption || `${config}/agents`)}/${type}.md`, `agents/${type}.md`))
       : ''
     const prompt = squash(e.prompt ?? '')
     const missing = wanted.filter(block => {

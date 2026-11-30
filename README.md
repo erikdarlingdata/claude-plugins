@@ -243,7 +243,7 @@ carries the lines does not get them twice. The first line is compared without it
 list marker and its quotes, so a quoted bullet in your file matches the same rule
 written bare in the agent's file. Types in `skip_types` are never touched.
 If the file is missing, a pattern does not parse, or anything else fails, the agent
-spawns unchanged.
+spawns unchanged. A profile folder (`CLAUDE_CONFIG_DIR` pointing elsewhere) without its own lines file uses the one in `~/.claude`.
 
 | Option | Default | What it does |
 | :- | :- | :- |

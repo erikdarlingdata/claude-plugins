@@ -143,3 +143,32 @@ test('a prompt that already holds the quoted lines gets nothing added', async ($
   const prompt = `${BRIEF}\n\n${QUOTED}`
   expect(await spawn($, seen, 'lane', prompt)).toBe(prompt)
 })
+
+// A second profile folder (CLAUDE_CONFIG_DIR) usually has no files of its own: the ones under ~/.claude are used.
+const PROFILE = { CLAUDE_CONFIG_DIR: 'C:/Work', HOME: 'C:/Home' }
+
+test('a profile folder without its own lines file uses the one under the home folder', async ($, on) => {
+  const seen = engineBottom(on, { 'C:/Home/.claude/DISPATCH-LINES.md': LINES }, PROFILE)
+  expect(await spawn($, seen, 'code-reviewer')).toBe(`${BRIEF}\n\nLines every dispatch includes:\n\n${EVERY}`)
+})
+
+test('a profile folder with its own lines file does not read the home one', async ($, on) => {
+  const seen = engineBottom(on, { 'C:/Work/DISPATCH-LINES.md': '# Mine\n\nUse the repo scripts.\n', 'C:/Home/.claude/DISPATCH-LINES.md': LINES }, PROFILE)
+  expect(await spawn($, seen, 'code-reviewer')).toBe(`${BRIEF}\n\nLines every dispatch includes:\n\nUse the repo scripts.`)
+})
+
+test('a lines_file that is missing is not replaced by the home one', { options: { lines_file: 'D:/missing.md' } }, async ($, on) => {
+  const seen = engineBottom(on, { 'C:/Home/.claude/DISPATCH-LINES.md': LINES }, PROFILE)
+  expect(await spawn($, seen, 'code-reviewer')).toBe(BRIEF)
+})
+
+test('a profile folder without its own agent file finds the one under the home folder', async ($, on) => {
+  const seen = engineBottom(on, { 'C:/Home/.claude/DISPATCH-LINES.md': LINES, 'C:/Home/.claude/agents/lane.md': `---\nname: lane\n---\n\n${EVERY}\n\n${PACING}\n` }, PROFILE)
+  expect(await spawn($, seen, 'lane')).toBe(BRIEF)
+  expect(await spawn($, seen, 'code-reviewer')).toContain(EVERY)
+})
+
+test('an agents_dir that lacks the file is not replaced by the home one', { options: { agents_dir: 'D:/Agents' } }, async ($, on) => {
+  const seen = engineBottom(on, { 'C:/Home/.claude/DISPATCH-LINES.md': LINES, 'C:/Home/.claude/agents/lane.md': EVERY }, PROFILE)
+  expect(await spawn($, seen, 'lane')).toContain(EVERY)
+})
