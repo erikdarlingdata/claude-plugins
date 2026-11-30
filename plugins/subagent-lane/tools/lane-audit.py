@@ -30,9 +30,16 @@ One line per lane, then a BATCH summary line when there is more than one lane. C
          warning came, OFF = no state file, so the hook never ran for this lane. wd and postW need
          a context-watchdog hook that keeps one state file per transcript in <hooks dir>/state and a
          context-watchdog.json with a "warn" token count. The hooks dir is ~/.claude/hooks, or
-         the folder in LANE_AUDIT_HOOKS_DIR. Without such a hook every lane reads OFF.
-  iso    wt = the lane started in its own worktree, NO = it started elsewhere, usually the
-         shared checkout (an in-process teammate does)
+         the folder in LANE_AUDIT_HOOKS_DIR. Without such a hook every lane reads OFF. To read a
+         Windows session's transcripts from WSL (/mnt/c/...), point LANE_AUDIT_HOOKS_DIR at the
+         Windows hooks folder, such as /mnt/c/Users/<you>/.claude/hooks.
+  iso    wt = the lane started in a linked git worktree: a folder under .claude/worktrees, or one
+         whose .git is a file that points into a repository's worktrees folder (git worktree add,
+         anywhere, WSL included). NO = it started in a plain checkout or outside any repository,
+         usually the shared checkout (an in-process teammate does). ? = the folder no longer exists
+         and is not under .claude/worktrees, so its kind cannot be told.
+         A transcript read across the WSL boundary has its paths translated: from WSL, C:\\x is read as
+         /mnt/c/x; from Windows, a WSL transcript's /home/x is read as \\\\wsl.localhost\\<distro>\\home\\x.
   adv$   the advisor passes, priced at the advisor's model. They are not in the top-level usage.
   est$   estimate at Sonnet-tier $/M: input 2, cache write 4 (1h), cache read 0.2, output 10,
          opus x2, haiku x0.5, fable x5. Haiku 5.5 is x0.05, or x0.25 for a request whose prompt
@@ -65,7 +72,10 @@ REP_EXEMPT_ANY = re.compile(
     r"|go (?:test|build)|ctest|make test|mvn |gradle ")
 REP_MIN = {"Read": 3, "Grep": 3, "Glob": 3, "Edit": 2, "Bash": 2, "PowerShell": 2}
 # An edit thrown away: git checkout -- <file>, git checkout ., git restore (at the start of a command segment).
-UNDO = re.compile(r"(?:^|[;&|\n])\s*git(?:\s+-C\s+\S+)?\s+(?:checkout\s+(?:--\s|\.(?:\s|$))|restore\b)")
+# Group 1 holds restore's arguments: restore --staged alone only unstages, see undoes_edit.
+UNDO = re.compile(r"(?:^|[;&|\n])\s*git(?:\s+-C\s+\S+)?\s+(?:checkout\s+(?:--\s|\.(?:\s|$))|restore\b([^;&|\n]*))")
+# A WSL path seen from Windows: \\wsl.localhost\<distro>\... or \\wsl$\<distro>\...
+WSL_UNC = re.compile(r"^(\\\\wsl(?:\.localhost|\$)\\[^\\]+)(\\.*)?$", re.I)
 HOOKS_DIR = os.environ.get("LANE_AUDIT_HOOKS_DIR") or os.path.join(os.path.expanduser("~"), ".claude", "hooks")
 LANE_TYPE = re.compile(r"^(?:[\w.-]+:)?lane(?:-[\w-]+)?$")
 # A command segment that only looks at a test binary or a build log (ls, find, grep, ...) runs nothing.
@@ -115,17 +125,86 @@ def has_watchdog_state(path):
     # is the Windows form it builds from the hook input: backslashes, upper-case drive. A session under
     # a second config dir hashes ITS path, and that dir's projects folder can be a junction to
     # .claude\\projects, so the project folder's case can differ (c-- vs C--). Try each form.
+    # Across the WSL boundary the hook saw the path on its own side: a Windows session's transcript read
+    # from WSL (/mnt/c/...) was hashed as C:\..., and a WSL session's read from Windows
+    # (\\wsl.localhost\<distro>\home\...) as /home/....
     p = os.path.normpath(os.path.abspath(path))
-    if len(p) > 1 and p[1] == ":":
-        p = p[0].upper() + p[1:]
-    m = re.match(r"(.*\\)(\.claude[^\\]*)\\projects\\([^\\]+)(\\.*)", p, re.I)
-    forms = {p}
-    if m:
-        for root in {".claude", m.group(2)}:
-            for proj in (m.group(3), m.group(3)[:1].lower() + m.group(3)[1:], m.group(3)[:1].upper() + m.group(3)[1:]):
-                forms.add(m.group(1) + root + "\\projects\\" + proj + m.group(4))
+    bases = {p}
+    mnt = re.match(r"/mnt/([a-z])/(.*)", p)
+    if mnt:
+        bases.add(mnt.group(1) + ":\\" + mnt.group(2).replace("/", "\\"))
+    unc = WSL_UNC.match(p)
+    if unc:
+        bases.add((unc.group(2) or "\\").replace("\\", "/"))
+    forms = set()
+    for b in bases:
+        if len(b) > 1 and b[1] == ":":
+            b = b[0].upper() + b[1:]
+        forms.add(b)
+        m = re.match(r"(.*\\)(\.claude[^\\]*)\\projects\\([^\\]+)(\\.*)", b, re.I)
+        if m:
+            for root in {".claude", m.group(2)}:
+                for proj in (m.group(3), m.group(3)[:1].lower() + m.group(3)[1:], m.group(3)[:1].upper() + m.group(3)[1:]):
+                    forms.add(m.group(1) + root + "\\projects\\" + proj + m.group(4))
     return any(os.path.exists(os.path.join(HOOKS_DIR, "state", hashlib.sha256(f.encode("utf-8")).hexdigest()[:24] + ".json"))
                for f in forms)
+
+
+def local_forms(p, transcript):
+    """Path p as recorded in the transcript, plus the form this machine opens it by across the WSL boundary."""
+    forms = [p]
+    drive = re.match(r"([A-Za-z]):[\\/](.*)", p)
+    if drive and os.name != "nt":  # a Windows session's folder, read from WSL
+        forms.append("/mnt/" + drive.group(1).lower() + "/" + drive.group(2).replace("\\", "/"))
+    elif p.startswith("/") and os.name == "nt":
+        mnt = re.match(r"/mnt/([a-z])/(.*)", p)
+        unc = WSL_UNC.match(os.path.abspath(transcript))
+        if mnt:  # a WSL session's folder on a Windows drive
+            forms.append(mnt.group(1).upper() + ":\\" + mnt.group(2).replace("/", "\\"))
+        elif unc:  # a WSL session's own folder, through the transcript's \\wsl.localhost\<distro> share
+            forms.append(unc.group(1) + p.replace("/", "\\"))
+    return forms
+
+
+def worktree_kind(cwd, transcript):
+    """wt for a linked worktree, NO for a plain checkout or no repository, ? when the folder is gone."""
+    if not cwd:
+        return "NO"
+    if re.search(r"[\\/]\.claude[\\/]worktrees[\\/]", cwd):
+        return "wt"
+    for d in local_forms(cwd, transcript):
+        if not os.path.isdir(d):
+            continue
+        while True:
+            git = os.path.join(d, ".git")
+            if os.path.isdir(git):
+                return "NO"
+            if os.path.isfile(git):
+                # A linked worktree's .git file says "gitdir: <repo>/.git/worktrees/<name>". A submodule's points
+                # into .git/modules, and a submodule is not a worktree.
+                try:
+                    with open(git, encoding="utf-8", errors="replace") as h:
+                        text = h.read(4096)
+                except OSError:
+                    text = ""
+                return "wt" if re.search(r"[\\/]worktrees[\\/]", text) else "NO"
+            up = os.path.dirname(d)
+            if up == d:
+                return "NO"
+            d = up
+    return "?"
+
+
+def undoes_edit(cmd):
+    """A command that throws away an edit. git restore --staged without --worktree only unstages."""
+    for m in UNDO.finditer(cmd):
+        args = (m.group(1) or "").split()
+        staged = any(a == "--staged" or re.fullmatch(r"-[A-Za-z]*S[A-Za-z]*", a) for a in args)
+        worktree = any(a == "--worktree" or re.fullmatch(r"-[A-Za-z]*W[A-Za-z]*", a) for a in args)
+        if m.group(1) is not None and staged and not worktree:
+            continue
+        return True
+    return False
 
 
 def is_lane(m):
@@ -165,7 +244,10 @@ def collect(args, all_types, since):
         first = None
         with open(f, encoding="utf-8") as h:
             for line in h:
-                t = json.loads(line).get("timestamp") if line.strip() else None
+                try:
+                    t = json.loads(line).get("timestamp") if line.strip() else None
+                except (ValueError, AttributeError):  # a line cut off mid-write, or not an object
+                    continue
                 if t:
                     first = t
                     break
@@ -194,7 +276,11 @@ def repeat_key(name, inp, cmd):
 
 def audit(path, detail):
     meta_path = path[: -len(".jsonl")] + ".meta.json"
-    meta = json.load(open(meta_path, encoding="utf-8")) if os.path.exists(meta_path) else {}
+    try:
+        with open(meta_path, encoding="utf-8") as h:
+            meta = json.load(h)
+    except (OSError, ValueError):
+        meta = {}
     usage, order, uses, results = {}, [], {}, []
     tooled = set()  # assistant messages that made a tool call, the watchdog measures only those
     first = last = cwd = None
@@ -242,7 +328,7 @@ def audit(path, detail):
                     rk = repeat_key(b["name"], inp, cmd)
                     if rk:
                         calls[(b["name"], rk)] = calls.get((b["name"], rk), 0) + 1
-                    if b["name"] in ("Bash", "PowerShell") and UNDO.search(cmd):
+                    if b["name"] in ("Bash", "PowerShell") and undoes_edit(cmd):
                         errs += 1
                     # The whole command minus its look-only segments: a run often names the exe in one segment
                     # ($exe = '...Tests.exe') and passes its filter in the next (& $exe -class ...).
@@ -303,7 +389,7 @@ def audit(path, detail):
         wd = "on"
     repeated = sorted(((n, k) for k, n in calls.items() if n >= REP_MIN[k[0]]), key=lambda x: -x[0])
     rep_extra = sum(n - 1 for n, _ in repeated)
-    iso = "wt" if cwd and re.search(r"[\\/]\.claude[\\/]worktrees[\\/]", cwd) else "NO"
+    iso = worktree_kind(cwd, path)
     row = {
         "name": (meta.get("name") or meta.get("description") or os.path.basename(path))[:28],
         "min": (when(last) - when(first)).total_seconds() / 60 if first and last else 0,
@@ -350,7 +436,11 @@ def main():
     for flag in ("--detail", "--since"):
         if flag in args:
             i = args.index(flag)
+            if i + 1 >= len(args):
+                sys.exit(f"{flag} needs a value\n{__doc__.split(chr(10) + chr(10))[1]}")
             if flag == "--detail":
+                if not args[i + 1].isdigit():
+                    sys.exit(f"--detail needs a whole number, not {args[i + 1]!r}")
                 detail = int(args[i + 1])
             else:
                 since = args[i + 1]
