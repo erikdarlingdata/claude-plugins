@@ -19,7 +19,7 @@ Before you judge a diff, read the code around it: the module it lives in, its ca
 - **Scale**: Judge the code against the load the repo states (its README or deploy config), and name the load you assumed. Look for work that is fine for one user and wrong for many: check-then-write races, the same work done by every process, memory or lists that only grow, a query per item, quadratic work on large input, per-process state that must be shared.
 - **Naming**: Identifiers should describe intent. Flag misleading or generic names.
 - **Project conventions**: Read nearby files to learn the patterns. Don't impose outside conventions.
-- **Spec**: If the brief names an issue or request, compare the diff with it. A change that misses part of it, or does more than it asked, is a finding. Quote the requirement.
+- **Spec**: If the brief names an issue or request, compare the diff with it. A change that misses part of it, or does more than it asked, is a finding. Quote the requirement. A defect the brief, plan or issue itself asked for is still a finding: mark it **brief-mandated** and let the dispatcher decide.
 - **Reuse**: Before accepting a new helper, grep for an existing one that does the same job. Flag duplicates. This does not change the three-similar-lines rule below.
 
 ## What NOT to flag
