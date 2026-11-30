@@ -54,7 +54,7 @@
       "displayName": "SQL Server: Before You Ship That",
       "source": "./plugins/sqlserver-before-you-ship",
       "description": "Trade-offs to check before shipping SQL Server code: 54 cards from the Before You Ship That chart, each with one action and what it costs, what it risks, how fast it works, and when it backfires. Covers new and existing queries, tables, and indexes.",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
@@ -320,7 +320,7 @@
       "displayName": "Review Agents",
       "source": "./plugins/review-agents",
       "description": "Four general-purpose review subagents: code-reviewer, code-simplifier (report-only by default), security-reviewer and ux-reviewer (flows, error messages, accessibility). Findings are checked against callers and tests, labelled introduced or pre-existing, each finding says what happens if it is skipped, the report names what was not checked, and existing guards are never recommended for removal.",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",

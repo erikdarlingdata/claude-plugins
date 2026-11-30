@@ -21,7 +21,7 @@ If you hit a judgment question you cannot settle from the code, put it in your r
 
 **Domain-specific**:
 - **SQL/T-SQL**:
-  - Parameterization for *all* user input. Dynamic SQL must use `sp_executesql` with typed parameters. Flag `EXEC(@sql)` or `EXECUTE(@sql)` over a concatenated string as injection.
+  - Parameterization for *all* user input. Dynamic SQL must use `sp_executesql` with typed parameters. Flag `EXEC(@sql)`, `EXECUTE(@sql)` or `sp_executesql` over a string that has input concatenated into it as injection, unless that input is an object name wrapped in `QUOTENAME()`. A string built only from literals, `QUOTENAME()` names and parameter placeholders is not injection.
   - `QUOTENAME()` for object names (table, column, schema) concatenated into dynamic SQL.
   - `xp_cmdshell` enabled or invoked: flag as Critical.
   - `OPENROWSET`, `OPENDATASOURCE`, and linked-server calls with credentials in T-SQL.
