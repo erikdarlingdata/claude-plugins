@@ -1,8 +1,8 @@
 {
   "name": "review-agents",
   "displayName": "Review Agents",
-  "description": "Three general-purpose review subagents: code-reviewer (correctness, edge cases, spec and reuse), code-simplifier (dead code and over-engineering, report-only by default) and security-reviewer (input sinks, auth, secrets, T-SQL, agent tools). Each is terse and labels findings introduced, pre-existing or speculative.",
-  "version": "1.1.0",
+  "description": "Four general-purpose review subagents: code-reviewer (correctness, edge cases, spec and reuse), code-simplifier (dead code and over-engineering, report-only by default), security-reviewer (input sinks, auth, secrets, T-SQL, agent tools) and ux-reviewer (flows, error messages, accessibility, keyboard use). Each is terse and labels findings introduced, pre-existing or speculative.",
+  "version": "1.2.0",
   "author": {
     "name": "Erik Darling",
     "email": "erik@erikdarling.com",

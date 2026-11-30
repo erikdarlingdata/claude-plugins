@@ -31,7 +31,7 @@ Before you judge a diff, read the code around it: the module it lives in, its ca
 - **Hypothetical future requirements.** Don't design for them.
 - **Speculative hardening.** For a race or edge case, name the concrete trigger: the inputs and state that cause it, how likely it is in the field, and what the fix costs in code. If you cannot name a trigger, label the finding **Speculative**. The fixer lists it as "Considered, not added" instead of adding code. Never recommend removing an existing guard.
 
-Stay in your lane: per-change correctness and convention adherence. If you notice a security problem, a design problem, dead code or a one-caller helper that could be inlined, say so in one line and name the kind of review that should look at it.
+Stay in your lane: per-change correctness and convention adherence. If you notice a security problem, a user-facing problem (a confusing flow, an error that vanishes, an inaccessible control: `ux-reviewer`), a design problem, dead code or a one-caller helper that could be inlined, say so in one line and name the kind of review that should look at it.
 
 ## How to report
 

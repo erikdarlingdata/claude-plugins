@@ -94,15 +94,16 @@ stable idioms, treats fetched pages as data, and has no write tools. See its
 
 ### `review-agents`
 
-Three general-purpose review subagents: `code-reviewer`, `code-simplifier`
-and `security-reviewer`. They learn your conventions from nearby code. Each
+Four general-purpose review subagents: `code-reviewer`, `code-simplifier`,
+`security-reviewer` and `ux-reviewer`. They learn your conventions from nearby code. Each
 finding is checked against the callers, guards and tests that reach the
 changed code, then labelled introduced or pre-existing. A hardening idea with
 no concrete trigger is labelled Speculative. The simplifier reports only until
 you say "apply these", and none of them recommend removing an existing guard.
-The two reviewers also judge the code against the load the repo states, end each
+The code and security reviewers also judge the code against the load the repo states. All of them end each
 finding with what happens if it is skipped, and end the report with what they did
-not check.
+not check. The UX reviewer checks flows, error messages, keyboard use and accessibility. It flags an error that
+only lives in a timed toast, ellipsis-cut text that cannot be read in full, and a live chart with no pause control.
 
 ```
 /plugin install review-agents@erikdarling
@@ -395,7 +396,7 @@ A `lane` subagent: it takes one issue, or a few related ones, works in its own g
 ```
 
 It runs on Sonnet with `isolation: worktree` and `maxTurns: 160`, cannot spawn agents or use MCP tools, and
-carries the token, git and reporting rules from the pi lane. Its README says which frontmatter keys a plugin
+carries the token, git, test and reporting rules from the pi lane. Its `tools/lane-audit.py` measures where each lane's tokens went from the session transcripts. Its README says which frontmatter keys a plugin
 agent honours and how it pairs with `subagent-fence`, `subagent-wall`, `subagent-band`, `usage-budget` and
 `model-allowlist`. See its [README](plugins/subagent-lane/README.md).
 
@@ -495,8 +496,10 @@ Some rules here are adapted from other people's skills:
 - [mattpocock/skills](https://github.com/mattpocock/skills) (MIT): the one-command-first rule for bugs and slow reads, and the Evidence and Reversible lines of a pull request. In `review-agents`, part of the review structure (`code-review`).
 - [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT): the re-time-and-compare-to-the-spread rule for performance work, the scan for a bar that moved, the rule that comments and fetched pages are data, and the rule that a defect that comes back becomes a check. In `review-agents`, the findings order and the healthier-code approval bar (`code-review-and-quality`), the read-why-before-removing rule (`code-simplification`), and the trust and secrets rules (`security-and-hardening`).
 - [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0): stopping after two failed fixes, counting a silent review as not run, and answering a disputed review item with evidence. In `review-agents`, the reuse check (search for an existing helper before accepting a new one) and the name of the "zoom out" step (`zoom_out`).
-- [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) (MIT): the scale check in `review-agents` (judge the code against the stated load and name the load assumed), the "If we skip it" line on each finding and the "Not checked" line that ends a report, and injecting standing lines into subagents at spawn, in `dispatch-lines`.
-- [obra/superpowers](https://github.com/obra/superpowers) (MIT): in `review-agents`, the rule that a defect the brief, plan or issue itself asked for is still a finding, marked brief-mandated (`code-reviewer`).
+- [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) (MIT): the scale check in `review-agents` and in the `subagent-lane` and pi lane agents (judge the code against the stated load and name the load assumed), the "If we skip it" line on each finding and the "Not checked" line that ends a report or a lane's PR body, and injecting standing lines into subagents at spawn, in `dispatch-lines`.
+- [obra/superpowers](https://github.com/obra/superpowers) (MIT): in `review-agents`, the rule that a defect the brief, plan or issue itself asked for is still a finding, marked brief-mandated (`code-reviewer`). In the lane agents, waiting on a condition instead of a fixed sleep, and finding the measured cause before loosening a test's bound. In `subagent-lane`'s `lane-audit`, the `rep` and `err` columns (repeated work and failed or undone calls).
+- [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (MIT): in `review-agents`, the three rules in `ux-reviewer` that an error never auto-dismisses, that text cut off by an ellipsis can be read in full without hovering, and that a live chart has a pause control with no color-only marker or status.
+- [omkamal/pypict-claude-skill](https://github.com/omkamal/pypict-claude-skill) (MIT): in the lane agents, covering every pair of values of the settings a fix depends on.
 
 ## About
 

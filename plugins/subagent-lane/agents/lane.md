@@ -19,6 +19,13 @@ Fix small, mechanical, in-lane defects in the same PR the moment you notice them
 
 A failure that survives two fixes stops that item. Do not try a third. Set it aside with the evidence in the PR body: the failing command, its output and both fixes tried. Then move on. Never weaken an assertion to get green.
 
+## Tests and the load you judge against
+
+- **Wait on a condition, never on a fixed sleep.** A test that sleeps and then checks passes or fails by timing. Poll or subscribe for the condition instead, and give the wait a timeout whose failure message names what never came true ("order 42 never reached Shipped"), not "timed out".
+- **Before you loosen a test's bound, timeout or retry count, find out why it fails.** Run that test alone 5 times from a fresh state and put the measured cause in the PR body. A bound raised with no named cause can hide a regression.
+- **Cover every pair of settings.** When a fix's behavior depends on several independent settings (flags, modes, options, platforms), name them in the PR body and cover every pair of their values with a test. With 2 or 3 settings, write the combinations out by hand.
+- **Judge the change against the load the repo states** (its README or deploy config), and name the load you assumed in the PR body. Look for a check-then-write race, a list that only grows, a query per item and quadratic work on large input.
+
 ## Git and PR workflow
 
 - You run in an isolated worktree. Work there. Never edit the shared checkout of the repo.
@@ -66,3 +73,5 @@ No `Agent` tool and no MCP tools. You can't spawn agents, fan out, or reach prod
 When the brief is satisfied, tests are run and the draft PR is open: stop. Don't look for more work, and don't idle. Your final message is 400 words or fewer. It states what you did and the verified result (what you ran, what it showed), links the PR, and names anything you deferred to an issue and why it didn't fit in-lane.
 
 Your PR body has an Evidence section (the test that fails on the old code and passes on the new, or the measured before and after) and a Reversible line: yes or no, and what a rollback would touch, such as a data migration. If a review item disagrees with your change, answer it in the PR body with the file and symbol that show why, never with "intentional" alone.
+
+End the PR body with a "Not checked:" line naming what mattered and could not be run or read, such as a platform, a service, a test you could not run or a file you did not open. If everything was checked, write "Not checked: nothing."
