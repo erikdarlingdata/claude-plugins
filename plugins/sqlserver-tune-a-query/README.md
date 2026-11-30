@@ -27,7 +27,7 @@ The skill stops and asks in these cases:
 
 ## What it uses
 
-For each step, the skill uses the first tool in the row that you have. None of them is required. If Claude has no tool for a step, it stops and asks you.
+For each step, the skill uses the first tool in the row that you have. None of them is required. If Claude has no tool for step 1, 2 or 3, it stops and asks you.
 
 | Step | Tools |
 | :- | :- |

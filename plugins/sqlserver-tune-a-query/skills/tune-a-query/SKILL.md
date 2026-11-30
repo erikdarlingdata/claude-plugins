@@ -58,14 +58,16 @@ If the procedure does not exist, do the comparison yourself. Run the whole compa
 
 For the comparison:
 
-- Give every variant, the original included, the same start. Before the comparison, run each one once with the compiled values, through `sp_executesql` with the same text that the comparison runs. Then compare with the slow values. `sp_executesql` reuses the plan for the same text with other values, so every plan is built for the compiled values, as on production. If you skip this, the original keeps the plan from step 3 and each variant builds a new plan for the slow values. Then every variant looks faster, even a variant that changes nothing.
+- Give every variant, the original included, the same start. Before the comparison, run each one once with the compiled values, through `sp_executesql` with the same text that the comparison runs. Then compare with the slow values. `sp_executesql` reuses the plan for the same text with other values, so every plan is built for the compiled values, as on production. Do this run in the same way as the comparison: the same client, the same database, and the same text for each variant. Change only the values. SQL Server reuses a plan only for the same text and the same `SET` options. With `dbo.CompareQueryVariants`, write each `variant_sql` as an `sp_executesql` call with the values in it. Execute the procedure once with the compiled values and `@runs = 1`, and then again with the slow values. If you skip this, the original keeps the plan from step 3 and each variant builds a new plan for the slow values. Then every variant looks faster, even a variant that changes only white space.
 - An index change makes SQL Server build new plans for that table. After you create or drop an index, run every variant once with the compiled values again before you time anything.
+- To check the first run, read the cached plan of each variant on the copy after the comparison. Its compiled values must be the compiled values from step 3.
 - Compare CPU time and elapsed time. Do not rank variants by logical reads, because fewer reads do not always mean less time.
 - For an index variant, create the index, run the comparison, and drop the index. Then try the next index. If two index variants exist at the same time, you cannot tell which one made the difference.
 - Do not clear the buffer pool or the plan cache (`DBCC DROPCLEANBUFFERS`, `DBCC FREEPROCCACHE`) on a server that other people or other agents use.
 - The comparison ignores row order. If the original has an `ORDER BY`, check that each variant keeps it.
 - The insert converts the columns of each variant to the types of the original. If a variant changes a type, compare that column yourself.
-- A `TOP` with an `ORDER BY` that has ties can return different rows on each run. Then a correct variant does not match. Compare the original with itself first.
+- A `TOP` with an `ORDER BY` that has ties can return different rows on each run. Then a correct variant does not match. If a variant does not match, check whether the rows that differ are tied in the `ORDER BY`.
+- A variant that creates a temp table builds new plans on every run for the statements that use the table. Say so in the report, because part of its gain can be the new plan.
 
 ## 6. Report
 
