@@ -19,6 +19,12 @@ Consequences:
 - Two plans' cost numbers are only comparable if their estimates were equally
   good, which is exactly what you are trying to determine.
 
+- SQL Server never shows an operator's subtree cost above the statement cost: it
+  lowers a higher one to the statement cost. A node at the statement cost that
+  costs more than its parent was capped, so its real cost is unknown and larger.
+  The digest lists it apart instead of ranking it, and its parent's self cost
+  (subtree minus child) is unknown too.
+
 Use cost to understand *why the optimizer chose what it chose*. Never use it to
 say what was slow.
 

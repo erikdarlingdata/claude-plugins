@@ -409,6 +409,179 @@ class Spools(unittest.TestCase):
         self.assertNotIn("eager INDEX spool is present", out)
 
 
+class CappedCost(unittest.TestCase):
+    """
+    SQL Server lowers any operator's subtree cost to the statement cost, so the
+    key lookup at node 7 shows 0.998834 (the statement) above its parent's
+    0.994586. Its real cost is unknown and larger. The fixture is the repro in
+    issue #51: a CROSS APPLY ... TOP (2) over 100 employees, estimated plan.
+    """
+
+    FIXTURE = REPO / "tests/plans/capped-key-lookup-cost.sqlplan"
+    CAPPED = "subtree cost capped at the statement cost: own cost unknown and larger"
+
+    def _plan(self, *edits):
+        """The fixture with (old, new) text substitutions, as a temp file."""
+        import tempfile
+        text = self.FIXTURE.read_text(encoding="utf-8")
+        for old, new in edits:
+            self.assertIn(old, text)
+            text = text.replace(old, new, 1)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = pathlib.Path(tmp.name) / "variant.sqlplan"
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    def _ranked(self, out):
+        """Lines between the self-cost heading and the 'Not ranked' list."""
+        body = out.split("TOP 10 OPERATORS BY ESTIMATED SELF COST")[1]
+        body = body.split("-- OPERATOR TREE")[0]
+        return body.split("Not ranked, self cost unknown:")
+
+    def test_capped_lookup_is_not_ranked_and_is_listed_apart(self):
+        out = digest(str(self.FIXTURE))
+        ranked, unranked = self._ranked(out)[0], self._ranked(out)[1]
+        # The capped value used to crown node 7 at 1.00.
+        self.assertNotIn("node   7", ranked)
+        self.assertIn("node   5  Index Seek", ranked)
+        line = next(l for l in unranked.splitlines() if "node   7" in l)
+        self.assertIn(self.CAPPED, line)
+
+    def test_parent_of_a_capped_node_is_not_ranked_either(self):
+        # Node 3's own cost is its subtree minus the capped child, clamped to 0:
+        # that zero is not a measurement, so it is listed as unknown instead.
+        out = digest(str(self.FIXTURE))
+        ranked, unranked = self._ranked(out)
+        self.assertNotIn("node   3", ranked)
+        line = next(l for l in unranked.splitlines() if "node   3" in l)
+        self.assertIn("child node 7 is capped", line)
+
+    def test_root_at_the_statement_cost_is_not_capped(self):
+        # Node 0 also shows the statement cost, but it has no parent to exceed.
+        out = digest(str(self.FIXTURE))
+        self.assertNotIn("node   0", self._ranked(out)[1])
+        self.assertIn("[0] Nested Loops (Inner Join)  (est 200 rows, cost 0.00)", out)
+
+    def test_tree_prints_the_marker_in_place_of_the_cost(self):
+        out = digest(str(self.FIXTURE))
+        line = next(l for l in out.splitlines() if "[7] Clustered Index Seek" in l)
+        self.assertIn(self.CAPPED, line)
+        self.assertNotIn("cost 1.00", line)
+
+    def test_describe_node_says_capped(self):
+        out = digest(str(self.FIXTURE), "--node", "7")
+        self.assertIn(self.CAPPED, out)
+        parent = digest(str(self.FIXTURE), "--node", "3")
+        self.assertIn("self cost          : unknown", parent)
+        self.assertNotIn(self.CAPPED, parent)
+
+    def test_a_node_that_only_equals_its_parent_is_not_capped(self):
+        # Same cost as the statement, but the parent costs the same: nothing was
+        # lowered below the parent, so there is nothing to flag.
+        out = digest(self._plan(
+            ('EstimatedTotalSubtreeCost="0.994586"', 'EstimatedTotalSubtreeCost="0.998834"'),
+            ('EstimatedTotalSubtreeCost="0.994606"', 'EstimatedTotalSubtreeCost="0.998834"'),
+        ))
+        self.assertNotIn("Not ranked", out)
+        self.assertNotIn(self.CAPPED, out)
+
+    def test_rounding_at_the_printed_precision_still_counts_as_capped(self):
+        # Showplan prints six significant digits. A node one unit off in the last
+        # digit is the same cost at that precision.
+        out = digest(self._plan(
+            ('EstimatedTotalSubtreeCost="0.998834" TableCardinality', 'EstimatedTotalSubtreeCost="0.998835" TableCardinality'),
+        ))
+        self.assertIn(self.CAPPED, out)
+
+    def test_node_cheaper_than_the_statement_is_never_capped(self):
+        out = digest(self._plan(('EstimatedTotalSubtreeCost="0.998834" TableCardinality', 'EstimatedTotalSubtreeCost="0.99" TableCardinality')))
+        self.assertNotIn(self.CAPPED, out)
+
+
+class EstimatedExecutions(unittest.TestCase):
+    """
+    2022 CU28 and 2025 CU11 write no EstimateExecutions, so the count falls back
+    to what SSMS shows: EstimateRebinds + EstimateRewinds + 1.
+    """
+
+    FIXTURE = CappedCost.FIXTURE
+
+    def test_falls_back_to_rebinds_plus_rewinds_plus_one(self):
+        out = digest(str(self.FIXTURE), "--node", "7")
+        self.assertIn("est executions     : 399", out)
+        # 1 row per execution over 399 executions.
+        self.assertIn("est total rows     : 399", out)
+        out = digest(str(self.FIXTURE), "--node", "5")
+        self.assertIn("est executions     : 100", out)
+        self.assertIn("est total rows     : 200", out)
+
+    def test_estimate_executions_wins_when_present(self):
+        import tempfile
+        text = self.FIXTURE.read_text(encoding="utf-8")
+        text = text.replace('EstimateRebinds="398"', 'EstimateRebinds="398" EstimateExecutions="200"', 1)
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "v.sqlplan"
+            path.write_text(text, encoding="utf-8")
+            out = digest(str(path), "--node", "7")
+            self.assertIn("est executions     : 200", out)
+            # 200 is what the outer side hands it, so the loop check stays quiet.
+            self.assertNotIn("ESTIMATE CHECKS", digest(str(path)))
+
+    def test_tree_prints_executions_only_above_one(self):
+        out = digest(str(self.FIXTURE))
+        self.assertIn("[5] Index Seek  (est 2 rows x 100 execs", out)
+        self.assertIn("[1] Clustered Index Scan  (est 100 rows, cost", out)
+
+    def test_actual_plan_tree_shows_estimated_executions_after_the_comparison(self):
+        # The estimate-vs-actual text keeps its shape. The estimated execution
+        # count follows it, and the comparison still divides by actual executions.
+        out = digest("chatgpt-rewrite-slow.sqlplan")
+        line = next(l for l in out.splitlines() if l.strip().startswith("[10] "))
+        self.assertIn("est 1/exec vs actual 1/exec, est 54,875 execs", line)
+
+
+class NestedLoopsInnerCheck(unittest.TestCase):
+    """Inner executions against the outer side's rows x executions."""
+
+    FIXTURE = CappedCost.FIXTURE
+
+    def test_flags_a_ratio_of_two_at_the_inner_loop(self):
+        out = digest(str(self.FIXTURE))
+        note = next(l for l in out.splitlines() if "inner node 7" in l)
+        self.assertIn("node 3 Nested Loops", note)
+        self.assertIn("outer node 5", note)
+        self.assertIn("399 executions", note)
+        self.assertIn("200 rows", note)
+        self.assertIn("ratio 2.00", note)
+
+    def test_does_not_flag_the_outer_loop_at_a_ratio_of_one(self):
+        # Node 0: 100 outer rows, and the inner Top is estimated at 100 executions.
+        out = digest(str(self.FIXTURE))
+        self.assertEqual(sum("inner node" in l for l in out.splitlines()), 1)
+
+    def test_skips_when_less_than_one_row_is_expected(self):
+        import tempfile
+        text = CappedCost.FIXTURE.read_text(encoding="utf-8")
+        text = text.replace('NodeId="5" PhysicalOp="Index Seek" LogicalOp="Index Seek" EstimateRows="2"',
+                            'NodeId="5" PhysicalOp="Index Seek" LogicalOp="Index Seek" EstimateRows="0.001"', 1)
+        text = text.replace('EstimateRebinds="99" EstimateRewinds="0" EstimatedExecutionMode="Row"><IndexScan Ordered="1"',
+                            'EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row"><IndexScan Ordered="1"', 1)
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "v.sqlplan"
+            path.write_text(text, encoding="utf-8")
+            self.assertNotIn("inner node 7", digest(str(path)))
+
+    def test_skips_an_adaptive_join(self):
+        import tempfile
+        text = CappedCost.FIXTURE.read_text(encoding="utf-8")
+        text = text.replace('NodeId="3" PhysicalOp="Nested Loops"', 'NodeId="3" PhysicalOp="Adaptive Join"', 1)
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "v.sqlplan"
+            path.write_text(text, encoding="utf-8")
+            self.assertNotIn("inner node 7", digest(str(path)))
+
+
 class Warnings(unittest.TestCase):
     def test_no_join_predicate_carries_its_caveat_inline(self):
         out = digest("missing-join-predicate.sqlplan")

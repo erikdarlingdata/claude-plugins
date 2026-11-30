@@ -603,6 +603,7 @@ Some rules here are adapted from other people's skills:
 - [obra/superpowers](https://github.com/obra/superpowers) (MIT): in `review-agents`, the rule that a defect the brief, plan or issue itself asked for is still a finding, marked brief-mandated (`code-reviewer`). In the lane agents, waiting on a condition instead of a fixed sleep, and finding the measured cause before loosening a test's bound. In `subagent-lane`'s `lane-audit`, the `rep` and `err` columns (repeated work and failed or undone calls).
 - [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (MIT): in `review-agents`, the three rules in `ux-reviewer` that an error never auto-dismisses, that text cut off by an ellipsis can be read in full without hovering, and that a live chart has a pause control with no color-only marker or status.
 - [omkamal/pypict-claude-skill](https://github.com/omkamal/pypict-claude-skill) (MIT): in the lane agents, covering every pair of values of the settings a fix depends on.
+- [rudi-bruchez](https://github.com/rudi-bruchez): in `sqlserver-query-plans`, the report, the repro and the engine trace in issue #51 behind the capped subtree cost flag, the estimated executions line and the Nested Loops inner-side check.
 
 ## About
 
