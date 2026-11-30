@@ -118,6 +118,27 @@ or newer (`python3` or `python`), and on Windows it needs Git for Windows. A ses
 there is no Python, because the guard would otherwise be off without a word. See its
 [README](plugins/sqlserver-write-guard/README.md).
 
+### `sqlserver-tune-a-query`
+
+A skill that makes Claude tune one slow query or stored procedure in a fixed order. It comes from Erik Darling's AI
+for Database Teams course.
+
+```
+/plugin install sqlserver-tune-a-query@erikdarling
+```
+
+Claude finds the query and its history, reads the plan with a plan tool, and reproduces the query on a copy of the
+database. The repro uses the parameter values that make it slow, not only the compiled values. Then Claude writes three
+to six variants and compares their results with the original's results. It compares CPU time and elapsed time, and it
+recommends one variant. It stops and asks when the repro does not match production, or when the best variant needs a
+change on production.
+
+The skill uses the tools you have: the Performance Monitor MCP server, DarlingData's `sp_QuickieStore` and
+`sp_QueryReproBuilder`, and the `sqlserver-query-plans` and `sqlserver-before-you-ship` plugins. None of them is
+required. It runs queries only on the copy. It is an instruction, not a lock, so pair it with
+`sqlserver-write-guard` and a login that cannot change production. See its
+[README](plugins/sqlserver-tune-a-query/README.md).
+
 ### `review-agents`
 
 Four general-purpose review subagents: `code-reviewer`, `code-simplifier`,
@@ -176,6 +197,7 @@ which reads the same `SKILL.md` and `plugin.json` format.
 copilot plugin marketplace add erikdarlingdata/claude-plugins
 copilot plugin install sqlserver-query-plans@erikdarling
 copilot plugin install sqlserver-before-you-ship@erikdarling
+copilot plugin install sqlserver-tune-a-query@erikdarling
 ```
 
 Or add just the skill, without the marketplace:
