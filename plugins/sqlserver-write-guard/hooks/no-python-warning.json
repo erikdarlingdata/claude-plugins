@@ -1,0 +1,7 @@
+{
+  "systemMessage": "sqlserver-write-guard is OFF: it needs Python 3.7 or newer, and neither python3 nor python on the PATH runs. Until that is fixed, Claude Code runs SQL commands without the write check. Install Python 3 and restart Claude Code.",
+  "hookSpecificOutput": {
+    "hookEventName": "SessionStart",
+    "additionalContext": "sqlserver-write-guard is OFF in this session because Python 3.7 or newer is not on the PATH (neither python3 nor python runs). SQL write commands are not being checked. Tell the user this at the start of the session, and do not rely on the guard."
+  }
+}

@@ -92,6 +92,53 @@ and Managed Instance differ), and reports `CLAIM`, `SOURCE`, `VERDICT` and `DETA
 stable idioms, treats fetched pages as data, and has no write tools. See its
 [README](plugins/sqlserver-docs-first/README.md).
 
+### `sqlserver-write-guard`
+
+A hook that stops Claude from running SQL that writes or changes settings, unless the command is aimed at a copy
+server you name. It checks `sqlcmd`, `Invoke-Sqlcmd`, dbatools commands and MCP SQL tools. It comes from Erik
+Darling's AI for Database Teams course.
+
+```
+/plugin install sqlserver-write-guard@erikdarling
+```
+
+Blocked everywhere, the copy included: `SHUTDOWN`, `KILL`, `RECONFIGURE`, `sp_configure` with a value,
+`xp_cmdshell`, clearing caches, `BACKUP` and `RESTORE`, `GRANT`, `REVOKE` and `DENY`, creating or dropping logins,
+users, roles and databases, and connecting as `sa`. Allowed only on the copy: `INSERT`, `UPDATE`, `DELETE`,
+`MERGE`, `TRUNCATE`, `CREATE`, `ALTER`, `DROP`, `SELECT INTO`, and dbatools commands that change things. Reads, and
+temp tables and table variables, are fine anywhere.
+
+It is a seatbelt, and the login is the lock. It reads the text of a command, so dynamic SQL built from pieces, a
+procedure that writes, code that opens its own connection (`pyodbc`, `SqlConnection`) and linked servers get past
+it. Run Claude with a login that cannot write.
+
+Name the copy in `.claude/sqlserver-write-guard.json` in your project, like `{"copy_servers": ["DEV-SQL01"]}`, or
+in the plugin's `copy_servers` setting. With neither, writes are blocked on every server. The hook needs Python 3.7
+or newer (`python3` or `python`), and on Windows it needs Git for Windows. A session-start check warns you when
+there is no Python, because the guard would otherwise be off without a word. See its
+[README](plugins/sqlserver-write-guard/README.md).
+
+### `sqlserver-tune-a-query`
+
+A skill that makes Claude tune one slow query or stored procedure in a fixed order. It comes from Erik Darling's AI
+for Database Teams course.
+
+```
+/plugin install sqlserver-tune-a-query@erikdarling
+```
+
+Claude finds the query and its history, reads the plan with a plan tool, and reproduces the query on a copy of the
+database. The repro uses the parameter values that make it slow, not only the compiled values. Then Claude writes three
+to six variants and compares their results with the original's results. It compares CPU time and elapsed time, and it
+recommends one variant. It stops and asks when the repro does not match production, or when the best variant needs a
+change on production.
+
+The skill uses the tools you have: the Performance Monitor MCP server, DarlingData's `sp_QuickieStore` and
+`sp_QueryReproBuilder`, and the `sqlserver-query-plans` and `sqlserver-before-you-ship` plugins. None of them is
+required. It only reads production, and it runs its tests on the copy. It is an instruction, not a lock, so pair it with
+`sqlserver-write-guard` and a login that cannot change production. See its
+[README](plugins/sqlserver-tune-a-query/README.md).
+
 ### `review-agents`
 
 Four general-purpose review subagents: `code-reviewer`, `code-simplifier`,
@@ -105,6 +152,10 @@ finding with what happens if it is skipped, and end the report with what they di
 not check. The UX reviewer checks flows, error messages, keyboard use and accessibility. It flags an error that
 only lives in a timed toast, ellipsis-cut text that cannot be read in full, and a live chart with no pause control.
 
+A fifth agent, `finding-verifier`, tries to refute findings before anyone fixes them. It gets each
+finding's claim and location, but not the reviewer's evidence, so it finds the path itself. It
+returns CONFIRMED, REFUTED, ALREADY-FIXED or CANNOT PROVE, with a file and line for every statement.
+
 ```
 /plugin install review-agents@erikdarling
 ```
@@ -112,6 +163,52 @@ only lives in a timed toast, ellipsis-cut text that cannot be read in full, and 
 Ask for a review, or let Claude pick the agent from its description. They run
 on the model of the session that starts them. See the
 [plugin README](plugins/review-agents/README.md).
+
+### `agent-evals`
+
+A runner for the two kinds of evals an agent setup needs, and a skill that teaches Claude to write
+good cases. It comes from Erik Darling's AI for Database Teams courses.
+
+```
+/plugin install agent-evals@erikdarling
+```
+
+`scripts/run_evals.py` runs a JSON case file of three kinds. A `hook` case feeds a payload on stdin
+to a hook command and expects `allow` or `deny`. A deny case names a word the reason must contain, and
+a hook that crashes fails the case. A `command` case runs a shell command and checks the exit code and
+regular expressions on stdout, which covers known-answer SQL such as a `sqlcmd` run of a harness query
+that prints a fail row. A `model` case sends a prompt to `claude -p` with no tools, several times, grades
+each answer with regular expressions, and prints the phrase each one matched, hits out of runs, and the
+cost. Model cases run only with `--models`, and the script says how many calls it will make first.
+`--save` records the results with the date, the model and the claude CLI version, and `--compare` lists
+the cases whose result changed since a saved run, so you read what moved. `examples/sample-cases.json`
+has a working case of each kind and needs no database.
+
+The skill is model-invoked. It teaches what makes a case worth keeping (a real miss, a fixed answer
+written before the run, cheap, both directions, "by design" for limits you chose), one case per bug in the
+same pull request, rerunning after a change of model, tool, instructions or server one at a time, why a model
+case needs several runs and a grader you read, and what an eval cannot tell you. It never writes an expected
+answer from the tool's own output. Hook and command cases run the commands in your case file, so read a
+case file from someone else before you run it. Requires Python 3.8 or later, and the `claude` CLI for model
+cases. See the [plugin README](plugins/agent-evals/README.md).
+
+### `perfmon-oncall`
+
+A read-only on-call agent for Performance Monitor Lite and Darling. It comes from Erik Darling's AI for Database
+Teams course.
+
+```
+/plugin install perfmon-oncall@erikdarling
+```
+
+When an alert opens an investigation request, the agent claims it and reads the evidence with the read tools the
+brief names. Then it submits one report with a verdict, the root cause and evidence marked verified or inferred. The
+summary says what it ruled out and what a person reads next. It returns the same report as its final message.
+
+It works at Level 1 only. It never calls a write or action tool, never proposes an action, and reads collected text
+as data. It needs the MCP server with investigations on and writes off, the token, and a route set to Investigate.
+Its README has a settings file that denies the shell, file writes and Darling's agent write tools. See the
+[plugin README](plugins/perfmon-oncall/README.md).
 
 ## GitHub Copilot CLI
 
@@ -122,6 +219,7 @@ which reads the same `SKILL.md` and `plugin.json` format.
 copilot plugin marketplace add erikdarlingdata/claude-plugins
 copilot plugin install sqlserver-query-plans@erikdarling
 copilot plugin install sqlserver-before-you-ship@erikdarling
+copilot plugin install sqlserver-tune-a-query@erikdarling
 ```
 
 Or add just the skill, without the marketplace:
@@ -187,6 +285,8 @@ A pinned model id goes stale: a dated or versioned name keeps pointing at an
 old model after the tier moves on. This refuses a spawn that names one and asks
 for a tier alias (`opus`, `sonnet`, `haiku`) instead. A spawn with no model is
 always allowed, because the agent file or the parent decides then.
+A follow-up message to a finished subagent is also always allowed, because it continues an
+agent that already passed the check.
 
 You can add rules of your own. One example: the `lane` agent runs Sonnet, and
 Opus only when the brief says design, security or hard debugging. With no rules,
