@@ -480,8 +480,10 @@ class CopyServerConfig(unittest.TestCase):
             got, reason = self.decide(server, d, option=C)
             self.assertEqual(got, "deny", server)
             self.assertIn("no copy server is named", reason)
-            self.assertIn(".claude/sqlserver-write-guard.json", reason)
-            self.assertIn("copy_servers", reason)
+            # The message speaks to the person and does not hand Claude the JSON to write.
+            self.assertIn("Only a person names the copy", reason)
+            self.assertNotIn("To name one", reason)
+            self.assertNotIn('{"copy_servers"', reason)
 
     def test_empty_list_still_allows_reads(self):
         d = self.project('{"copy_servers": []}')
@@ -509,14 +511,50 @@ class CopyServerConfig(unittest.TestCase):
                 self.assertEqual(got, "deny", f"{server} option={option!r}")
                 self.assertIn("no copy server is named", reason)
 
-    def test_the_setting_can_hold_several_servers_in_any_form(self):
+    def test_the_setting_is_one_string_of_names_separated_by_commas(self):
         d = self.project(None)
-        forms = ['["DEV-SQL01", "DEV-SQL02"]', "DEV-SQL01,DEV-SQL02", "DEV-SQL01, DEV-SQL02",
-                 "DEV-SQL01;DEV-SQL02", "DEV-SQL01\nDEV-SQL02"]
-        for form in forms:
+        for form in ("DEV-SQL01,DEV-SQL02", "DEV-SQL01, DEV-SQL02", "DEV-SQL01,DEV-SQL02,"):
             for server in ("DEV-SQL01", "DEV-SQL02"):
                 self.assertEqual(self.decide(server, d, option=form)[0], "allow", f"{server} in {form!r}")
             self.assertEqual(self.decide(P, d, option=form)[0], "deny", repr(form))
+
+    def test_a_name_with_an_instance_or_a_port_refuses_the_whole_list(self):
+        # The hook compares host names only, so SQL01\DEV in the list would make
+        # every instance and port on SQL01 the copy. Refuse the list instead.
+        bad = ("SQL01\\DEV", "tcp:DEV-SQL01,1433", "\\SQLEXPRESS", ",1433", "tcp:", "DEV-SQL01\\INST1")
+        for name in bad:
+            d = self.project(json.dumps({"copy_servers": ["DEV-SQL01", name]}))
+            for server in ("DEV-SQL01", "SQL01\\DEV", "SQL01\\PROD", '""'):
+                got, reason = self.decide(server, d)
+                self.assertEqual(got, "deny", f"{name!r} on {server!r}")
+                self.assertIn("not a bare host name", reason, name)
+                self.assertIn("host names only", reason, name)
+                self.assertIn(repr(name), reason, name)
+                self.assertIn("no copy server is named", reason, name)
+
+    def test_a_name_that_is_not_a_string_refuses_the_whole_list(self):
+        for text in ('{"copy_servers": [null]}', '{"copy_servers": [""]}', '{"copy_servers": ["  "]}',
+                     '{"copy_servers": ["DEV-SQL01", 5]}'):
+            d = self.project(text)
+            got, reason = self.decide(C, d)
+            self.assertEqual(got, "deny", text)
+            self.assertIn("not a bare host name", reason, text)
+
+    def test_a_bad_name_in_the_setting_refuses_the_list_too(self):
+        d = self.project(None)
+        for option in ("DEV-SQL01,SQL01\\DEV", "SQL01\\DEV", "tcp:DEV-SQL01"):
+            for server in (C, "SQL01\\PROD"):
+                got, reason = self.decide(server, d, option=option)
+                self.assertEqual(got, "deny", f"{server} option={option!r}")
+                self.assertIn("not a bare host name", reason)
+        # A read is still fine.
+        self.assertEqual(self.decide(P, d, option="SQL01\\DEV", statement="SELECT 1;")[0], "allow")
+
+    def test_a_bare_host_name_in_any_case_still_works(self):
+        d = self.project('{"copy_servers": [" Dev-Sql01 ", "localhost"]}')
+        self.assertEqual(self.decide(C, d)[0], "allow")
+        self.assertEqual(self.decide("localhost,1434", d)[0], "allow")
+        self.assertEqual(self.decide(P, d)[0], "deny")
 
     def test_names_compare_the_way_the_hook_compares_them(self):
         d = self.project('{"copy_servers": ["dev-sql01"]}')
@@ -573,10 +611,10 @@ class Wiring(unittest.TestCase):
         self.assertIn("${CLAUDE_PLUGIN_ROOT}", entry["hooks"][0]["command"])
         self.assertIn("SessionStart", hooks)
 
-    def test_userconfig_declares_an_empty_multiple_string_list(self):
+    def test_userconfig_declares_a_plain_empty_string(self):
         with open(PLUGIN / ".claude-plugin" / "plugin.json", encoding="utf-8") as f:
             option = json.load(f)["userConfig"]["copy_servers"]
-        self.assertEqual((option["type"], option["multiple"], option["default"]), ("string", True, []))
+        self.assertEqual((option["type"], option.get("multiple"), option["default"]), ("string", None, ""))
 
     def run_command(self, event, stdin, env_extra, path=None):
         bash = find_bash()
@@ -595,6 +633,53 @@ class Wiring(unittest.TestCase):
         p = self.run_command("PreToolUse", data, {})
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(decode(p)[0], "deny")
+
+    def run_with_failing_python3(self, stdout_text):
+        """Run the PreToolUse command with a python3 that fails, first on PATH.
+
+        The fake python3 prints stdout_text to stdout (or nothing) and its own
+        text to stderr, then exits 49. A fake python in front of the real one
+        logs each run, so the test can count how often the hook ran.
+        """
+        if os.name == "nt" and not find_bash():
+            raise unittest.SkipTest("bash not found")
+        tmp = tempfile.mkdtemp(prefix="guardfake_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        log = os.path.join(tmp, "python-runs.log")
+        fake3 = os.path.join(tmp, "python3")
+        with open(fake3, "w", newline="\n") as f:
+            f.write("#!/bin/sh\n")
+            if stdout_text:
+                f.write(f"echo '{stdout_text}'\n")
+            f.write("echo 'Python was not found' >&2\nexit 49\n")
+        shim = os.path.join(tmp, "python")
+        with open(shim, "w", newline="\n") as f:
+            f.write(f"#!/bin/sh\necho \"$@\" >> '{pathlib.Path(log).as_posix()}'\n"
+                    f"exec '{pathlib.Path(sys.executable).as_posix()}' \"$@\"\n")
+        os.chmod(fake3, 0o755)
+        os.chmod(shim, 0o755)
+        data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo sqlcmd RECONFIGURE"},
+                           "cwd": T}).encode("utf-8")
+        path = tmp + os.pathsep + os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
+        p = self.run_command("PreToolUse", data, {}, path=path)
+        with open(log, encoding="utf-8") as f:
+            runs = [line for line in f if "block_sql_writes.py" in line]
+        return p, runs
+
+    def test_a_python3_that_fails_on_stderr_falls_through_to_python_once(self):
+        p, runs = self.run_with_failing_python3("")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        # stdout is exactly one JSON object, a deny.
+        self.assertEqual(json.loads(p.stdout.decode("utf-8"))["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(len(runs), 1, runs)
+
+    def test_a_python3_that_prints_to_stdout_and_fails_still_gives_one_json_object(self):
+        # The Microsoft Store stub may print its text to stdout. Its text must not
+        # reach Claude Code ahead of the decision.
+        p, runs = self.run_with_failing_python3("Python was not found; run without arguments to install")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(p.stdout.decode("utf-8"))["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(len(runs), 1, runs)
 
     def test_the_pretooluse_command_allows_a_read(self):
         data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": T}).encode()

@@ -16,7 +16,7 @@ permission the login does not have. Run Claude with a login that can only read, 
 
 **Everywhere, the copy included:**
 
-- `SHUTDOWN`, starting or stopping SQL Server services, `KILL` and `Stop-DbaProcess`
+- `SHUTDOWN`, `Stop-DbaService`, `Start-DbaService` and `Restart-DbaService`, `KILL` and `Stop-DbaProcess`
 - `RECONFIGURE`, `sp_configure` with a value (reading it is fine), and dbatools commands that change settings
 - `xp_cmdshell` and `!!` in a script
 - `DBCC SHRINK*`, `WRITEPAGE`, `TRACEON` and `TRACEOFF`, and clearing caches (`DBCC FREEPROCCACHE` and friends)
@@ -31,7 +31,8 @@ permission the login does not have. Run Claude with a login that can only read, 
 - `sp_recompile`, `sp_updatestats`, `sp_rename`, plan guides, and Query Store changes
 - dbatools commands that change things (`Get-`, `Test-`, `Find-` and similar read-only ones are fine anywhere)
 
-**Fine anywhere:** reads, and anything that only touches temp tables and table variables.
+**Fine anywhere:** reads, and creating, filling, changing and dropping temp tables and table variables. An index
+or statistics on a temp table still counts as a write.
 
 Each `sqlcmd` (or `Invoke-Sqlcmd`, or dbatools command) in a command needs its own server. One with no server goes
 to whatever the default is, so it counts as not the copy. The hook reads the `.sql` files those commands point at
@@ -42,6 +43,7 @@ command writes that file from text in the command. It follows `:connect` too.
 
 - Python or PowerShell code that opens its own connection (`pyodbc`, `SqlConnection`), `bcp in`, and anything else
   that is not on the list above. The login is the lock.
+- Stopping or starting a SQL Server service any other way, such as `net stop` or `Stop-Service`.
 - What SQL Server does with the text after it arrives: an `UPDATE` built in a variable, a `DROP` split in two
   strings, or `DISABLE TRIGGER`, which no rule looks for.
 - It does not strip strings or comments first. A comment that says `DROP` gets blocked, and so does
@@ -51,7 +53,8 @@ command writes that file from text in the command. It follows `:connect` too.
 ## Name the copy
 
 Out of the box no server counts as the copy, so writes are blocked on every server. That is the safe default. When a
-write is blocked, the message says how to name a copy. There are two ways, and the project file wins.
+write is blocked, the message tells Claude that only a person names the copy, and Claude should not edit the file or the
+setting itself. You name it, one of two ways, and the project file wins.
 
 **1. A project file (recommended, it can be committed).** Create `.claude/sqlserver-write-guard.json` in the
 project directory:
@@ -60,28 +63,38 @@ project directory:
 { "copy_servers": ["DEV-SQL01"] }
 ```
 
+Save the file as UTF-8. In Windows PowerShell, `>` writes UTF-16, and the hook cannot read that.
+
 The project directory is `CLAUDE_PROJECT_DIR`, or the working directory when that is not set. If the file exists it
 decides, even when the list is empty. An empty list means writes are blocked on every server. A file that cannot be
-read counts as an empty list, and the block message says so.
+read counts as an empty list, and the block message says so. The project file overrides your own plugin setting, so
+read it when you clone a repository, the same as its `.claude/settings.json`.
 
 **2. The plugin setting `copy_servers`.** It is used only when the project has no file. Set it with
 `/plugin configure sqlserver-write-guard@erikdarling`. Claude Code does not show that dialog for
-`--plugin-dir` or `claude plugin install`, so use the command in a session. It can hold several names.
+`--plugin-dir` or `claude plugin install`, so use the command in a session. It is one string of names separated by
+commas, such as `DEV-SQL01,DEV-SQL02`.
 
-Names compare the way the hook compares the servers in a command: case does not matter, a port (`tcp:DEV-SQL01,1433`)
-and an instance (`DEV-SQL01\INST1`) are dropped, so both count as `DEV-SQL01`.
+Each name must be a bare host name, and case does not matter. The hook compares host names only: in a command, a port
+(`tcp:DEV-SQL01,1433`) and an instance (`DEV-SQL01\INST1`) are dropped, so both count as `DEV-SQL01`. So every
+instance and port on a named host counts as the copy. A copy that is one instance on a host with a production instance
+cannot be told apart from it. For `localhost`, every port counts, including a tunnel to a production server. A name
+with an instance (`SQL01\DEV`), a port (`DEV-SQL01,1433`), a `tcp:` prefix, an empty host, or anything that is not a
+string makes the whole list invalid. Writes are then blocked on every server, and the block message names the entry.
 
 ## Python requirement
 
 The hook is a Python 3.7 or newer script. Hook commands run through a shell, which is Git Bash on Windows (and
 macOS and Linux use `sh`), so on Windows install Git for Windows. A Windows machine with PowerShell only is not
-supported by this version.
+supported by this version. On such a machine the guard does not run, and nothing warns you, because the warning is
+a hook command too. Use the live check below to see whether it is running.
 
 Claude Code runs a hook that cannot start (no Python) as a non-blocking error, which would leave the guard off
 without a word. Two things cover that:
 
-- The hook command tries `python3` first, then `python`. macOS has no `python` by default, and Windows may have only
-  the Microsoft Store stub for one of them, so it falls back when the first one does not run.
+- The hook command first runs `python3 -c ""` and discards its output. If that works it runs the hook with `python3`,
+  and if not it runs it with `python`. macOS has no `python` by default, and Windows may have only the Microsoft Store
+  stub for one of them, so it falls back when `python3` does not run, wherever the stub prints its text.
 - A `SessionStart` hook checks that one of them runs and is 3.7 or newer. If neither does, it shows a warning to you
   and tells Claude that SQL writes are not being checked.
 

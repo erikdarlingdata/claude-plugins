@@ -148,13 +148,29 @@ COPY_SERVERS = []
 COPY_NOTE = ""
 
 
+def bare_host_names(names, source):
+    # Each configured name must be a bare host name. The hook compares host
+    # names only, so a name with an instance or a port would make every
+    # instance and port on that host the copy. One bad entry makes the whole
+    # list invalid, the same as a project file that can't be read.
+    # Returns (names, note).
+    for n in names:
+        if not (isinstance(n, str) and n.strip() and host(n) == n.strip().upper()):
+            return [], (f" ({source} has {n!r}, which is not a bare host name. The hook compares host "
+                        "names only, so every instance and port on a named host counts as the copy. "
+                        "Name the host alone, such as DEV-SQL01)")
+    return [n.strip() for n in names], ""
+
+
 def load_copy_servers():
     # Which servers are the copy. The project file wins when it exists, even
     # when its list is empty. Otherwise the plugin's copy_servers setting, which
-    # Claude Code passes in CLAUDE_PLUGIN_OPTION_COPY_SERVERS. Empty means no
-    # server counts as the copy, so every write is blocked. A project file that
-    # can't be read counts as an empty list, not as a missing file.
-    # Returns (names, note). The note explains an unreadable file.
+    # Claude Code passes in CLAUDE_PLUGIN_OPTION_COPY_SERVERS as one string of
+    # names separated by commas. Empty means no server counts as the copy, so
+    # every write is blocked. A project file that can't be read, or that holds a
+    # name that is not a bare host name, counts as an empty list, not as a
+    # missing file.
+    # Returns (names, note). The note explains why a list was refused.
     path = os.path.join(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), PROJECT_FILE)
     if os.path.isfile(path):
         try:
@@ -162,17 +178,11 @@ def load_copy_servers():
                 names = json.load(f)["copy_servers"]
             if not isinstance(names, list):
                 raise ValueError("copy_servers is not a list")
-            return [str(n) for n in names], ""
         except Exception as e:
             return [], f" ({PROJECT_FILE} couldn't be read: {type(e).__name__}: {e})"
+        return bare_host_names(names, PROJECT_FILE)
     raw = os.environ.get("CLAUDE_PLUGIN_OPTION_COPY_SERVERS") or ""
-    # The plugin docs don't say how a list setting is passed in the environment,
-    # so take a JSON array or names separated by commas, semicolons, or newlines.
-    try:
-        names = json.loads(raw) if raw.lstrip().startswith("[") else re.split(r"[,;\r\n]", raw)
-    except ValueError:
-        names = re.split(r"[,;\r\n]", raw)
-    return [str(n) for n in names], ""
+    return bare_host_names([n for n in raw.split(",") if n.strip()], "the copy_servers plugin setting")
 
 
 def split_commands(cmd, shell):
@@ -512,7 +522,7 @@ def main():
 
     global COPY_NOTE
     names, COPY_NOTE = load_copy_servers()
-    COPY_SERVERS[:] = [host(n) for n in names if n.strip()]
+    COPY_SERVERS[:] = [host(n) for n in names]
 
     # sqlcmd's :CONNECT switches servers mid-script, so count those too.
     switched = [m.group(1).strip("\"'") for m in CONNECT.finditer(sql)]
@@ -526,9 +536,8 @@ def main():
             if re.search(pattern, sql, FLAGS):
                 if not COPY_SERVERS:
                     deny(f"{what} is blocked on every server, because no copy server is named{COPY_NOTE}. "
-                         f"To name one, put {{\"copy_servers\": [\"DEV-SQL01\"]}} in "
-                         f"{PROJECT_FILE.replace(os.sep, '/')} in the project, "
-                         "or set copy_servers in the plugin's settings (/plugin configure)")
+                         "Only a person names the copy. The sqlserver-write-guard README says how. "
+                         "Don't create or edit that file or that setting yourself")
                 deny(f"{what} is only allowed on the copy ({', '.join(COPY_SERVERS)})")
 
     sys.exit(0)

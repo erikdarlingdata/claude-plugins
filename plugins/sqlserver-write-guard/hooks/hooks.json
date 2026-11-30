@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/block_sql_writes.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/block_sql_writes.py\"",
+            "command": "if python3 -c \"\" </dev/null >/dev/null 2>&1; then python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/block_sql_writes.py\"; else python \"${CLAUDE_PLUGIN_ROOT}/hooks/block_sql_writes.py\"; fi",
             "timeout": 10
           }
         ]

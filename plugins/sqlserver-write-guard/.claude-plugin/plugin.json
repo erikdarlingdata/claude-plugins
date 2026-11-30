@@ -12,9 +12,8 @@
     "copy_servers": {
       "type": "string",
       "title": "Copy servers",
-      "description": "SQL Server names that are a copy, where writes are allowed (for example DEV-SQL01). Leave empty to block writes on every server. A .claude/sqlserver-write-guard.json file in the project overrides this.",
-      "multiple": true,
-      "default": []
+      "description": "Host names of the SQL Servers that are a copy, where writes are allowed, separated by commas (for example DEV-SQL01,DEV-SQL02). Host names only: every instance and port on a named host counts as the copy. Leave empty to block writes on every server. A .claude/sqlserver-write-guard.json file in the project overrides this.",
+      "default": ""
     }
   }
 }
