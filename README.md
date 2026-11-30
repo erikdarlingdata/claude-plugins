@@ -135,7 +135,7 @@ change on production.
 
 The skill uses the tools you have: the Performance Monitor MCP server, DarlingData's `sp_QuickieStore` and
 `sp_QueryReproBuilder`, and the `sqlserver-query-plans` and `sqlserver-before-you-ship` plugins. None of them is
-required. It runs queries only on the copy. It is an instruction, not a lock, so pair it with
+required. It only reads production, and it runs its tests on the copy. It is an instruction, not a lock, so pair it with
 `sqlserver-write-guard` and a login that cannot change production. See its
 [README](plugins/sqlserver-tune-a-query/README.md).
 

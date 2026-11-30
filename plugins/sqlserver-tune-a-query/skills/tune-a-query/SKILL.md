@@ -9,6 +9,8 @@ Do the steps in order. Do not write a rewrite before step 4.
 
 Steps 3 to 5 run queries. Run them on a copy of the database, never on production. The copy is a restored or cloned database on a server that no user depends on. If you do not know which server is the copy, ask before you run anything.
 
+Steps 1 and 2, and getting the repro script in step 3, only read. On production, run only the sources that those steps name. Do not install anything on production, and do not run the slow query there.
+
 This skill is for queries that read data. If the slow statement changes data (`INSERT`, `UPDATE`, `DELETE` or `MERGE`), ask the user how to test it on the copy.
 
 ## 1. Find it
@@ -33,7 +35,7 @@ This skill is for queries that read data. If the slow statement changes data (`I
 - These scripts fill in the compiled parameter values, which are the values that the plan was built for. The compiled values are often not the values that make the query slow. Find the slow values before you call the query reproduced. If no source shows the slow values, ask the user.
 - On the copy, run the compiled values first, so that you get the production plan. Then run the slow values.
 - Use `sp_executesql` with parameters. Do not use local variables, because SQL Server cannot see the value of a local variable when it builds the plan.
-- Compare the plan shape and the run time with production. If they do not match, stop and tell the user. Results from a repro that does not match production do not apply to production.
+- Compare the plan shape and the run time with production. If the plan shape is different, or the run time is not roughly the same, stop and tell the user. Results from a repro that does not match production do not apply to production.
 
 ## 4. Write variants
 
@@ -45,25 +47,30 @@ This skill is for queries that read data. If the slow statement changes data (`I
 
 If `dbo.CompareQueryVariants` exists on the copy, use it. Put the variants in `#variants` (`variant_id`, `variant_name`, `variant_sql`, with the lowest `variant_id` for the original) and execute the procedure. Erik Darling's AI for Database Teams course includes it.
 
-If the procedure does not exist, do the comparison yourself:
+If the procedure does not exist, do the comparison yourself. Run the whole comparison as one script on one connection. A temp table is gone when its connection closes.
 
 1. Read every variant before you run it. The comparison runs each variant as your login.
-2. Create a temp table for the results. `sys.dm_exec_describe_first_result_set` gives the columns of the original query.
-3. Run each variant once without timing it, and insert its results into the temp table. This run also loads the data into memory, so every timed run starts warm.
-4. Compare the results of each variant with the results of the original. Use `EXCEPT` in both directions, and then compare a count of each distinct row, because `EXCEPT` ignores duplicate rows.
+2. Create two temp tables with the columns of the original query. One holds the results of the original, and one holds the results of the variant under test. `sys.dm_exec_describe_first_result_set` gives the columns. It cannot describe a query that uses a temp table. In that case, write the column list yourself.
+3. Run each variant once without timing it. Insert its results with `INSERT ... EXECUTE`, so that the text of the variant runs unchanged. Empty the table of the variant before each run. This run also loads the data into memory, so every timed run starts warm.
+4. Compare the results of each variant with the results of the original. Use `EXCEPT` in both directions, and then compare a count of each distinct row, because `EXCEPT` ignores duplicate rows. Compare string columns with a binary collation (`COLLATE Latin1_General_100_BIN2`), and compare their `DATALENGTH`. A temp table usually ignores case, and `=` ignores trailing spaces.
 5. Run each variant at least three more times, and time each run. Insert the results into a temp table on every timed run, the original included. Then every variant pays the same cost for its results, and the client adds no time to display rows.
-6. Record CPU time and elapsed time for each run. Read `cpu_time` from `sys.dm_exec_requests` for your own session before and after the run.
+6. Record CPU time and elapsed time for each run. Read `cpu_time` from `sys.dm_exec_requests` for your own session before and after the run. Read `SYSDATETIME()` at the same two points. Put both readings and the run in one batch. `cpu_time` counts the current request, so a reading in another batch starts from zero.
 
 For the comparison:
 
+- Give every variant, the original included, the same start. Before the comparison, run each one once with the compiled values, through `sp_executesql` with the same text that the comparison runs. Then compare with the slow values. `sp_executesql` reuses the plan for the same text with other values, so every plan is built for the compiled values, as on production. If you skip this, the original keeps the plan from step 3 and each variant builds a new plan for the slow values. Then every variant looks faster, even a variant that changes nothing.
+- An index change makes SQL Server build new plans for that table. After you create or drop an index, run every variant once with the compiled values again before you time anything.
 - Compare CPU time and elapsed time. Do not rank variants by logical reads, because fewer reads do not always mean less time.
 - For an index variant, create the index, run the comparison, and drop the index. Then try the next index. If two index variants exist at the same time, you cannot tell which one made the difference.
-- Do not clear the buffer pool or the plan cache (`DBCC DROPCLEANBUFFERS`, `DBCC FREEPROCCACHE`) on a server that other people use.
+- Do not clear the buffer pool or the plan cache (`DBCC DROPCLEANBUFFERS`, `DBCC FREEPROCCACHE`) on a server that other people or other agents use.
+- The comparison ignores row order. If the original has an `ORDER BY`, check that each variant keeps it.
+- The insert converts the columns of each variant to the types of the original. If a variant changes a type, compare that column yourself.
+- A `TOP` with an `ORDER BY` that has ties can return different rows on each run. Then a correct variant does not match. Compare the original with itself first.
 
 ## 6. Report
 
 - Show the whole comparison table before you recommend anything.
-- If the results of a variant do not match the original, find out why and say why. A fast wrong answer is still wrong. In the output of `dbo.CompareQueryVariants`, `NO` in `results_match` means that the results do not match.
+- If the results of a variant do not match the original, find out why and say why. A fast wrong answer is still wrong. In the output of `dbo.CompareQueryVariants`, `NO` in `results_match` means that the results do not match, and `error` means that the variant failed. Its `error_message` says why.
 - Recommend one variant and give the reason.
 - Say what the recommendation needs on production: a code change, a new index, or a hint. For an index, say what it costs on writes and storage. Do not make the change on production.
 - Read the plan of the winning variant and say where the remaining time goes. That is the next round.
@@ -71,6 +78,7 @@ For the comparison:
 ## Stop and ask when
 
 - You do not know which server is the copy.
+- You have no source for step 1, no plan tool for step 2, or no repro script for step 3.
 - The repro does not match production.
 - The best variant needs a change on production.
 - Three rounds in a row did not make it faster.

@@ -14,19 +14,20 @@ The skill is model-invoked. Name a slow query, a `query_id`, a procedure, or a s
 2. Read the plan. Claude uses a plan tool, not the XML, and writes down where the time goes.
 3. Reproduce it on the copy. A repro script fills in the compiled parameter values, which are often not the values that make the query slow. Claude runs the compiled values first and then the slow values. If the repro does not match production, Claude stops.
 4. Write variants. Claude writes three to six, one idea each, with the original first.
-5. Compare the variants. Each variant runs once without timing, and then at least three timed runs. Claude compares the results of each variant with the original. It uses `EXCEPT` in both directions and a count of each distinct row. It compares CPU time and elapsed time.
+5. Compare the variants. Every plan is built for the compiled values first, as on production. Each variant runs once without timing, and then at least three timed runs. Claude compares the results of each variant with the original. It uses `EXCEPT` in both directions and a count of each distinct row. It compares CPU time and elapsed time.
 6. Report. Claude shows the whole table and explains every variant whose results do not match. It recommends one variant and says where the remaining time goes.
 
 The skill stops and asks in these cases:
 
 - Claude does not know which server is the copy.
+- Claude has no tool for step 1, 2 or 3.
 - The repro does not match production.
 - The best variant needs a change on production.
 - Three rounds in a row did not make the query faster.
 
 ## What it uses
 
-For each step, the skill uses the first tool in the row that you have. None of them is required. If Claude has no source for step 1 or no plan tool for step 2, it asks you for the query text or the plan.
+For each step, the skill uses the first tool in the row that you have. None of them is required. If Claude has no tool for a step, it stops and asks you.
 
 | Step | Tools |
 | :- | :- |
@@ -34,11 +35,11 @@ For each step, the skill uses the first tool in the row that you have. None of t
 | Read the plan | The `sqlserver-query-plans` plugin in this marketplace, the Performance Studio MCP server, or `analyze_query_plan` on the Performance Monitor MCP server |
 | Reproduce it | `get_query_repro_script` on the Performance Monitor MCP server, Copy Repro Script in Performance Monitor, or `sp_QueryReproBuilder` from DarlingData |
 | Write variants | The `sqlserver-before-you-ship` plugin in this marketplace, for ideas and their trade-offs |
-| Compare | `dbo.CompareQueryVariants` from the course, if it exists on the copy. If it does not exist, the skill does the same comparison in its own T-SQL |
+| Compare | `dbo.CompareQueryVariants` from the course, if it exists on the copy. If it does not exist, the skill uses the same method in its own T-SQL |
 
 ## The copy
 
-Steps 3 to 5 run queries, create indexes and drop them. The skill runs them only on the copy, which is a restored or cloned database on a server that no user depends on. The skill also tells Claude not to clear the buffer pool or the plan cache on a server that other people use.
+Steps 1 and 2 only read, and the skill tells Claude not to install anything on production. Steps 3 to 5 run queries, create indexes and drop them. The skill runs them only on the copy, which is a restored or cloned database on a server that no user depends on. The skill also tells Claude not to clear the buffer pool or the plan cache on a server that other people or other agents use.
 
 The skill is an instruction, not a lock. Run Claude with a login that cannot change production. To block SQL writes on every server except the copy, also install the `sqlserver-write-guard` plugin from this marketplace.
 
