@@ -41,6 +41,18 @@ test('force-pushes and pushes to protected branches are refused for everyone; fe
   ]) {
     expect(await run($, bash(c))).toMatch(/force-push/)
   }
+  // A quoted option value with a space or a `;` in it does not hide the verb.
+  for (const c of [
+    "git -c credential.helper='!~/.local/bin/gh auth git-credential' push --force origin fix/1",
+    'git -c "credential.helper=!gh auth git-credential" push -f origin fix/1',
+    "git -c core.sshCommand='ssh -i k' -C C:/repo push --force origin fix/1",
+    "git -c credential.helper='!f() { echo x; }; f' push --force origin fix/1",
+    'git --git-dir="C:/my repo/.git" push --force origin fix/1',
+  ]) {
+    expect(await run($, bash(c))).toMatch(/force-push/)
+  }
+  expect(await run($, bash("git -c credential.helper='!gh auth git-credential' push origin main"))).toMatch(/protected branch/)
+  expect(await run($, bash("git -c credential.helper='!gh auth git-credential' push -u origin fix/1"), 'a1')).toBeUndefined()
   expect(await run($, bash('git --no-pager push origin main'))).toMatch(/protected branch/)
   expect(await run($, bash('git --no-pager log --grep push -5'))).toBeUndefined()
   for (const c of ['git -C C:/repo push origin HEAD:dev', 'git push origin main', 'git status && git push origin dev', 'git push origin master']) {
@@ -141,6 +153,11 @@ test('a subagent may not edit or change a plain git checkout; a linked worktree 
     'git -c user.name=x -C C:/w/app commit -m x',
     'cd /c/w/app && git status && git commit -m x',
     'bash -c "git -C C:/w/app commit -m x"',
+    "git -c user.name='Erik Darling' -C C:/w/app commit -m x",
+    "git -c core.sshCommand='ssh -i k' -C C:/w/app commit -m x",
+    "git -c credential.helper='!f() { echo x; }; f' -C C:/w/app commit -m x",
+    "GIT_SSH_COMMAND='ssh -i k' git -C C:/w/app commit -m x",
+    "cd /c/w/app && git -c user.name='Erik Darling' commit -m x",
   ]) {
     expect(await run($, bash(c), 'a1')).toMatch(/git commit in/)
     expect(await run($, bash(c))).toBeUndefined()
@@ -223,6 +240,11 @@ test('guard_shared_discard refuses whole-tree discards in a plain checkout, in a
     'git -C C:/repo --namespace x reset --hard',
     'git -C C:/repo --attr-source HEAD checkout -f dev',
     'git -C "C:/my repo" checkout -f dev',
+    "git -c user.name='Erik Darling' -C C:/repo reset --hard",
+    "git -c core.sshCommand='ssh -i k' -C C:/repo checkout -f dev",
+    "git -c credential.helper='!f() { echo x; }; f' -C C:/repo clean -fd",
+    "GIT_SSH_COMMAND='ssh -i k' git -C C:/repo reset --hard",
+    "env GIT_SSH_COMMAND=\"ssh -i k\" git -C C:/repo restore .",
   ]) {
     expect(await run($, bash(c))).toMatch(/throws away uncommitted work/)
     expect(await run($, bash(c), 'a1')).toMatch(/throws away uncommitted work/)
@@ -254,6 +276,8 @@ test('guard_shared_discard lets through a dry run, a staged restore, a soft rese
     'git --no-pager -C C:/repo log -5',
     'git -C C:/repo restore --staged :/',
     'git -C C:/repo checkout -- -f',
+    "git -c user.name='Erik Darling' -C C:/repo commit -m 'reset --hard; clean -fd'",
+    "git -c core.sshCommand='ssh -i k' -C C:/repo fetch origin",
   ]) {
     expect(await run($, bash(c))).toBeUndefined()
   }
