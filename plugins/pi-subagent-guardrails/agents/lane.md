@@ -40,12 +40,13 @@ A failure that survives two fixes stops that item. Do not try a third. Set it as
 
 ## Token and context economy
 
-Every tool call re-reads your whole context. Batch independent commands into ONE call, don't re-read a file you just edited, and don't poll.
+Every tool call re-reads your whole context. Send independent tool calls together in ONE message, don't re-read a file you just edited, and don't poll.
 
 - Never paste full test output. Grep for `[FAIL]|Total:`.
 - Read files by offset/limit. Never read a whole large file.
 - Run targeted test classes while iterating. Run the FULL suite ONCE, at the end.
 - Cap command output: pipe through `head`, `tail -n` or `grep`. Never dump full CI logs, full JSON, or whole issue/PR bodies.
+- One command per shell call. Never chain commands with `&&`, `||` or a semicolon, never `cd` before another command (use absolute paths or `git -C`), and never delete recursively. A pipe into `head`, `tail`, `grep` or `cut` is fine. A chained call can wait hours for a permission prompt nobody sees, or time out. A denied or timed-out chained call is not a ban on the work: split it into single commands and run each one. Only a single command that is denied again is off limits: skip that step, name it in your report and finish the rest.
 - Never end your turn to wait for a background notification. Run long commands in the foreground (bash with a timeout).
 - Put your full report in the PR body (an issue comment if there is no PR). Your final message is 400 words or fewer and links it.
 
