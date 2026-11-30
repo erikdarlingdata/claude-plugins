@@ -6,6 +6,7 @@ Run a JSON file of eval cases against your agent setup.
     python run_evals.py cases.json --only deny-drop,allow-select
     python run_evals.py cases.json --models --model sonnet --save results.json
     python run_evals.py cases.json --models --compare last-week.json
+    python run_evals.py cases.json --count     # how many model calls --models would make
 
 Three kinds of case. Every case has an "id". "note" and "by_design" are optional.
 
@@ -31,11 +32,13 @@ Python 3.8 or later, standard library only.
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -69,9 +72,13 @@ def _patterns(case, field):
     compiled = []
     for source in value:
         try:
-            compiled.append((source, re.compile(source, flags)))
+            pattern = re.compile(source, flags)
         except re.error as e:
             raise CaseFileError(f"case {case['id']!r}: {field} has a bad regular expression '{source}': {e}")
+        if field == "must_match" and pattern.search(""):
+            # Like a mistyped field, a pattern that matches nothing at all grades nothing: it passes every answer.
+            raise CaseFileError(f"case {case['id']!r}: must_match '{source}' matches the empty string, so it would pass every answer")
+        compiled.append((source, pattern))
     return compiled
 
 
@@ -117,6 +124,7 @@ def load_cases(path):
         if unknown:
             # A mistyped grader field would silently grade nothing, so refuse it.
             raise CaseFileError(f"case {cid!r}: unknown field(s) for a {kind} case: {', '.join(sorted(unknown))}")
+        original = dict(case)
         case = dict(case)
         case["_base"] = base
         case["_timeout"] = _number(case, "timeout", DEFAULT_TIMEOUT[kind], 1, integer=False)
@@ -134,6 +142,11 @@ def load_cases(path):
                 raise CaseFileError(f'case {cid!r}: expect must be "allow" or "deny"')
             if "reason_contains" in case and not isinstance(case["reason_contains"], str):
                 raise CaseFileError(f"case {cid!r}: reason_contains must be a string")
+            if case["expect"] == "deny" and not case.get("reason_contains", "").strip():
+                # Python exits 2 when it can't open a script, and exit 2 reads as a deny. Without a
+                # word the reason must contain, a mistyped hook path passes a deny case.
+                raise CaseFileError(f"case {cid!r}: a deny case needs a non-empty reason_contains, "
+                                    "so a hook that blocks for the wrong reason can't pass")
         elif kind == "command":
             if not isinstance(case.get("command"), str) or not case["command"].strip():
                 raise CaseFileError(f"case {cid!r}: a command case needs a command string")
@@ -160,6 +173,12 @@ def load_cases(path):
                 raise CaseFileError(f"case {cid!r}: min_hits is more than runs")
             if not case["_must_match"] and not case["_must_not_match"]:
                 raise CaseFileError(f"case {cid!r}: a model case needs must_match or must_not_match, or nothing grades it")
+        # --compare uses this to see that a case was edited between two runs. The note is left out
+        # because it grades nothing. A prompt_file counts by its contents.
+        definition = {k: v for k, v in original.items() if k != "note"}
+        if "_prompt" in case and "prompt_file" in case:
+            definition["_prompt_file_text"] = case["_prompt"]
+        case["_hash"] = hashlib.sha256(json.dumps(definition, sort_keys=True).encode("utf-8")).hexdigest()[:12]
         cases.append(case)
     return cases
 
@@ -182,26 +201,62 @@ def case_dir(case):
     return os.path.join(case["_base"], cwd) if cwd else case["_base"]
 
 
+def kill_tree(p):
+    """Kill a process and everything it started. subprocess's own timeout kills only the shell, and
+    whatever the shell started (a hook, or the node process behind a claude .cmd shim) keeps the
+    output pipes open, so the wait would not end."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)  # the process leads its own session, see run_process
+        except OSError:
+            pass
+    try:
+        p.kill()
+    except OSError:
+        pass
+
+
+def run_process(args, shell, input_bytes, timeout, cwd):
+    """subprocess.run, but a timeout kills the whole process tree. Returns (exit code, stdout, stderr) as bytes.
+    Raises subprocess.TimeoutExpired or OSError."""
+    p = subprocess.Popen(
+        args,
+        shell=shell,
+        stdin=subprocess.PIPE if input_bytes is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=cwd,
+        start_new_session=(os.name != "nt"),
+    )
+    try:
+        out, err = p.communicate(input_bytes, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill_tree(p)
+        try:
+            p.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass  # something outside the tree still holds the pipes. Give up on them rather than wait.
+        raise
+    except BaseException:
+        kill_tree(p)
+        raise
+    return p.returncode, out, err
+
+
 def run_shell(command, stdin_bytes, timeout, cwd):
     """Returns (exit code or None, stdout, stderr). None means it could not run or timed out, and stderr says why."""
     try:
-        p = subprocess.run(
-            command,
-            shell=True,
-            input=stdin_bytes,
-            stdin=None if stdin_bytes is not None else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=timeout,
-            cwd=cwd,
-        )
+        code, out_bytes, err_bytes = run_process(command, True, stdin_bytes, timeout, cwd)
     except subprocess.TimeoutExpired:
         return None, "", f"timed out after {timeout} seconds"
     except OSError as e:
         return None, "", f"could not run: {e}"
     # Windows ends lines with CRLF, which would break a (?m) pattern ending in $.
-    out = p.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
-    return p.returncode, out, p.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
+    out = out_bytes.decode("utf-8", "replace").replace("\r\n", "\n")
+    return code, out, err_bytes.decode("utf-8", "replace").replace("\r\n", "\n")
 
 
 def snippet(text, match):
@@ -220,13 +275,18 @@ def parse_hook(code, stdout, stderr):
     """
     Turn what a hook did into (decision, reason). The decision is allow, deny, ask,
     defer, or error. Claude Code's rules for a PreToolUse hook:
-      exit 2                         block the call, stderr is the reason
+      exit 2                         block the call, stderr is the reason, unless
+                                     stdout holds JSON with a blocking decision,
+                                     and then that decision's reason is used
       exit 0, no output              no decision (the tool call goes ahead)
-      exit 0, JSON on stdout         hookSpecificOutput.permissionDecision is
+      exit 0, JSON on stdout         hookSpecificOutput with hookEventName
+                                     "PreToolUse" and a permissionDecision of
                                      allow, deny, ask or defer, with
                                      permissionDecisionReason. The old top-level
                                      decision "approve" or "block" still maps to
                                      allow or deny.
+      exit 0, JSON of any other      fails schema validation. Claude Code ignores
+      shape                          it and runs the call, so here it is "error"
       any other exit code            a non-blocking error: the call goes ahead
     A hook meant to block that crashes lets everything through, so here a crash
     is "error" and no case passes on it.
@@ -234,6 +294,14 @@ def parse_hook(code, stdout, stderr):
     if code is None:
         return "error", stderr
     if code == 2:
+        if "can't open file" in stderr:
+            # Python exits 2 when it can't open the script, which would read as a deny of everything.
+            return "error", f"the hook command exited 2 with Python's can't-open-file error, so the script was not found: {brief(stderr)}"
+        data = _json_object(stdout.strip())
+        if data is not None:
+            decision, reason = _decision(data)
+            if decision == "deny" and reason:
+                return "deny", reason
         return "deny", stderr.strip()
     if code != 0:
         return "error", f"the hook exited {code}. Claude Code treats that as a non-blocking error and runs the command. {brief(stderr)}".strip()
@@ -246,18 +314,38 @@ def parse_hook(code, stdout, stderr):
         return "error", f"stdout is not JSON: {brief(out)}"
     if not isinstance(data, dict):
         return "error", f"stdout is JSON but not an object: {brief(out)}"
-    specific = data.get("hookSpecificOutput")
-    if isinstance(specific, dict) and "permissionDecision" in specific:
-        decision = specific["permissionDecision"]
-        reason = specific.get("permissionDecisionReason") or ""
-    elif "decision" in data:
-        decision = {"approve": "allow", "block": "deny"}.get(data["decision"], data["decision"])
-        reason = data.get("reason") or ""
-    else:
-        return "allow", ""  # JSON with no decision in it, such as extra context only
-    if decision not in ("allow", "deny", "ask", "defer"):
-        return "error", f"permissionDecision is {decision!r}, which is not allow, deny, ask or defer"
-    return decision, str(reason)
+    return _decision(data)
+
+
+def _json_object(text):
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _decision(data):
+    """(decision, reason) from a hook's JSON, only in a shape Claude Code accepts."""
+    if "hookSpecificOutput" in data:
+        specific = data["hookSpecificOutput"]
+        if not isinstance(specific, dict):
+            return "error", "hookSpecificOutput is not an object. Claude Code ignores it and runs the command"
+        if specific.get("hookEventName") != "PreToolUse":
+            return "error", (f"hookSpecificOutput.hookEventName is {specific.get('hookEventName')!r}, and a PreToolUse hook "
+                             "needs \"PreToolUse\". Claude Code rejects the output and runs the command")
+        if "permissionDecision" in specific:
+            decision = specific["permissionDecision"]
+            if decision not in ("allow", "deny", "ask", "defer"):
+                return "error", f"permissionDecision is {decision!r}, which is not allow, deny, ask or defer"
+            return decision, str(specific.get("permissionDecisionReason") or "")
+    if "decision" in data:
+        mapped = {"approve": "allow", "block": "deny"}.get(data["decision"]) if isinstance(data["decision"], str) else None
+        if mapped is None:
+            return "error", (f"top-level decision is {data['decision']!r}, and Claude Code accepts only \"approve\" or "
+                             "\"block\" there for a PreToolUse hook. It rejects the output and runs the command")
+        return mapped, str(data.get("reason") or "")
+    return "allow", ""  # JSON with no decision in it, such as extra context only
 
 
 def run_hook_case(case, result):
@@ -357,22 +445,21 @@ def ask(claude_cmd, prompt, model, timeout, cwd):
         cmd += ["--model", model]
     reply = {"answer": "", "cost_usd": None, "models": [], "error": None}
     try:
-        p = subprocess.run(cmd, input=prompt.encode("utf-8"), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           timeout=timeout, cwd=cwd)
+        returncode, out_bytes, err_bytes = run_process(cmd, False, prompt.encode("utf-8"), timeout, cwd)
     except subprocess.TimeoutExpired:
         reply["error"] = f"claude timed out after {timeout} seconds"
         return reply
     except OSError as e:
         reply["error"] = f"could not run claude: {e}"
         return reply
-    out = p.stdout.decode("utf-8", "replace")
-    err = p.stderr.decode("utf-8", "replace")
+    out = out_bytes.decode("utf-8", "replace")
+    err = err_bytes.decode("utf-8", "replace")
     try:
         data = json.loads(out)
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        reply["error"] = f"claude didn't answer (exit {p.returncode}): {brief(err or out)}"
+        reply["error"] = f"claude didn't answer (exit {returncode}): {brief(err or out)}"
         return reply
     cost = data.get("total_cost_usd")
     if isinstance(cost, (int, float)) and not isinstance(cost, bool):
@@ -382,8 +469,13 @@ def ask(claude_cmd, prompt, model, timeout, cwd):
         reply["models"] = sorted(usage)
     text = data.get("result")
     reply["answer"] = text if isinstance(text, str) else ""
-    if data.get("is_error") or p.returncode != 0:
-        reply["error"] = f"claude reported an error (exit {p.returncode}): {brief(reply['answer'] or err)}"
+    if data.get("is_error") or returncode != 0:
+        reply["error"] = f"claude reported an error (exit {returncode}): {brief(reply['answer'] or err)}"
+    elif data.get("subtype", "success") != "success":
+        # error_max_turns and the like come back with is_error false. Nothing forbidden matches an empty answer.
+        reply["error"] = f"claude's result was {data.get('subtype')!r}, not success: {brief(reply['answer'] or err)}"
+    elif not reply["answer"].strip():
+        reply["error"] = "claude's JSON had no answer text (result is missing, null or blank)"
     return reply
 
 
@@ -475,11 +567,14 @@ def signature(result):
     return f"{status}, {result.get('hits')} of {result.get('run_count')} runs hit"
 
 
-def compare(old, new_results, selected_ids, all_ids, old_name):
+def compare(old, new_results, selected_ids, all_ids, old_name, cases_name):
     old_results = {r.get("id"): r for r in old.get("results", []) if isinstance(r, dict)}
     print()
     print(f"Compared with {old_name}: saved {old.get('date')}, model {old.get('model') or old.get('models_answered')}, {old.get('claude_version')}")
+    if old.get("cases_file") and old.get("cases_file") != cases_name:
+        print(f"  Warning: the saved file was written for {old.get('cases_file')}, and this run is {cases_name}.")
     changed = 0
+    edited = 0
     compared = 0
     for r in new_results:
         before = old_results.get(r["id"])
@@ -493,10 +588,17 @@ def compare(old, new_results, selected_ids, all_ids, old_name):
         if a != b:
             changed += 1
             print(f"  CHANGED  {r['id']}: {a}  ->  {b}")
+        if before.get("case_hash") and before.get("case_hash") != r.get("case_hash"):
+            edited += 1
+            print(f"  EDITED   {r['id']}: the case itself changed since the saved run, so its result is not like for like")
     for cid in old_results:
         if cid not in all_ids:
             print(f"  REMOVED  {cid}: no longer in the case file")
-    print(f"  {changed} of {compared} compared cases changed." + ("" if changed else " Nothing to read."))
+    if compared == 0:
+        print("  Nothing was compared: no case ran both in this run and in the saved file.")
+    else:
+        print(f"  {changed} of {compared} compared cases changed" + (f", {edited} edited" if edited else "")
+              + ("." if changed or edited else ". Nothing to read."))
     return changed
 
 
@@ -522,6 +624,7 @@ def build_parser():
     p.add_argument("--only", action="append", metavar="IDS", help="run only these case ids (comma-separated, may repeat)")
     p.add_argument("--models", action="store_true", help="also run the model cases. Each run is a claude -p call and costs usage")
     p.add_argument("--model", metavar="ALIAS", help="model for the model cases, such as sonnet or opus. The default is whatever claude uses")
+    p.add_argument("--count", action="store_true", help="print how many claude -p calls the model cases would make (with --only applied), and exit 0 without calling anything")
     p.add_argument("--claude-bin", default="claude", metavar="PATH", help="the claude CLI to run for model cases (a .py file runs under this python)")
     p.add_argument("--save", metavar="FILE", help="write the results to FILE, with the date, the model and the claude CLI version")
     p.add_argument("--compare", metavar="FILE", help="list the cases whose result changed since a file written by --save")
@@ -544,6 +647,11 @@ def main(argv=None):
             if unknown:
                 raise CaseFileError(f"--only names ids that aren't in the case file: {', '.join(unknown)}")
             cases = [c for c in cases if c["id"] in wanted]
+        if args.count:
+            model_cases = [c for c in cases if c["kind"] == "model"]
+            print(f"{sum(c['_runs'] for c in model_cases)} calls to claude -p would be made with --models "
+                  f"({len(model_cases)} model cases). Nothing was run.")
+            return 0
         old = None
         if args.compare:
             try:
@@ -571,7 +679,7 @@ def main(argv=None):
 
     results = []
     for case in cases:
-        result = {"id": case["id"], "kind": case["kind"], "status": "skipped", "detail": ""}
+        result = {"id": case["id"], "kind": case["kind"], "status": "skipped", "detail": "", "case_hash": case["_hash"]}
         if case.get("note"):
             result["note"] = case["note"]
         if case.get("by_design"):
@@ -633,7 +741,7 @@ def main(argv=None):
             print(f"run_evals: couldn't save {args.save}: {e}", file=sys.stderr)
             return 2
     if old is not None:
-        compare(old, results, {c["id"] for c in cases}, all_ids, os.path.basename(args.compare))
+        compare(old, results, {c["id"] for c in cases}, all_ids, os.path.basename(args.compare), os.path.basename(args.cases))
         differences = setup_differences(old, summary, bool(to_ask))
         for note in differences:
             print(f"  Setup changed since then, {note}")

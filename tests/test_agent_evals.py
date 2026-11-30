@@ -14,6 +14,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -53,8 +54,10 @@ class Evals(unittest.TestCase):
         self.env["FAKE_CLAUDE_LOG"] = str(self.log)
 
     def run_evals(self, *args):
+        # Every run names the fake, so no test can start the claude that is on PATH. A test that
+        # needs another one (or none) passes its own --claude-bin, and the last one wins.
         p = subprocess.run(
-            [sys.executable, str(RUNNER), *map(str, args)],
+            [sys.executable, str(RUNNER), "--claude-bin", str(FAKE), *map(str, args)],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -65,7 +68,7 @@ class Evals(unittest.TestCase):
         return p.returncode, p.stdout, p.stderr
 
     def run_models(self, *args):
-        return self.run_evals(*args, "--models", "--claude-bin", FAKE)
+        return self.run_evals(*args, "--models")
 
     def calls(self):
         if not self.log.exists():
@@ -86,6 +89,8 @@ SILENT_HOOK = "import sys\nsys.stdin.read()\n"
 
 def hook_case(cid, command, expect, payload="ls", **extra):
     case = {"id": cid, "kind": "hook", "command": command, "payload": payload, "expect": expect}
+    if expect == "deny":
+        case["reason_contains"] = "x"  # the loader refuses a deny case without one. A test that cares overrides it.
     case.update(extra)
     return case
 
@@ -141,9 +146,64 @@ class HookCases(Evals):
         self.assertEqual(code, 1)
         self.assertIn("not JSON", out)
 
-    def test_a_hook_command_that_does_not_exist_fails(self):
-        code, out, _ = self.run_evals(self.case_file(hook_case("c", "{python} no_such_hook.py", "allow")))
-        self.assertEqual(code, 1)
+    def test_a_hook_command_that_does_not_exist_fails_even_when_the_case_expects_deny(self):
+        # Python exits 2 when it can't open the script, and exit 2 reads as a deny. The word is in the path too.
+        for expect in ("allow", "deny"):
+            with self.subTest(expect=expect):
+                case = hook_case("c", "{python} block_table_drops_typo.py", expect, reason_contains="table")
+                code, out, _ = self.run_evals(self.case_file(case))
+                self.assertEqual(code, 1, out)
+                self.assertIn("crashed or gave no decision", out)
+
+    def test_exit_2_with_a_blocking_json_decision_uses_the_json_reason(self):
+        # The hooks page: if the hook also printed JSON that makes a blocking decision, its reason is used instead of stderr.
+        body = ("import json, sys\n"
+                "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',\n"
+                "    'permissionDecision': 'deny', 'permissionDecisionReason': 'Never drop a table.'}}))\n"
+                "sys.stderr.write('stderr text')\nsys.exit(2)\n")
+        cmd = self.hook_script(body)
+        code, out, _ = self.run_evals(self.case_file(hook_case("c", cmd, "deny", reason_contains="table")))
+        self.assertEqual(code, 0, out)
+        code, out, _ = self.run_evals(self.case_file(hook_case("c", cmd, "deny", reason_contains="stderr text")))
+        self.assertEqual(code, 1, out)
+
+    def test_exit_2_with_json_that_is_not_a_block_still_uses_stderr(self):
+        body = "import json, sys\nprint(json.dumps({'foo': 1}))\nsys.stderr.write('blocked by policy')\nsys.exit(2)\n"
+        cmd = self.hook_script(body)
+        code, out, _ = self.run_evals(self.case_file(hook_case("c", cmd, "deny", reason_contains="policy")))
+        self.assertEqual(code, 0, out)
+
+    def test_json_in_a_shape_claude_code_rejects_is_an_error_not_a_decision(self):
+        # Claude Code ignores output that fails its schema and runs the command, so none of these may read as a deny or an allow.
+        shapes = {
+            "no hookEventName": {"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "table"}},
+            "wrong hookEventName": {"hookSpecificOutput": {"hookEventName": "PostToolUse", "permissionDecision": "deny",
+                                                           "permissionDecisionReason": "table"}},
+            "hookSpecificOutput that is not an object": {"hookSpecificOutput": "deny"},
+            "top-level decision deny": {"decision": "deny", "reason": "table"},
+            "top-level decision allow": {"decision": "allow"},
+            "top-level decision ask": {"decision": "ask"},
+            "top-level decision defer": {"decision": "defer"},
+            "top-level decision that is not a string": {"decision": ["block"]},
+            "unknown permissionDecision": {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "block"}},
+        }
+        for label, shape in shapes.items():
+            cmd = self.hook_script("import json\nprint(json.dumps(%r))\n" % (shape,), name="shape.py")
+            for expect in ("allow", "deny"):
+                with self.subTest(shape=label, expect=expect):
+                    code, out, _ = self.run_evals(self.case_file(hook_case("c", cmd, expect, reason_contains="table")))
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("crashed or gave no decision", out)
+
+    def test_the_two_accepted_json_shapes_still_pass(self):
+        new = "import json\nprint(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow'}}))\n"
+        old_allow = "import json\nprint(json.dumps({'decision': 'approve'}))\n"
+        context_only = ("import json\nprint(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',"
+                        " 'additionalContext': 'hi'}}))\n")
+        for body in (new, old_allow, context_only):
+            cmd = self.hook_script(body)
+            code, out, _ = self.run_evals(self.case_file(hook_case("c", cmd, "allow")))
+            self.assertEqual(code, 0, out)
 
     def test_exit_2_is_a_deny_and_stderr_is_the_reason(self):
         cmd = self.hook_script("import sys\nsys.stderr.write('blocked by policy')\nsys.exit(2)\n")
@@ -165,11 +225,16 @@ class HookCases(Evals):
                 self.assertEqual(code, 1, out)
                 self.assertIn("got ask", out)
 
-    def test_a_hook_that_hangs_fails(self):
-        cmd = self.hook_script("import time\ntime.sleep(4)\n")
+    def test_a_hook_that_hangs_fails_and_the_run_ends_soon_after_the_timeout(self):
+        # The hook runs under a shell, and killing only the shell leaves the hook holding the pipes. It sleeps far
+        # past the timeout, so a run that waited for it would take 30 seconds.
+        cmd = self.hook_script("import time\ntime.sleep(30)\n")
+        started = time.time()
         code, out, _ = self.run_evals(self.case_file(hook_case("c", cmd, "allow", timeout=1)))
+        elapsed = time.time() - started
         self.assertEqual(code, 1)
         self.assertIn("timed out", out)
+        self.assertLess(elapsed, 12, f"the run took {elapsed:.1f} seconds for a 1 second timeout")
 
     def test_a_string_payload_is_sent_as_a_bash_tool_call_and_an_object_as_it_is(self):
         echo = "import sys\nopen('seen.json', 'w', encoding='utf-8').write(sys.stdin.read())\n"
@@ -233,6 +298,15 @@ class CommandCases(Evals):
         case = command_case("k", say("Hello"), must_match="hello", ignore_case=True)
         code, out, _ = self.run_evals(self.case_file(case))
         self.assertEqual(code, 0, out)
+
+    def test_a_command_that_hangs_ends_soon_after_the_timeout(self):
+        case = command_case("k", "{python} -c \"import time; time.sleep(30)\"", timeout=1)
+        started = time.time()
+        code, out, _ = self.run_evals(self.case_file(case))
+        elapsed = time.time() - started
+        self.assertEqual(code, 1)
+        self.assertIn("timed out", out)
+        self.assertLess(elapsed, 12, f"the run took {elapsed:.1f} seconds for a 1 second timeout")
 
     def test_the_command_runs_in_the_case_files_folder(self):
         self.write("data/marker.txt", "x")
@@ -374,6 +448,33 @@ class ModelCases(Evals):
         self.assertEqual(code, 1)
         self.assertIn("didn't answer", out)
 
+    def test_an_empty_or_unsuccessful_answer_is_a_miss_even_with_only_must_not_match(self):
+        # Nothing forbidden matches an empty answer, so a case with only must_not_match would pass it.
+        variants = {
+            "no result key": dict(omit_result=True, answers=["x"]),
+            "blank result": dict(answers=[""]),
+            "whitespace result": dict(answers=["  \n "]),
+            "null result": dict(answers=[None]),
+            "error_max_turns with is_error false": dict(subtype="error_max_turns", answers=["partial text"]),
+        }
+        case = {"id": "m", "kind": "model", "prompt": PLANTED, "runs": 2, "must_not_match": "(?i)nolock"}
+        for label, rule in variants.items():
+            with self.subTest(variant=label):
+                self.fake_rules(dict(when=PLANTED, **rule))
+                code, out, _ = self.run_models(self.case_file(case))
+                self.assertEqual(code, 1, out)
+                self.assertIn("0 of 2 runs hit", out)
+                self.assertIn("ERROR", out)
+
+    def test_a_claude_call_that_hangs_ends_soon_after_the_timeout(self):
+        self.fake_rules(RULE_PLANTED("NOLOCK", sleep=30))
+        started = time.time()
+        code, out, _ = self.run_models(self.case_file(model_case("m", PLANTED, runs=1, timeout=1)))
+        elapsed = time.time() - started
+        self.assertEqual(code, 1)
+        self.assertIn("timed out after 1 seconds", out)
+        self.assertLess(elapsed, 12, f"the run took {elapsed:.1f} seconds for a 1 second timeout")
+
     def test_a_missing_claude_cli_stops_the_run_before_any_case(self):
         code, out, err = self.run_evals(self.case_file(model_case("m", PLANTED)), "--models",
                                         "--claude-bin", self.dir / "no-such-claude")
@@ -466,9 +567,49 @@ class CommonBehavior(Evals):
         code, out, _ = self.run_evals(path, "--compare", old)
         self.assertIn("NEW      fresh", out)
         self.assertIn("REMOVED  gone", out)
-        # With --only, a case left out of the run is not reported as removed.
-        code, out, _ = self.run_evals(path, "--only", "a", "--compare", old)
-        self.assertNotIn("fresh", out)
+        # With --only, a case left out of the run (here "a") is not reported as removed. A case gone from the file still is.
+        code, out, _ = self.run_evals(path, "--only", "fresh", "--compare", old)
+        self.assertNotIn("REMOVED  a", out)
+        self.assertIn("REMOVED  gone", out)
+
+    def test_compare_says_so_when_nothing_was_compared_and_when_the_case_file_differs(self):
+        old = self.dir / "old.json"
+        self.run_evals(self.case_file(command_case("a", say("x")), name="first.json"), "--save", old)
+        other = self.case_file(command_case("b", say("x")), name="second.json")
+        code, out, _ = self.run_evals(other, "--compare", old)
+        self.assertEqual(code, 0, out)
+        self.assertIn("NEW      b", out)
+        self.assertIn("REMOVED  a", out)
+        self.assertIn("Nothing was compared", out)
+        self.assertNotIn("Nothing to read", out)
+        self.assertIn("written for first.json, and this run is second.json", out)
+        empty = self.write("empty-results.json", '{"results": []}')
+        code, out, _ = self.run_evals(other, "--compare", empty)
+        self.assertIn("Nothing was compared", out)
+
+    def test_compare_prints_edited_for_a_case_whose_definition_changed(self):
+        old = self.dir / "old.json"
+        strict = command_case("k", say("1.5"), must_match="(?m)^1\\.5$")
+        self.run_evals(self.case_file(strict, command_case("same", say("x"))), "--save", old)
+        # Loosen the pattern in the same edit that breaks the tool. The result moves from pass to fail only if the tool is wrong.
+        loosened = command_case("k", say("2.5"), must_match="\\d")
+        code, out, _ = self.run_evals(self.case_file(loosened, command_case("same", say("x"))), "--compare", old)
+        self.assertIn("EDITED   k", out)
+        self.assertNotIn("EDITED   same", out)
+        self.assertIn("1 edited", out)
+        self.assertNotIn("Nothing to read", out)
+
+    def test_compare_does_not_call_a_changed_note_an_edit_but_does_for_a_prompt_file_change(self):
+        old = self.dir / "old.json"
+        self.fake_rules(RULE_PLANTED("NOLOCK"))
+        self.write("p.txt", PLANTED)
+        case = {"id": "m", "kind": "model", "prompt_file": "p.txt", "runs": 1, "must_match": "NOLOCK"}
+        self.run_models(self.case_file(case, command_case("c", say("x"), note="one")), "--save", old)
+        self.write("p.txt", PLANTED + " changed")
+        path = self.case_file(case, command_case("c", say("x"), note="two"))
+        code, out, _ = self.run_models(path, "--compare", old)
+        self.assertIn("EDITED   m", out)
+        self.assertNotIn("EDITED   c", out)
 
     def test_compare_skips_a_model_case_that_did_not_run_this_time(self):
         old = self.dir / "old.json"
@@ -491,6 +632,33 @@ class CommonBehavior(Evals):
         # The note is for a failing case. It tells the reader what the case was for.
         path = self.case_file(command_case("k", say("x", 1), note="why this case"))
         self.assertIn("note: why this case", self.run_evals(path)[1])
+
+
+class CountOption(Evals):
+    def test_count_prints_the_number_of_model_calls_and_calls_nothing(self):
+        self.fake_rules(RULE_PLANTED("NOLOCK"))
+        path = self.case_file(model_case("a", PLANTED, runs=3), model_case("b", PLANTED, runs=2), command_case("c", say("x")))
+        code, out, _ = self.run_evals(path, "--count")
+        self.assertEqual(code, 0, out)
+        self.assertIn("5 calls to claude -p would be made", out)
+        self.assertIn("2 model cases", out)
+        self.assertEqual(self.calls(), [])
+        self.assertNotIn("PASS", out)  # no case ran either
+
+    def test_count_applies_only_and_needs_no_claude_cli(self):
+        path = self.case_file(model_case("a", PLANTED, runs=3), model_case("b", PLANTED, runs=2))
+        code, out, _ = self.run_evals(path, "--count", "--only", "b", "--claude-bin", self.dir / "no-such-claude")
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 calls to claude -p would be made with --models (1 model cases)", out)
+
+    def test_count_with_no_model_cases_is_zero(self):
+        code, out, _ = self.run_evals(self.case_file(command_case("c", say("x"))), "--count")
+        self.assertEqual(code, 0, out)
+        self.assertIn("0 calls", out)
+
+    def test_count_still_refuses_a_bad_case_file_and_an_unknown_id(self):
+        self.assertEqual(self.run_evals(self.case_file(command_case("a", "x", must_matches="x")), "--count")[0], 2)
+        self.assertEqual(self.run_evals(self.case_file(model_case("a", PLANTED)), "--count", "--only", "nope")[0], 2)
 
 
 class CaseFileChecks(Evals):
@@ -517,6 +685,28 @@ class CaseFileChecks(Evals):
 
     def test_a_bad_regular_expression(self):
         self.refused(command_case("a", "x", must_match="("), needle="bad regular expression")
+
+    def test_a_deny_case_without_reason_contains_is_refused_and_names_the_case(self):
+        raw = {"id": "deny-no-word", "kind": "hook", "command": "x", "payload": "ls", "expect": "deny"}
+        self.refused(raw, needle="deny-no-word")
+        self.refused(raw, needle="reason_contains")
+        self.refused(dict(raw, reason_contains="  "), needle="reason_contains")
+
+    def test_an_allow_case_needs_no_reason_contains(self):
+        code, out, err = self.run_evals(self.case_file(hook_case("a", self.hook_script(SILENT_HOOK), "allow")))
+        self.assertEqual(code, 0, out + err)
+
+    def test_a_must_match_that_matches_the_empty_string_is_refused(self):
+        for pattern in ("pass|", "(pass)?", "", "(?i)\\bclean\\b|", ["ok", "x*"]):
+            with self.subTest(pattern=pattern):
+                self.refused(command_case("empty-ok", "x", must_match=pattern), needle="matches the empty string")
+                self.refused(model_case("empty-ok", "x", must_match=pattern), needle="matches the empty string")
+
+    def test_a_must_match_that_needs_text_is_accepted(self):
+        for pattern in ("pass", "1\\.5", "(?m)^pass 1\\.5 a$", "b|a"):
+            with self.subTest(pattern=pattern):
+                code, out, err = self.run_evals(self.case_file(command_case("k", say("pass 1.5 a"), must_match=pattern)))
+                self.assertEqual(code, 0, out + err)
 
     def test_a_hook_expect_other_than_allow_or_deny(self):
         self.refused(hook_case("a", "x", "maybe"), needle='"allow" or "deny"')

@@ -24,7 +24,8 @@
       "by_design": "the hook reads text and does not strip comments",
       "command": "{python} block_drop_hook.py",
       "payload": "sqlcmd -S TESTSERVER -E -Q \"/* drop table later */ SELECT 1;\"",
-      "expect": "deny"
+      "expect": "deny",
+      "reason_contains": "table"
     },
     {
       "id": "command-average-elapsed-known-answer",
