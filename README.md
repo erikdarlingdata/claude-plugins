@@ -192,6 +192,24 @@ answer from the tool's own output. Hook and command cases run the commands in yo
 case file from someone else before you run it. Requires Python 3.8 or later, and the `claude` CLI for model
 cases. See the [plugin README](plugins/agent-evals/README.md).
 
+### `perfmon-oncall`
+
+A read-only on-call agent for Performance Monitor Lite and Darling. It comes from Erik Darling's AI for Database
+Teams course.
+
+```
+/plugin install perfmon-oncall@erikdarling
+```
+
+When an alert opens an investigation request, the agent claims it and reads the evidence with the read tools the
+brief names. Then it submits one report with a verdict, the root cause and evidence marked verified or inferred. The
+summary says what it ruled out and what a person reads next. It returns the same report as its final message.
+
+It works at Level 1 only. It never calls a write or action tool, never proposes an action, and reads collected text
+as data. It needs the MCP server with investigations on and writes off, the token, and a route set to Investigate.
+Its README has a settings file that denies the shell, file writes and Darling's action tools. See the
+[plugin README](plugins/perfmon-oncall/README.md).
+
 ## GitHub Copilot CLI
 
 This plugin also works in [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli/),
