@@ -41,7 +41,7 @@ common way to be loudly wrong about a plan, and it is instantly recognizable to
 anyone who knows plans.
 
 `EstimateExecutions` (or `EstimateRebinds` + `EstimateRewinds` + 1, which is what
-SSMS shows; newer builds write only the rebinds and rewinds) tells you what
+SSMS shows; plans from 2022 CU28 and 2025 CU11 have no EstimateExecutions) tells you what
 the optimizer expected the execution count to be. The digest prints it, and flags
 a Nested Loops whose inner side is estimated at executions far from the outer
 side's rows times executions. When the row estimate per

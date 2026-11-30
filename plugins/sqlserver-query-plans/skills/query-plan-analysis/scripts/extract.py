@@ -113,7 +113,6 @@ class Node:
         self.subtree_cost = num(el, "EstimatedTotalSubtreeCost")
         # Set by mark_capped_costs() once the statement cost is known.
         self.capped = False
-        self.statement_cost = 0.0
         self.table_cardinality = num(el, "TableCardinality")
         self.parallel = el.get("Parallel") in ("1", "true")
         self.est_mode = el.get("EstimatedExecutionMode", "")
@@ -397,7 +396,6 @@ def mark_capped_costs(root, statement_cost):
     root out, and a node that merely equals its parent is not flagged (#51).
     """
     for n in flatten(root):
-        n.statement_cost = statement_cost
         n.capped = bool(
             statement_cost > 0
             and n.parent is not None
@@ -422,17 +420,24 @@ def own_cost(node):
 def nested_loops_inner_checks(nodes):
     """
     The inner input of a Nested Loops runs once per outer row, so its estimated
-    executions should be about the outer input's EstimateRows x executions. A
-    ratio well away from 1 means the optimizer costed the inner side for a
-    different number of rows than the outer side hands it (#51). Adaptive Joins
-    have another PhysicalOp and are not checked.
+    executions should be about the outer input's EstimateRows x the join's own
+    executions. The outer input's own EstimateRebinds is not used: a Constant Scan
+    or Compute Scalar under a repeated loop carries 0 of them, so its est_exec is
+    1 while the join runs many times. A ratio well away from 1 means the optimizer
+    costed the inner side for a different number of rows than the outer side hands
+    it (#51). Adaptive Joins have another PhysicalOp and are not checked. Constant
+    Scan and Merge Interval are skipped on either side: a Constant Scan is a list
+    of values, and a Merge Interval's EstimateRows is not the row count that
+    drives the seek beneath it, which gave ratios in the millions.
     """
     notes = []
     for n in nodes:
         if n.physical != "Nested Loops" or len(n.children) < 2:
             continue
         outer, inner = n.children[0], n.children[1]
-        expected = outer.est_total_rows
+        if {outer.physical, inner.physical} & {"Constant Scan", "Merge Interval"}:
+            continue
+        expected = outer.est_rows * n.est_exec
         if expected < 1:
             continue
         ratio = inner.est_exec / expected
@@ -443,7 +448,7 @@ def nested_loops_inner_checks(nodes):
             f"estimated at {fmt_rows(inner.est_exec)} executions, but outer node "
             f"{outer.node_id} {outer.label} is estimated to hand it "
             f"{fmt_rows(expected)} rows ({fmt_rows(outer.est_rows)} rows x "
-            f"{fmt_rows(outer.est_exec)} executions): ratio {ratio:,.2f}"
+            f"{fmt_rows(n.est_exec)} join executions): ratio {ratio:,.2f}"
         )
     return notes
 

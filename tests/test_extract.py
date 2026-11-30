@@ -572,6 +572,53 @@ class NestedLoopsInnerCheck(unittest.TestCase):
             path.write_text(text, encoding="utf-8")
             self.assertNotIn("inner node 7", digest(str(path)))
 
+    def _variant(self, *edits):
+        import tempfile
+        text = CappedCost.FIXTURE.read_text(encoding="utf-8")
+        for old, new in edits:
+            self.assertIn(old, text)
+            text = text.replace(old, new, 1)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = pathlib.Path(tmp.name) / "variant.sqlplan"
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    OUTER_5 = 'NodeId="5" PhysicalOp="Index Seek" LogicalOp="Index Seek"'
+    OUTER_5_NO_REBINDS = (
+        'EstimateRebinds="99" EstimateRewinds="0" EstimatedExecutionMode="Row"><IndexScan Ordered="1"',
+        'EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row"><IndexScan Ordered="1"',
+    )
+
+    def test_outer_with_no_rebinds_of_its_own_uses_the_joins_executions(self):
+        # A Compute Scalar under a repeated loop carries EstimateRebinds 0 though
+        # the join above it runs 100 times. 2 rows x 100 join executions = 200, and
+        # the inner is estimated at 200, so the ratio is 1. Multiplying by the
+        # outer's own executions (1) expected 2 rows and flagged a ratio of 100.
+        out = digest(self._variant(
+            (self.OUTER_5, 'NodeId="5" PhysicalOp="Compute Scalar" LogicalOp="Compute Scalar"'),
+            self.OUTER_5_NO_REBINDS,
+            ('EstimateRebinds="398"', 'EstimateRebinds="199"'),
+        ))
+        self.assertNotIn("inner node 7", out)
+
+    def test_constant_scan_outer_under_a_repeated_loop_is_not_flagged(self):
+        out = digest(self._variant(
+            (self.OUTER_5, 'NodeId="5" PhysicalOp="Constant Scan" LogicalOp="Constant Scan"'),
+            self.OUTER_5_NO_REBINDS,
+        ))
+        self.assertNotIn("inner node 7", out)
+
+    def test_skips_a_merge_interval_on_either_side(self):
+        # The plain fixture flags node 3 at ratio 2.00. A Merge Interval on the
+        # outer side, or on the inner side, takes the check away.
+        self.assertIn("inner node 7", digest(self._variant()))
+        outer = self._variant((self.OUTER_5, 'NodeId="5" PhysicalOp="Merge Interval" LogicalOp="Merge Interval"'))
+        self.assertNotIn("inner node 7", digest(outer))
+        inner = self._variant(('NodeId="7" PhysicalOp="Clustered Index Seek" LogicalOp="Clustered Index Seek"',
+                               'NodeId="7" PhysicalOp="Merge Interval" LogicalOp="Merge Interval"'))
+        self.assertNotIn("inner node 7", digest(inner))
+
     def test_skips_an_adaptive_join(self):
         import tempfile
         text = CappedCost.FIXTURE.read_text(encoding="utf-8")
