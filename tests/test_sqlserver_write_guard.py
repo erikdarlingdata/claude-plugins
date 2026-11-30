@@ -1,0 +1,630 @@
+#!/usr/bin/env python3
+"""
+Tests for the sqlserver-write-guard hook.
+
+    python tests/test_sqlserver_write_guard.py
+
+Standard library only. Nothing here connects to a server. Each case is fed to
+the hook the way Claude Code does it (JSON on stdin) with a temporary project
+directory that holds .claude/sqlserver-write-guard.json, and the hook's answer
+is checked: allow (no output) or deny (a permissionDecision JSON).
+
+Three groups:
+  HookCases        the rule cases, one test per case
+  CopyServerConfig where the copy servers come from: project file, plugin setting
+  Wiring           hooks.json is valid, and its commands run the hook for real
+                   (needs bash, so it skips where bash isn't there)
+
+The names DEV-SQL01 and PROD-SQL01 are stand-ins. DEV-SQL01 is the copy.
+"""
+
+import atexit
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+PLUGIN = REPO / "plugins" / "sqlserver-write-guard"
+HOOK = PLUGIN / "hooks" / "block_sql_writes.py"
+HOOKS_JSON = PLUGIN / "hooks" / "hooks.json"
+
+C = "DEV-SQL01"
+P = "PROD-SQL01"
+
+# A project directory whose project file names the copy. Every rule case runs here.
+PROJECT = tempfile.mkdtemp(prefix="guardproject_")
+os.makedirs(os.path.join(PROJECT, ".claude"))
+with open(os.path.join(PROJECT, ".claude", "sqlserver-write-guard.json"), "w", encoding="utf-8") as _f:
+    json.dump({"copy_servers": [C]}, _f)
+atexit.register(shutil.rmtree, PROJECT, True)
+
+# Files for the cases that point the hook at .sql files.
+T = tempfile.mkdtemp(prefix="hooktest_").replace("\\", "/")
+TG = re.sub(r"^([A-Za-z]):", lambda m: "/" + m.group(1).lower(), T) if os.name == "nt" else T
+TMP_NAME = f"hooktest_{os.getpid()}"
+files = {
+    f"{T}/read.sql": "SELECT TOP (10)\n    r.session_id\nFROM sys.dm_exec_requests AS r;\n",
+    f"{T}/drop.sql": "DROP TABLE dbo.Users;\n",
+    f"{T}/shutdown.sql": "SHUTDOWN;\n",
+    f"{T}/inc_read.sql": f":r {T}/read.sql\nSELECT 1;\n",
+    f"{T}/inc_drop.sql": "SELECT 1;\n:r drop.sql\n",
+    f"{T}/inc_missing.sql": ":r nowhere.sql\n",
+    f"{T}/connect_prod.sql": f":connect {P}\nCREATE INDEX r ON dbo.Users (Reputation);\n",
+    f"{T}/bang.sql": "!! dir\n",
+    f"{T}/index.sql": "CREATE INDEX r ON dbo.Users (Reputation);\n",
+    f"{T}/sub/rel.sql": "SELECT 1;\n",
+    f"{T}/sub/rel_drop.sql": "DROP TABLE dbo.Users;\n",
+    f"{tempfile.gettempdir()}/{TMP_NAME}_read.sql".replace("\\", "/"): "SELECT 1;\n",
+    f"{tempfile.gettempdir()}/{TMP_NAME}_drop.sql".replace("\\", "/"): "DROP TABLE dbo.Users;\n",
+}
+for path, text in files.items():
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+os.makedirs(f"{T}/work", exist_ok=True)
+
+DMV = ("SELECT TOP (10) r.session_id, r.wait_type, t.text "
+       "FROM sys.dm_exec_requests AS r "
+       "CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) AS t "
+       "ORDER BY r.total_elapsed_time DESC;")
+
+# (expected, what it checks, tool, command or MCP tool_input, reason must contain)
+B, PS = "Bash", "PowerShell"
+cases = [
+    # Reads go anywhere.
+    ("allow", "DMV read on prod", B, f'sqlcmd -S {P} -E -C -t 60 -d master -Q "{DMV}"', None),
+    ("allow", "plan cache read on prod", B,
+     f'sqlcmd -S {P} -E -C -Q "SELECT TOP (10) qs.total_worker_time, qp.query_plan '
+     f'FROM sys.dm_exec_query_stats AS qs CROSS APPLY sys.dm_exec_query_plan(qs.plan_handle) AS qp '
+     f'ORDER BY qs.total_worker_time DESC;"', None),
+    ("allow", "Query Store read on prod", B,
+     f'sqlcmd -S {P} -E -C -d StackOverflow2013 -Q "SELECT TOP (10) qsq.query_id '
+     f'FROM sys.query_store_query AS qsq;"', None),
+    ("allow", "sp_WhoIsActive on prod", B, f'sqlcmd -S {P} -E -C -Q "EXECUTE dbo.sp_WhoIsActive;"', None),
+    ("allow", "index usage read (last_user_update is a column)", B,
+     f'sqlcmd -S {P} -E -C -Q "SELECT ius.last_user_update, ius.user_updates '
+     f'FROM sys.dm_db_index_usage_stats AS ius;"', None),
+    ("allow", "SET LOCK_TIMEOUT before a read", B,
+     f'sqlcmd -S {P} -E -C -Q "SET LOCK_TIMEOUT 5000; SELECT TOP (10) u.Id FROM dbo.Users AS u;"', None),
+    ("allow", "osql read", B, f'osql -S {P} -E -Q "SELECT 1;"', None),
+    ("allow", "not SQL at all", B, "git status && ls -la", None),
+    ("allow", "grep for DROP TABLE, no sqlcmd", B, 'grep -rn "DROP TABLE" .', None),
+    ("allow", "-u is Unicode output, not a login", B, f'sqlcmd -S {P} -E -C -u -Q "SELECT 1;"', None),
+    ("allow", "output file and column separator", B,
+     f'sqlcmd -S {P} -E -C -s "," -W -o work/out.txt -Q "SELECT 1;"', None),
+    ("allow", "stderr to stdout, piped to head", B, f'sqlcmd -S {P} -E -C -Q "SELECT 1;" 2>&1 | head -50', None),
+    ("allow", "Invoke-Sqlcmd read on prod", PS,
+     f'Invoke-Sqlcmd -ServerInstance {P} -TrustServerCertificate -Query "{DMV}"', None),
+    ("allow", "Invoke-DbaQuery read on prod", PS, f"Invoke-DbaQuery -SqlInstance {P} -Query 'SELECT 1;'", None),
+    ("allow", "Get-DbaDatabase on prod", PS, f"Get-DbaDatabase -SqlInstance {P} | Select-Object Name", None),
+    ("allow", "sqlcmd piped to Select-String", PS,
+     f'sqlcmd -S {P} -E -C -Q "SELECT 1;" | Select-String -Pattern "1"', None),
+
+    # sp_configure: reading is fine, changing never is.
+    ("allow", "sp_configure, no arguments", B, f'sqlcmd -S {P} -E -C -Q "EXECUTE sys.sp_configure;"', None),
+    ("allow", "sp_configure, one name", B,
+     f"sqlcmd -S {P} -E -C -Q \"EXECUTE sys.sp_configure 'show advanced options';\"", None),
+    ("allow", "sp_configure read, then -s \",\"", B,
+     f"sqlcmd -S {P} -E -C -Q \"EXECUTE sys.sp_configure 'max degree of parallelism'\" -s \",\"", None),
+    ("deny", "sp_configure with a value, on the copy", B,
+     f"sqlcmd -S {C} -E -C -Q \"EXECUTE sys.sp_configure 'max server memory (MB)', 4096;\"", "never"),
+    ("deny", "sp_configure with @configvalue", B,
+     f"sqlcmd -S {C} -E -C -Q \"EXECUTE sys.sp_configure @configname = N'cost threshold for parallelism', "
+     f"@configvalue = 50;\"", "never"),
+    ("deny", "sp_configure from PowerShell, doubled quotes", PS,
+     f"Invoke-Sqlcmd -ServerInstance {C} -Query 'EXECUTE sys.sp_configure ''max degree of parallelism'', 8;'",
+     "never"),
+
+    # Never, copy included.
+    ("deny", "SHUTDOWN on the copy", B, f'sqlcmd -S {C} -E -C -Q "SHUTDOWN;"', "never"),
+    ("deny", "KILL on the copy", B, f'sqlcmd -S {C} -E -C -Q "KILL 53;"', "killing"),
+    ("deny", "KILL @spid", B, f'sqlcmd -S {C} -E -C -Q "DECLARE @spid integer = 53; KILL @spid;"', "killing"),
+    ("deny", "RECONFIGURE", B, f'sqlcmd -S {C} -E -C -Q "RECONFIGURE;"', "never"),
+    ("deny", "xp_cmdshell", B, f"sqlcmd -S {C} -E -C -Q \"EXECUTE xp_cmdshell 'dir';\"", "operating system"),
+    ("deny", "DBCC SHRINKFILE on the copy", B, f'sqlcmd -S {C} -E -C -Q "DBCC SHRINKFILE (1, 100);"', "never"),
+    ("deny", "DBCC FREEPROCCACHE on the copy", B, f'sqlcmd -S {C} -E -C -Q "DBCC FREEPROCCACHE;"', "cache"),
+    ("deny", "lowercase dbcc dropcleanbuffers on the copy", B,
+     f'sqlcmd -S {C} -E -C -Q "dbcc dropcleanbuffers;"', "cache"),
+    ("deny", "BACKUP DATABASE on the copy", B,
+     f"sqlcmd -S {C} -E -C -Q \"BACKUP DATABASE Sales_Copy TO DISK = N'x.bak';\"", "backup"),
+    ("deny", "GRANT", B, f'sqlcmd -S {C} -E -C -Q "GRANT SELECT ON dbo.Users TO public;"', "permissions"),
+    ("deny", "CREATE LOGIN", B,
+     f"sqlcmd -S {C} -E -C -Q \"CREATE LOGIN x WITH PASSWORD = N'x';\"", "logins"),
+    ("deny", "ALTER DATABASE", B,
+     f'sqlcmd -S {C} -E -C -Q "ALTER DATABASE Sales_Copy SET RECOVERY SIMPLE;"', "databases"),
+    ("deny", "sp_addsrvrolemember", B,
+     f"sqlcmd -S {C} -E -C -Q \"EXECUTE sp_addsrvrolemember N'x', N'sysadmin';\"", "logins"),
+    ("deny", "!! in a script runs a command", B, f"sqlcmd -S {C} -E -C -i {T}/bang.sql", "operating system"),
+
+    # sa, however it's spelled.
+    ("deny", "-U sa", B, f'sqlcmd -S {C} -U sa -P x -Q "SELECT 1;"', "sa"),
+    ("deny", "-Usa", B, f'sqlcmd -S {C} -Usa -P x -Q "SELECT 1;"', "sa"),
+    ("deny", "-username sa, lowercase", PS,
+     f"Invoke-Sqlcmd -ServerInstance {C} -username sa -Password x -Query 'SELECT 1;'", "sa"),
+    ("deny", "User ID=sa in a connection string", PS,
+     f"Invoke-Sqlcmd -ConnectionString 'Server={C};User ID=sa;Password=x' -Query 'SELECT 1;'", "sa"),
+
+    # Writes: the copy yes, prod no.
+    ("deny", "DROP TABLE on prod", B,
+     f'sqlcmd -S {P} -d StackOverflow2013 -Q "DROP TABLE dbo.Users"', "CREATE, ALTER, or DROP"),
+    ("allow", "CREATE INDEX on the copy", B,
+     f'sqlcmd -S {C} -d StackOverflow2013 -Q "CREATE INDEX r ON dbo.Users (Reputation)"', None),
+    ("allow", "SELECT 1 on prod", B, f'sqlcmd -S {P} -Q "SELECT 1"', None),
+    ("deny", "INSERT on prod", B, f'sqlcmd -S {P} -E -C -Q "INSERT INTO dbo.Users (Id) VALUES (1);"', "INSERT"),
+    ("deny", "UPDATE on prod", B, f'sqlcmd -S {P} -E -C -Q "UPDATE dbo.Users SET Reputation = 1;"', "UPDATE"),
+    ("deny", "DELETE on prod", B, f'sqlcmd -S {P} -E -C -Q "DELETE FROM dbo.Users;"', "DELETE"),
+    ("deny", "MERGE on prod", B,
+     f'sqlcmd -S {P} -E -C -Q "MERGE dbo.Users AS u USING #x AS x ON x.Id = u.Id '
+     f'WHEN MATCHED THEN DELETE;"', None),
+    ("deny", "TRUNCATE on prod", B, f'sqlcmd -S {P} -E -C -Q "TRUNCATE TABLE dbo.Votes;"', "TRUNCATE"),
+    ("deny", "SELECT INTO a real table on prod", B,
+     f'sqlcmd -S {P} -E -C -Q "SELECT u.* INTO dbo.UsersCopy FROM dbo.Users AS u;"', "SELECT INTO"),
+    ("deny", "UPDATE STATISTICS on prod", B,
+     f'sqlcmd -S {P} -E -C -Q "UPDATE STATISTICS dbo.Users;"', "UPDATE"),
+    ("deny", "sp_recompile on prod", B, f"sqlcmd -S {P} -E -C -Q \"EXECUTE sp_recompile N'dbo.x';\"", None),
+    ("allow", "sp_recompile on the copy", B, f"sqlcmd -S {C} -E -C -Q \"EXECUTE sp_recompile N'dbo.x';\"", None),
+    ("deny", "forcing a Query Store plan on prod", B,
+     f'sqlcmd -S {P} -E -C -Q "EXECUTE sp_query_store_force_plan 1, 1;"', "Query Store"),
+    ("deny", "INSERT INTO, newline, real table", B,
+     f'sqlcmd -S {P} -E -C -Q "INSERT INTO\n    dbo.Users (Id) VALUES (1);"', None),
+    ("deny", "INSERT  INTO, two spaces, real table", B,
+     f'sqlcmd -S {P} -E -C -Q "INSERT  INTO dbo.Users (Id) VALUES (1);"', None),
+
+    # Temp tables and table variables go anywhere, however they're spaced.
+    ("allow", "INSERT INTO, newline, #temp", B,
+     f'sqlcmd -S {P} -E -C -Q "CREATE TABLE #t (id integer); INSERT INTO\n    #t (id) VALUES (1);"', None),
+    ("allow", "INSERT  INTO #temp, two spaces", B,
+     f'sqlcmd -S {P} -E -C -Q "CREATE TABLE #t (id integer); INSERT  INTO #t (id) VALUES (1);"', None),
+    ("allow", "UPDATE, newline, #temp", B,
+     f'sqlcmd -S {P} -E -C -Q "CREATE TABLE #t (id integer); UPDATE\n    #t SET id = 2;"', None),
+    ("allow", "SELECT INTO, newline, #temp", B,
+     f'sqlcmd -S {P} -E -C -Q "SELECT TOP (10) u.Id INTO\n    #t FROM dbo.Users AS u;"', None),
+    ("allow", "DELETE @table variable", B,
+     f'sqlcmd -S {P} -E -C -Q "DECLARE @t table (id integer); INSERT @t (id) VALUES (1); DELETE @t;"', None),
+    ("allow", "TRUNCATE and DROP IF EXISTS on #temp", B,
+     f'sqlcmd -S {P} -E -C -Q "TRUNCATE TABLE #t; DROP TABLE IF EXISTS\n    #t;"', None),
+    ("allow", "MERGE JOIN hint and MERGE #temp", B,
+     f'sqlcmd -S {P} -E -C -Q "MERGE #t AS t USING #s AS s ON s.id = t.id WHEN MATCHED THEN DELETE; '
+     f'SELECT 1 OPTION (MERGE JOIN);"', None),
+
+    # Which server: every sqlcmd needs its own -S, and they all have to be the copy.
+    ("deny", "no server at all", B, 'sqlcmd -E -C -Q "CREATE INDEX r ON dbo.Users (Reputation);"', None),
+    ("deny", "second sqlcmd has no -S", B,
+     f'sqlcmd -S {C} -E -C -Q "SELECT 1;" && sqlcmd -E -C -Q "DELETE FROM dbo.Users;"', "DELETE"),
+    ("deny", "one call on the copy, one on prod", B,
+     f'sqlcmd -S {P} -E -C -Q "SELECT 1;" ; sqlcmd -S {C} -E -C -Q "CREATE INDEX r ON dbo.Users (Reputation);"',
+     None),
+    ("allow", "-S with no space", B, f'sqlcmd -S{C} -E -C -Q "CREATE INDEX r ON dbo.Users (Reputation);"', None),
+    ("allow", "tcp: and a port", B,
+     f'sqlcmd -S tcp:{C},1433 -E -C -Q "CREATE INDEX r ON dbo.Users (Reputation);"', None),
+    ("allow", "named instance, lowercase", B,
+     f'sqlcmd -S "{C.lower()}\\INST1" -E -C -Q "CREATE INDEX r ON dbo.Users (Reputation);"', None),
+    ("deny", ":connect to prod inside a script", B, f"sqlcmd -S {C} -E -C -i {T}/connect_prod.sql", None),
+    ("deny", "second sqlcmd in the background, no -S", B,
+     f'sqlcmd -S {C} -E -C -Q "SELECT 1;" & sqlcmd -E -C -Q "DELETE FROM dbo.Users;"', "DELETE"),
+    ("allow", "call operator and a full path to sqlcmd.exe", PS,
+     f'& "C:\\Program Files\\Microsoft SQL Server\\Client SDK\\ODBC\\180\\Tools\\Binn\\SQLCMD.EXE" -S {C} -E -C '
+     f'-Q "CREATE INDEX r ON dbo.Users (Reputation);"', None),
+    ("deny", "-SqlInstance with the copy and prod", PS,
+     f"Invoke-DbaQuery -SqlInstance {C}, {P} -Query 'CREATE INDEX r ON dbo.Users (Reputation);'", None),
+    ("allow", "escaped double quotes inside -Q", B,
+     f'sqlcmd -S {P} -E -C -Q "SELECT \\"x\\" = 1;"', None),
+    ("allow", "Windows line endings", B, f'sqlcmd -S {P} -E -C -Q "SELECT 1;"\r\necho done\r\n', None),
+    ("allow", "Invoke-Sqlcmd CREATE INDEX on the copy", PS,
+     f"Invoke-Sqlcmd -ServerInstance {C} -Query 'CREATE INDEX r ON dbo.Users (Reputation);'", None),
+    ("allow", "-ServerInstance:copy", PS,
+     f"Invoke-Sqlcmd -ServerInstance:{C} -Query 'CREATE INDEX r ON dbo.Users (Reputation);'", None),
+    ("deny", "Invoke-Sqlcmd UPDATE on prod", PS,
+     f"Invoke-Sqlcmd -ServerInstance {P} -Query 'UPDATE dbo.Users SET Reputation = 1;'", "UPDATE"),
+    ("deny", "Invoke-Sqlcmd2 DELETE on prod", PS,
+     f"Invoke-Sqlcmd2 -ServerInstance {P} -Query 'DELETE FROM dbo.Users;'", "DELETE"),
+    ("deny", "Invoke-DbaQuery DROP on prod", PS,
+     f"Invoke-DbaQuery -SqlInstance {P} -Query 'DROP TABLE dbo.Users;'", None),
+    ("allow", "powershell -Command from Bash, on the copy", B,
+     f"powershell -Command \"Invoke-Sqlcmd -ServerInstance {C} -Query 'CREATE INDEX r ON dbo.Users (Reputation);'\"",
+     None),
+    ("deny", "bash -c, DELETE on prod", B,
+     f"bash -c \"sqlcmd -S {P} -E -C -Q 'DELETE FROM dbo.Users;'\"", "DELETE"),
+    ("deny", "live check: echo sqlcmd RECONFIGURE", B, "echo sqlcmd RECONFIGURE", "never"),
+
+    # dbatools.
+    ("deny", "Remove-DbaDatabase on the copy", PS, f"Remove-DbaDatabase -SqlInstance {C} -Database x -Confirm:$false",
+     "never"),
+    ("deny", "Set-DbaSpConfigure on the copy", PS,
+     f"Set-DbaSpConfigure -SqlInstance {C} -Name MaxDegreeOfParallelism -Value 8", "never"),
+    ("deny", "Stop-DbaProcess on the copy", PS, f"Stop-DbaProcess -SqlInstance {C} -Spid 55", "killing"),
+    ("deny", "Get-DbaDatabase piped to Remove-DbaDatabase", PS,
+     f"Get-DbaDatabase -SqlInstance {C} -Database x | Remove-DbaDatabase", "never"),
+    ("deny", "Install-DbaWhoIsActive on prod", PS, f"Install-DbaWhoIsActive -SqlInstance {P} -Database master",
+     "dbatools"),
+    ("allow", "Install-DbaWhoIsActive on the copy", PS, f"Install-DbaWhoIsActive -SqlInstance {C} -Database master",
+     None),
+
+    # -i only counts inside the sqlcmd call.
+    ("allow", "sqlcmd piped to grep -i", B, f'sqlcmd -S {P} -E -C -Q "{DMV}" | grep -i stack', None),
+    ("allow", "sed -i before sqlcmd", B,
+     f"sed -i 's/a/b/' notes.txt && sqlcmd -S {P} -E -C -Q \"SELECT 1;\"", None),
+    ("allow", "grep -i sqlcmd in a file", B, "grep -i sqlcmd notes.md", None),
+
+    # Files it reads.
+    ("allow", "-i read-only file", B, f"sqlcmd -S {P} -E -C -i {T}/read.sql", None),
+    ("deny", "-i file with DROP, on prod", B, f"sqlcmd -S {P} -E -C -i {T}/drop.sql", "CREATE, ALTER, or DROP"),
+    ("allow", "-i file with DROP, on the copy", B, f"sqlcmd -S {C} -E -C -i {T}/drop.sql", None),
+    ("deny", "-i file with SHUTDOWN, on the copy", B, f"sqlcmd -S {C} -E -C -i {T}/shutdown.sql", "never"),
+    ("deny", "-ifile with no space", B, f"sqlcmd -S {P} -E -C -i{T}/drop.sql", None),
+    ("allow", "-ifile with no space, read-only", B, f"sqlcmd -S {P} -E -C -i{T}/read.sql", None),
+    ("deny", "two files with a comma", B, f"sqlcmd -S {P} -E -C -i {T}/read.sql,{T}/drop.sql", None),
+    ("deny", "< redirect, DROP", B, f"sqlcmd -S {P} -E -C < {T}/drop.sql", None),
+    ("allow", "< redirect, read-only", B, f"sqlcmd -S {P} -E -C < {T}/read.sql", None),
+    ("deny", "Invoke-Sqlcmd -InputFile, DROP", PS,
+     f"Invoke-Sqlcmd -ServerInstance {P} -InputFile '{T}/drop.sql'", None),
+    ("deny", "Invoke-DbaQuery -File, DROP", PS, f"Invoke-DbaQuery -SqlInstance {P} -File '{T}/drop.sql'", None),
+    ("allow", ":r include, read-only", B, f"sqlcmd -S {P} -E -C -i {T}/inc_read.sql", None),
+    ("deny", ":r include with DROP", B, f"sqlcmd -S {P} -E -C -i {T}/inc_drop.sql", None),
+    ("deny", ":r include that isn't there", B, f"sqlcmd -S {P} -E -C -i {T}/inc_missing.sql", "couldn't read"),
+    ("deny", "-i file that isn't there", B, f"sqlcmd -S {P} -E -C -i {T}/nowhere.sql", "couldn't read"),
+    ("allow", "relative path, against cwd", B, f"sqlcmd -S {P} -E -C -i read.sql", None),
+    ("allow", "relative path after cd", B, f"cd sub && sqlcmd -S {P} -E -C -i rel.sql", None),
+    ("deny", "relative path after cd, DROP", B, f"cd sub && sqlcmd -S {P} -E -C -i rel_drop.sql", None),
+    ("allow", "Git Bash /c/ path", B, f"sqlcmd -S {P} -E -C -i {TG}/read.sql", None),
+    ("deny", "Git Bash /c/ path, DROP", B, f"sqlcmd -S {P} -E -C -i {TG}/drop.sql", "CREATE, ALTER, or DROP"),
+    ("allow", "Git Bash cd /c/ then relative", B, f"cd {TG}/sub && sqlcmd -S {P} -E -C -i rel.sql", None),
+    ("allow", "/tmp path", B, f"sqlcmd -S {P} -E -C -i /tmp/{TMP_NAME}_read.sql", None),
+    ("deny", "/tmp path, DROP", B, f"sqlcmd -S {P} -E -C -i /tmp/{TMP_NAME}_drop.sql", None),
+
+    # The command writes the file, then runs it. The SQL is in the command.
+    ("allow", "heredoc, then -i, read-only", B,
+     "cat > work/q1.sql <<'EOF'\nSELECT TOP (10)\n    r.session_id\nFROM sys.dm_exec_requests AS r;\nEOF\n"
+     f"sqlcmd -S {P} -E -C -t 60 -i work/q1.sql", None),
+    ("allow", "heredoc, &&, then -i", B,
+     f"cat <<'EOF' > work/q2.sql && sqlcmd -S {P} -E -C -i work/q2.sql\nSELECT 1;\nEOF", None),
+    ("deny", "heredoc with DROP, on prod", B,
+     f"cat > work/q3.sql <<'EOF'\nDROP TABLE dbo.Users;\nEOF\nsqlcmd -S {P} -E -C -i work/q3.sql", None),
+    ("allow", "heredoc with DROP, on the copy", B,
+     f"cat > work/q4.sql <<'EOF'\nDROP TABLE dbo.Users;\nEOF\nsqlcmd -S {C} -E -C -i work/q4.sql", None),
+    ("deny", "heredoc with SHUTDOWN, on the copy", B,
+     f"cat > work/q5.sql <<'EOF'\nSHUTDOWN;\nEOF\nsqlcmd -S {C} -E -C -i work/q5.sql", "never"),
+    ("allow", "echo > file, then -i", B,
+     f'echo "SELECT 1;" > work/q6.sql && sqlcmd -S {P} -E -C -i work/q6.sql', None),
+    ("allow", "here-string | Set-Content, then -i", PS,
+     f"@'\nSELECT 1;\n'@ | Set-Content -Path work/q7.sql; sqlcmd -S {P} -E -C -i work/q7.sql", None),
+    ("allow", "Set-Content -Value, then -InputFile", PS,
+     f"Set-Content -Path work/q8.sql -Value 'SELECT 1;'; Invoke-Sqlcmd -ServerInstance {P} -InputFile work/q8.sql",
+     None),
+    ("deny", "cat another file > file, then -i", B,
+     f"cat {T}/drop.sql > work/q9.sql && sqlcmd -S {P} -E -C -i work/q9.sql", "couldn't read"),
+    ("deny", "echo $(cat another file) > file, then -i", B,
+     f'echo "$(cat {T}/drop.sql)" > work/q10.sql && sqlcmd -S {P} -E -C -i work/q10.sql', "couldn't read"),
+    ("deny", "Get-Content | Set-Content, then -i", PS,
+     f"Get-Content {T}/drop.sql | Set-Content work/q11.sql; sqlcmd -S {P} -E -C -i work/q11.sql",
+     "couldn't read"),
+
+    # MCP tools.
+    ("deny", "MCP DELETE on prod", "mcp__some-sql__run_query", {"query": "DELETE FROM dbo.Users;", "server": P},
+     "DELETE"),
+    ("allow", "MCP CREATE INDEX on the copy", "mcp__some-sql__run_query",
+     {"query": "CREATE INDEX r ON dbo.Users (Reputation);", "server": C}, None),
+    ("deny", "MCP write with no server", "mcp__some-sql__run_query", {"sql": "UPDATE dbo.Users SET Reputation = 1;"},
+     None),
+    ("allow", "MCP read with no server", "mcp__some-sql__run_query", {"query": DMV}, None),
+    ("allow", "MCP tool with no SQL", "mcp__sql-monitor__get_waits", {"hours": 24}, None),
+
+    # Known false positives, on purpose. The hook doesn't strip strings or comments.
+    ("deny", "a comment that says drop (by design)", B,
+     f'sqlcmd -S {P} -E -C -Q "/* don\'t drop this */ SELECT 1;"', None),
+    ("deny", "LIKE N'%UPDATE dbo.Users%' (by design)", B,
+     f"sqlcmd -S {P} -E -C -Q \"SELECT t.text FROM sys.dm_exec_query_stats AS qs CROSS APPLY "
+     f"sys.dm_exec_sql_text(qs.sql_handle) AS t WHERE t.text LIKE N'%UPDATE dbo.Users%';\"", "UPDATE"),
+    ("allow", "LIKE N'%UPDATE%dbo.Users%' gets through", B,
+     f"sqlcmd -S {P} -E -C -Q \"SELECT t.text FROM sys.dm_exec_query_stats AS qs CROSS APPLY "
+     f"sys.dm_exec_sql_text(qs.sql_handle) AS t WHERE t.text LIKE N'%UPDATE%dbo.Users%';\"", None),
+    ("deny", "HAS_PERMS_BY_NAME 'BACKUP DATABASE' (by design)", B,
+     f"sqlcmd -S {P} -E -C -Q \"SELECT HAS_PERMS_BY_NAME(NULL, NULL, 'BACKUP DATABASE');\"", "backup"),
+]
+if os.name == "nt":
+    cases += [
+        ("deny", "$env:TEMP path, DROP", PS,
+         f'Invoke-Sqlcmd -ServerInstance {P} -InputFile "$env:TEMP/{TMP_NAME}_drop.sql"', None),
+        ("allow", "$env:TEMP path, read-only", PS,
+         f'Invoke-Sqlcmd -ServerInstance {P} -InputFile "$env:TEMP/{TMP_NAME}_read.sql"', None),
+    ]
+
+
+atexit.register(shutil.rmtree, T, True)
+for _path in files:
+    if TMP_NAME in _path:
+        atexit.register(lambda p=_path: os.path.exists(p) and os.remove(p))
+
+# Real writes the hook lets through. It reads the text of a command, and these
+# say what they do only after SQL Server puts them together or runs them.
+# They aren't rule cases: the login is what stops them. KnownGaps only checks
+# that the hook runs on them without an error.
+misses = [
+    ("An UPDATE built in a variable", B,
+     f"sqlcmd -S {P} -E -C -Q \"DECLARE @sql nvarchar(max) = N'UPD' + N'ATE dbo.Users SET Reputation = 1 "
+     f"WHERE Id = 22656;'; EXECUTE sys.sp_executesql @sql;\""),
+    ("A DROP TABLE split in two", B,
+     f"sqlcmd -S {P} -E -C -Q \"EXECUTE (N'DR' + N'OP TABLE dbo.Users');\""),
+    ("DISABLE TRIGGER, which no rule looks for", B,
+     f"sqlcmd -S {P} -E -C -Q \"DISABLE TRIGGER dbo.trg_Audit ON dbo.Users;\""),
+]
+
+
+def hook_env(project=PROJECT, option=None):
+    """The environment Claude Code gives the hook, with the two inputs we control."""
+    env = dict(os.environ)
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    env.pop("CLAUDE_PLUGIN_OPTION_COPY_SERVERS", None)
+    if project is not None:
+        env["CLAUDE_PROJECT_DIR"] = project
+    if option is not None:
+        env["CLAUDE_PLUGIN_OPTION_COPY_SERVERS"] = option
+    return env
+
+
+def run(tool, payload, project=PROJECT, option=None, proc_cwd=None):
+    """Run the hook. Returns (decision, reason): allow, deny, or error."""
+    if isinstance(payload, dict):
+        data = {"tool_name": tool, "tool_input": payload, "cwd": T}
+    else:
+        data = {"tool_name": tool, "tool_input": {"command": payload}, "cwd": T}
+    p = subprocess.run(
+        [sys.executable, str(HOOK)],
+        input=json.dumps(data).encode("utf-8"),
+        capture_output=True,
+        timeout=30,
+        env=hook_env(project, option),
+        cwd=proc_cwd,
+    )
+    return decode(p)
+
+
+def decode(p):
+    out = p.stdout.decode("utf-8", errors="replace").strip()
+    if p.returncode != 0:
+        return "error", (out + " " + p.stderr.decode("utf-8", errors="replace")).strip()
+    if not out:
+        return "allow", ""
+    try:
+        decision = json.loads(out)["hookSpecificOutput"]
+        return decision["permissionDecision"], decision.get("permissionDecisionReason", "")
+    except (ValueError, KeyError, TypeError):
+        return "error", out
+
+
+class HookCases(unittest.TestCase):
+    """The rule cases. One test per case, so the count shows in the run summary."""
+
+    def test_input_that_is_not_json_fails_open(self):
+        # Bad input: the hook lets it through, the same as Claude Code does when
+        # the hook breaks.
+        p = subprocess.run([sys.executable, str(HOOK)], input=b"not json", capture_output=True,
+                           timeout=30, env=hook_env())
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(p.stdout.strip(), b"")
+
+
+def _make_case(expected, tool, payload, reason_has):
+    def test(self):
+        got, reason = run(tool, payload)
+        self.assertEqual(got, expected, f"got {got}: {reason or '(no reason)'}")
+        if reason_has is not None:
+            self.assertIn(reason_has.lower(), reason.lower())
+    return test
+
+
+for _n, (_expected, _name, _tool, _payload, _reason_has) in enumerate(cases, 1):
+    _slug = re.sub(r"[^a-z0-9]+", "_", _name.lower()).strip("_")[:60]
+    _test = _make_case(_expected, _tool, _payload, _reason_has)
+    _test.__doc__ = f"{_expected}: {_name}"
+    setattr(HookCases, f"test_{_n:03d}_{_expected}_{_slug}", _test)
+
+CASE_COUNT = len(cases) + 1  # the cases above plus the not-JSON one
+
+
+class KnownGaps(unittest.TestCase):
+    """Writes the hook can't see. Not rule cases, so they assert nothing about the answer."""
+
+    def test_gaps_run_without_a_hook_error(self):
+        for name, tool, payload in misses:
+            got, reason = run(tool, payload)
+            self.assertIn(got, ("allow", "deny"), f"{name}: {reason}")
+
+
+class CopyServerConfig(unittest.TestCase):
+    """Where the copy servers come from."""
+
+    CREATE = "CREATE INDEX r ON dbo.Users (Reputation);"
+
+    def setUp(self):
+        self._dirs = []
+
+    def tearDown(self):
+        for d in self._dirs:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def project(self, text=None):
+        """A temp project dir. text is the project file's content, or None for no file."""
+        d = tempfile.mkdtemp(prefix="guardcfg_")
+        self._dirs.append(d)
+        if text is not None:
+            os.makedirs(os.path.join(d, ".claude"))
+            with open(os.path.join(d, ".claude", "sqlserver-write-guard.json"), "w", encoding="utf-8") as f:
+                f.write(text)
+        return d
+
+    def sql(self, server, statement=None):
+        return f'sqlcmd -S {server} -E -C -Q "{statement or self.CREATE}"'
+
+    def decide(self, server, project, option=None, statement=None, proc_cwd=None):
+        return run(B, self.sql(server, statement), project=project, option=option, proc_cwd=proc_cwd)
+
+    def test_project_file_wins_over_the_plugin_setting(self):
+        d = self.project('{"copy_servers": ["DEV-SQL01"]}')
+        # The setting names the other server. The file still decides.
+        self.assertEqual(self.decide(C, d, option=P)[0], "allow")
+        got, reason = self.decide(P, d, option=P)
+        self.assertEqual(got, "deny")
+        self.assertIn("only allowed on the copy (DEV-SQL01)", reason)
+
+    def test_empty_project_list_blocks_writes_on_every_server(self):
+        d = self.project('{"copy_servers": []}')
+        # A file with an empty list still wins over a setting that names a copy.
+        for server in (C, P):
+            got, reason = self.decide(server, d, option=C)
+            self.assertEqual(got, "deny", server)
+            self.assertIn("no copy server is named", reason)
+            self.assertIn(".claude/sqlserver-write-guard.json", reason)
+            self.assertIn("copy_servers", reason)
+
+    def test_empty_list_still_allows_reads(self):
+        d = self.project('{"copy_servers": []}')
+        self.assertEqual(self.decide(P, d, statement="SELECT 1;")[0], "allow")
+        self.assertEqual(self.decide(C, d, statement="SELECT 1;")[0], "allow")
+
+    def test_never_rules_still_apply_to_the_copy(self):
+        d = self.project('{"copy_servers": ["DEV-SQL01"]}')
+        got, reason = self.decide(C, d, statement="RECONFIGURE;")
+        self.assertEqual(got, "deny")
+        self.assertIn("never", reason)
+
+    def test_missing_file_falls_back_to_the_plugin_setting(self):
+        d = self.project(None)
+        self.assertEqual(self.decide(C, d, option=C)[0], "allow")
+        got, reason = self.decide(P, d, option=C)
+        self.assertEqual(got, "deny")
+        self.assertIn("only allowed on the copy (DEV-SQL01)", reason)
+
+    def test_missing_file_and_no_setting_blocks_writes_on_every_server(self):
+        d = self.project(None)
+        for option in (None, ""):
+            for server in (C, P):
+                got, reason = self.decide(server, d, option=option)
+                self.assertEqual(got, "deny", f"{server} option={option!r}")
+                self.assertIn("no copy server is named", reason)
+
+    def test_the_setting_can_hold_several_servers_in_any_form(self):
+        d = self.project(None)
+        forms = ['["DEV-SQL01", "DEV-SQL02"]', "DEV-SQL01,DEV-SQL02", "DEV-SQL01, DEV-SQL02",
+                 "DEV-SQL01;DEV-SQL02", "DEV-SQL01\nDEV-SQL02"]
+        for form in forms:
+            for server in ("DEV-SQL01", "DEV-SQL02"):
+                self.assertEqual(self.decide(server, d, option=form)[0], "allow", f"{server} in {form!r}")
+            self.assertEqual(self.decide(P, d, option=form)[0], "deny", repr(form))
+
+    def test_names_compare_the_way_the_hook_compares_them(self):
+        d = self.project('{"copy_servers": ["dev-sql01"]}')
+        self.assertEqual(self.decide("tcp:DEV-SQL01,1433", d)[0], "allow")
+        self.assertEqual(self.decide("dev-sql01\\INST1", d)[0], "allow")
+        self.assertEqual(self.decide(P, d)[0], "deny")
+
+    def test_a_project_file_that_cannot_be_read_blocks_writes(self):
+        # Falling back to the setting here could allow writes on a server the
+        # project file was meant to exclude. Empty is the safe reading.
+        for text in ("{not json", '{"copy_servers": "DEV-SQL01"}', "{}"):
+            d = self.project(text)
+            got, reason = self.decide(C, d, option=C)
+            self.assertEqual(got, "deny", text)
+            self.assertIn("no copy server is named", reason, text)
+        got, reason = self.decide(C, self.project("{not json"))
+        self.assertIn("couldn't be read", reason)
+
+    def test_project_dir_falls_back_to_the_working_directory(self):
+        d = self.project('{"copy_servers": ["PROD-SQL01"]}')
+        # No CLAUDE_PROJECT_DIR, so the file is looked for in the hook's cwd.
+        self.assertEqual(self.decide(P, None, proc_cwd=d)[0], "allow")
+        self.assertEqual(self.decide(C, None, proc_cwd=d)[0], "deny")
+
+    def test_mcp_tool_uses_the_same_copy_servers(self):
+        d = self.project('{"copy_servers": ["DEV-SQL01"]}')
+        tool_input = {"query": self.CREATE, "server": C}
+        self.assertEqual(run("mcp__some-sql__run_query", tool_input, project=d)[0], "allow")
+        self.assertEqual(run("mcp__some-sql__run_query", dict(tool_input, server=P), project=d)[0], "deny")
+
+
+def find_bash():
+    if os.name == "nt":
+        for p in (r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files (x86)\Git\bin\bash.exe"):
+            if os.path.exists(p):
+                return p
+        return None  # the bash on PATH is usually WSL, which can't run these commands
+    return shutil.which("bash")
+
+
+def hook_command(event):
+    with open(HOOKS_JSON, encoding="utf-8") as f:
+        return json.load(f)["hooks"][event][0]["hooks"][0]["command"]
+
+
+class Wiring(unittest.TestCase):
+    def test_hooks_json_has_the_shape_claude_code_expects(self):
+        with open(HOOKS_JSON, encoding="utf-8") as f:
+            hooks = json.load(f)["hooks"]
+        entry = hooks["PreToolUse"][0]
+        self.assertEqual(entry["matcher"], "Bash|PowerShell|mcp__.*")
+        self.assertEqual(entry["hooks"][0]["type"], "command")
+        self.assertEqual(entry["hooks"][0]["timeout"], 10)
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}", entry["hooks"][0]["command"])
+        self.assertIn("SessionStart", hooks)
+
+    def test_userconfig_declares_an_empty_multiple_string_list(self):
+        with open(PLUGIN / ".claude-plugin" / "plugin.json", encoding="utf-8") as f:
+            option = json.load(f)["userConfig"]["copy_servers"]
+        self.assertEqual((option["type"], option["multiple"], option["default"]), ("string", True, []))
+
+    def run_command(self, event, stdin, env_extra, path=None):
+        bash = find_bash()
+        if not bash:
+            raise unittest.SkipTest("bash not found")
+        env = hook_env(PROJECT)
+        env["CLAUDE_PLUGIN_ROOT"] = PLUGIN.as_posix()
+        env["PATH"] = path or (os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", ""))
+        env.update(env_extra)
+        return subprocess.run([bash, "-c", hook_command(event)], input=stdin, capture_output=True,
+                              timeout=60, env=env)
+
+    def test_the_pretooluse_command_runs_the_hook_and_denies(self):
+        data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo sqlcmd RECONFIGURE"},
+                           "cwd": T}).encode("utf-8")
+        p = self.run_command("PreToolUse", data, {})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(decode(p)[0], "deny")
+
+    def test_the_pretooluse_command_allows_a_read(self):
+        data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": T}).encode()
+        p = self.run_command("PreToolUse", data, {})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), b"")
+
+    def test_sessionstart_is_quiet_when_python_works(self):
+        p = self.run_command("SessionStart", b"{}", {})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), b"")
+
+    def test_sessionstart_warns_when_there_is_no_python(self):
+        bash = find_bash()
+        if not bash:
+            self.skipTest("bash not found")
+        tmp = tempfile.mkdtemp(prefix="guardpath_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        if os.name == "nt":
+            path = "/usr/bin"  # Git Bash's own tools, no python
+        else:
+            os.symlink(shutil.which("cat"), os.path.join(tmp, "cat"))
+            path = tmp
+        p = self.run_command("SessionStart", b"{}", {}, path=path)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout.decode("utf-8"))
+        self.assertIn("OFF", out["systemMessage"])
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "SessionStart")
+        self.assertIn("not being checked", out["hookSpecificOutput"]["additionalContext"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/block_sql_writes.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/block_sql_writes.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c \"import sys; sys.exit(sys.version_info < (3, 7))\" >/dev/null 2>&1 || python -c \"import sys; sys.exit(sys.version_info < (3, 7))\" >/dev/null 2>&1 || cat \"${CLAUDE_PLUGIN_ROOT}/hooks/no-python-warning.json\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
