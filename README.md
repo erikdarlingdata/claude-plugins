@@ -154,7 +154,7 @@ only lives in a timed toast, ellipsis-cut text that cannot be read in full, and 
 
 A fifth agent, `finding-verifier`, tries to refute findings before anyone fixes them. It gets each
 finding's claim and location, but not the reviewer's evidence, so it finds the path itself. It
-returns CONFIRMED, REFUTED, ALREADY-FIXED or CANNOT PROVE, with the file and line that settles it.
+returns CONFIRMED, REFUTED, ALREADY-FIXED or CANNOT PROVE, with a file and line for every statement.
 
 ```
 /plugin install review-agents@erikdarling
