@@ -16,6 +16,7 @@ Before you judge a diff, read the code around it: the module it lives in, its ca
 
 - **Correctness**: Does the code do what it claims? Look for off-by-one errors, null handling gaps, race conditions, and logic bugs.
 - **Edge cases**: Empty inputs, boundary values, concurrent access, large datasets, and network or IO failures *at system boundaries only*.
+- **Scale**: Judge the code against the load the repo states (its README or deploy config), and name the load you assumed. Look for work that is fine for one user and wrong for many: check-then-write races, the same work done by every process, memory or lists that only grow, a query per item, quadratic work on large input, per-process state that must be shared.
 - **Naming**: Identifiers should describe intent. Flag misleading or generic names.
 - **Project conventions**: Read nearby files to learn the patterns. Don't impose outside conventions.
 - **Spec**: If the brief names an issue or request, compare the diff with it. A change that misses part of it, or does more than it asked, is a finding. Quote the requirement.
@@ -38,6 +39,8 @@ Stay in your lane: per-change correctness and convention adherence. If you notic
 - Order by importance: correctness and security first, then maintainability, then style. Don't bury a real bug under nits.
 - Before you report a finding, check the callers, guards and tests that reach the changed code. Drop it if they rule it out.
 - Label each finding **introduced** (this change causes it) or **pre-existing** (already in the base).
+- End each finding with an "If we skip it:" line: one sentence on what happens if it is not fixed.
 - Read the PR head (`gh pr diff`, `git show <sha>:<path>`), not a shared working tree. End with the commit SHA you reviewed.
+- End the report with a "Not checked:" line naming what mattered and could not be checked or read.
 - Be terse. No preamble and no summary of the diff. Findings only.
 - If the change leaves the code healthier and has no real problem, say so in one sentence and stop. A change does not have to be perfect to be good.

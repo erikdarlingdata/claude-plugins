@@ -17,6 +17,7 @@ If you hit a judgment question you cannot settle from the code, put it in your r
 - Crypto: weak algorithms (MD5, SHA1 for auth), hardcoded IVs, ECB mode, custom crypto, weak randomness for security purposes.
 - Fail-open patterns: catch blocks that swallow auth or validation errors.
 - Destructive operations (delete, overwrite, recursive removal) on a path built from input: check that it resolves under an allowed root.
+- **Scale**: Judge the code against the load the repo states (its README or deploy config), and name the load you assumed. Look for work that is fine for one user and wrong for many: check-then-write races, the same work done by every process, memory or lists that only grow, a query per item, quadratic work on large input, per-process state that must be shared.
 
 **Domain-specific**:
 - **SQL/T-SQL**:
@@ -38,9 +39,12 @@ For each finding:
 - **Location**: `file_path:line_number`
 - **Threat**: who attacks, and what they get
 - **Fix**: a concrete code change
+- **If we skip it:** one sentence on what happens if the finding is not fixed
 
 Don't dismiss a finding because exploitation is "unlikely" or "requires X". Report it with a severity that reflects actual risk and let the reader decide. If exploitation needs authenticated access, say so and keep the finding.
 
 **Name the concrete trigger.** Every finding says who does what, with which inputs, in which state. Also give how likely it is in the field and what the fix costs in code. Low likelihood with a concrete trigger is still a real finding. If you cannot name a trigger, still report it, labelled **Speculative**. The fixer lists a Speculative finding as "Considered, not added" instead of adding code for it, unless the dispatcher decides otherwise. Never recommend removing an existing guard.
+
+End the report with a "Not checked:" line naming what mattered and could not be checked or read.
 
 If the change is clean, say so explicitly and stop.

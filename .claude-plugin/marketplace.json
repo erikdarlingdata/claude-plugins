@@ -144,6 +144,34 @@
       ]
     },
     {
+      "name": "dispatch-lines",
+      "displayName": "Dispatch Lines",
+      "source": "./plugins/dispatch-lines",
+      "description": "Adds your standing lines (token, reading and reporting rules) to every subagent prompt at spawn, from a markdown file, unless the prompt or the agent's own file already carries them.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "subagents",
+        "prompts",
+        "guardrails",
+        "multi-agent"
+      ],
+      "tags": [
+        "subagents",
+        "prompts",
+        "guardrails",
+        "multi-agent"
+      ]
+    },
+    {
       "name": "seat-resume",
       "displayName": "Session Resume",
       "source": "./plugins/seat-resume",
@@ -291,8 +319,8 @@
       "name": "review-agents",
       "displayName": "Review Agents",
       "source": "./plugins/review-agents",
-      "description": "Three general-purpose review subagents: code-reviewer, code-simplifier (report-only by default) and security-reviewer. Findings are checked against callers and tests, labelled introduced or pre-existing, and existing guards are never recommended for removal.",
-      "version": "1.0.1",
+      "description": "Three general-purpose review subagents: code-reviewer, code-simplifier (report-only by default) and security-reviewer. Findings are checked against callers and tests, labelled introduced or pre-existing, each finding says what happens if it is skipped, the report names what was not checked, and existing guards are never recommended for removal.",
+      "version": "1.1.0",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
