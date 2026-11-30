@@ -60,7 +60,7 @@ Use it on findings you are going to act on, and skip it on the ones you already 
 
 ## Model
 
-All five use `model: inherit`, so they run on the model of the session that starts them. To pin one, copy the file into your own `.claude/agents/` folder and set `model` there, or set the `CLAUDE_CODE_SUBAGENT_MODEL` environment variable.
+All five use `model: inherit`, so they run on the model of the session that starts them. To pin one, copy the file into your own `.claude/agents/` folder and set `model` there, or set the `CLAUDE_CODE_SUBAGENT_MODEL` environment variable together with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` (Claude Code 2.1.257 or later). Since 2.1.251, `CLAUDE_CODE_SUBAGENT_MODEL` alone does not move these five: an agent's own `model` field wins over it, `inherit` included. See [Run every subagent on one model](https://code.claude.com/docs/en/sub-agents#run-every-subagent-on-one-model).
 
 The agents set no `effort`. Plugin agents also ignore `hooks`, `mcpServers` and `permissionMode`, so none are set.
 
