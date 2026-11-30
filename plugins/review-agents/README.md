@@ -1,12 +1,12 @@
 # review-agents
 
-Four general-purpose review subagents for Claude Code. They know nothing about your stack, so they read nearby code to learn your conventions instead of imposing their own.
+Four general-purpose review subagents for Claude Code, and a verifier that tries to refute what they find. They know nothing about your stack, so they read nearby code to learn your conventions instead of imposing their own.
 
 ```
 /plugin install review-agents@erikdarling
 ```
 
-Claude Code runs them as `review-agents:code-reviewer`, `review-agents:code-simplifier`, `review-agents:security-reviewer` and `review-agents:ux-reviewer`. Ask for one by name, or let Claude pick one from the description.
+Claude Code runs them as `review-agents:code-reviewer`, `review-agents:code-simplifier`, `review-agents:security-reviewer`, `review-agents:ux-reviewer` and `review-agents:finding-verifier`. Ask for one by name, or let Claude pick one from the description.
 
 | Agent | What it does | Tools |
 | --- | --- | --- |
@@ -14,6 +14,35 @@ Claude Code runs them as `review-agents:code-reviewer`, `review-agents:code-simp
 | `code-simplifier` | Finds dead code, one-caller helpers, defensive bloat and shims. Reports only until you say "apply these". | Read, Grep, Glob, Edit |
 | `security-reviewer` | Looks for secrets, untrusted input reaching a dangerous sink, auth gaps, weak crypto and fail-open catches. Has sections for T-SQL, web and agent tools. | Read, Grep, Glob, Bash |
 | `ux-reviewer` | Reviews a UI change from the user's side: flows, error messages, empty states, keyboard use, accessibility, discoverability and friction. Leaves color, spacing and typography to a visual design review. | Read, Grep, Glob, Bash |
+| `finding-verifier` | Tries to refute findings from a review before anyone fixes them. Returns CONFIRMED, REFUTED, ALREADY-FIXED or CANNOT PROVE for each one, with the file and line that settles it. | Read, Grep, Glob, Bash |
+
+## Verifying findings
+
+A review finding is a claim until something checks it. The verifier checks it by trying to prove it wrong.
+
+1. Run a reviewer and collect its findings.
+2. Group the findings you plan to act on into batches of 3 to 6 related ones.
+3. Start one `finding-verifier` for each batch. Give it each finding's claim and location, and the branch or commit to check. Do not give it the reviewer's evidence or reasoning. A verifier that reads the reviewer's path walks the same path and agrees.
+4. Fix the CONFIRMED findings. Drop the REFUTED and ALREADY-FIXED ones. Decide about each CANNOT PROVE yourself: it names what the verifier would need.
+
+The verifier refutes a finding on one of three grounds:
+
+- The code does not do that. A guard, a caller, a check or a test pins it the other way.
+- No supported setup reaches the trigger.
+- The trigger needs access that already owns the system.
+
+A fourth ground, that the current code already fixed it, gets its own verdict. Each CONFIRMED verdict marks what was proved and what was inferred, and gives a severity.
+
+An example prompt:
+
+```
+Use review-agents:finding-verifier on these findings, checked against main:
+1. src/Cache.cs:88. Two callers can add the same key at once, and the second add throws.
+2. src/Cache.cs:140. Evict() never removes entries older than the TTL.
+3. src/Config.cs:31. A missing "ttl" setting leaves the TTL at zero, so nothing is cached.
+```
+
+Use it on findings you are going to act on, and skip it on the ones you already rejected. A wrong finding costs little until somebody builds the fix for it.
 
 ## What they do differently
 
@@ -29,7 +58,7 @@ Claude Code runs them as `review-agents:code-reviewer`, `review-agents:code-simp
 
 ## Model
 
-All four use `model: inherit`, so they run on the model of the session that starts them. To pin one, copy the file into your own `.claude/agents/` folder and set `model` there, or set the `CLAUDE_CODE_SUBAGENT_MODEL` environment variable.
+All five use `model: inherit`, so they run on the model of the session that starts them. To pin one, copy the file into your own `.claude/agents/` folder and set `model` there, or set the `CLAUDE_CODE_SUBAGENT_MODEL` environment variable.
 
 The agents set no `effort`. Plugin agents also ignore `hooks`, `mcpServers` and `permissionMode`, so none are set.
 
