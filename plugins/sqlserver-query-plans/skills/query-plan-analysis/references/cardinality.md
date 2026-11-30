@@ -40,8 +40,11 @@ and `ActualRows="4000000"` over `ActualExecutions="4000000"` estimated
 common way to be loudly wrong about a plan, and it is instantly recognizable to
 anyone who knows plans.
 
-`EstimateExecutions` (or `EstimateRebinds` + `EstimateRewinds`) tells you what
-the optimizer expected the execution count to be. When the row estimate per
+`EstimateExecutions` (or `EstimateRebinds` + `EstimateRewinds` + 1, which is what
+SSMS shows; plans from 2022 CU28 and 2025 CU11 have no EstimateExecutions) tells you what
+the optimizer expected the execution count to be. The digest prints it, and flags
+a Nested Loops whose inner side is estimated at executions far from the outer
+side's rows times executions. When the row estimate per
 execution is right but the *execution count* is badly wrong, the problem is on
 the outer side of the join, not at the operator you are looking at.
 

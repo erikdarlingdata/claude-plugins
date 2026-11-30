@@ -103,10 +103,16 @@ class Node:
         self.physical = el.get("PhysicalOp", "")
         self.logical = el.get("LogicalOp", "")
         self.est_rows = num(el, "EstimateRows")
-        self.est_exec = num(el, "EstimateExecutions", 1.0)
         self.est_rebinds = num(el, "EstimateRebinds")
         self.est_rewinds = num(el, "EstimateRewinds")
+        # Estimated executions of the operator, the count EstimateRows is per.
+        # Not every build writes EstimateExecutions (2022 CU28 and 2025 CU11
+        # do not), and SSMS shows "Estimated Number of Executions" as
+        # rebinds + rewinds + 1, so that is the fallback (#51).
+        self.est_exec = num(el, "EstimateExecutions", self.est_rebinds + self.est_rewinds + 1.0)
         self.subtree_cost = num(el, "EstimatedTotalSubtreeCost")
+        # Set by mark_capped_costs() once the statement cost is known.
+        self.capped = False
         self.table_cardinality = num(el, "TableCardinality")
         self.parallel = el.get("Parallel") in ("1", "true")
         self.est_mode = el.get("EstimatedExecutionMode", "")
@@ -183,6 +189,24 @@ class Node:
         """
         workers = [t for t in self.threads if t["thread"] > 0]
         return workers or self.threads
+
+    @property
+    def est_total_rows(self):
+        """EstimateRows is per execution; this is all of them."""
+        return self.est_rows * self.est_exec
+
+    @property
+    def capped_child(self):
+        """First child whose subtree cost was capped, if any."""
+        return next((c for c in self.children if c.capped), None)
+
+    @property
+    def self_cost_unknown(self):
+        """
+        True when own_cost() cannot be trusted: this operator's subtree cost was
+        capped, or a child's was, so subtracting the child leaves nothing real.
+        """
+        return self.capped or self.capped_child is not None
 
     @property
     def never_ran(self):
@@ -352,12 +376,81 @@ def is_eager_index_spool(node):
     return node.physical == "Index Spool" and "Eager" in node.logical
 
 
+CAPPED_COST_NOTE = "subtree cost capped at the statement cost: own cost unknown and larger"
+
+
+def costs_match(a, b):
+    """
+    Equal at the precision showplan prints (six significant digits), so a cost
+    that was lowered to the statement cost compares equal to it.
+    """
+    return abs(a - b) <= max(1e-9, 1e-5 * max(abs(a), abs(b)))
+
+
+def mark_capped_costs(root, statement_cost):
+    """
+    SQL Server never shows an operator's EstimatedTotalSubtreeCost above the
+    statement's StatementSubTreeCost: it lowers a higher one to the statement
+    cost. A node at the statement cost that costs MORE than its parent was
+    lowered, so its real cost is unknown and larger. The parent test keeps the
+    root out, and a node that merely equals its parent is not flagged (#51).
+    """
+    for n in flatten(root):
+        n.capped = bool(
+            statement_cost > 0
+            and n.parent is not None
+            and costs_match(n.subtree_cost, statement_cost)
+            and n.subtree_cost > n.parent.subtree_cost
+            and not costs_match(n.subtree_cost, n.parent.subtree_cost)
+        )
+
+
 def own_cost(node):
     """
     Estimated cost attributable to this operator alone. Subtree cost is cumulative,
     so ranking by it always crowns the root. Still an ESTIMATE, in every plan.
+
+    A capped child's subtree cost is lower than its real cost, so the subtraction
+    clamps to 0 for its parent: see Node.self_cost_unknown, which callers check
+    before they print or rank this number.
     """
     return max(0.0, node.subtree_cost - sum(c.subtree_cost for c in node.children))
+
+
+def nested_loops_inner_checks(nodes):
+    """
+    The inner input of a Nested Loops runs once per outer row, so its estimated
+    executions should be about the outer input's EstimateRows x the join's own
+    executions. The outer input's own EstimateRebinds is not used: a Constant Scan
+    or Compute Scalar under a repeated loop carries 0 of them, so its est_exec is
+    1 while the join runs many times. A ratio well away from 1 means the optimizer
+    costed the inner side for a different number of rows than the outer side hands
+    it (#51). Adaptive Joins have another PhysicalOp and are not checked. Constant
+    Scan and Merge Interval are skipped on either side: a Constant Scan is a list
+    of values, and a Merge Interval's EstimateRows is not the row count that
+    drives the seek beneath it, which gave ratios in the millions.
+    """
+    notes = []
+    for n in nodes:
+        if n.physical != "Nested Loops" or len(n.children) < 2:
+            continue
+        outer, inner = n.children[0], n.children[1]
+        if {outer.physical, inner.physical} & {"Constant Scan", "Merge Interval"}:
+            continue
+        expected = outer.est_rows * n.est_exec
+        if expected < 1:
+            continue
+        ratio = inner.est_exec / expected
+        if 0.67 <= ratio <= 1.5:
+            continue
+        notes.append(
+            f"[node {n.node_id} {n.label}] inner node {inner.node_id} {inner.label} is "
+            f"estimated at {fmt_rows(inner.est_exec)} executions, but outer node "
+            f"{outer.node_id} {outer.label} is estimated to hand it "
+            f"{fmt_rows(expected)} rows ({fmt_rows(outer.est_rows)} rows x "
+            f"{fmt_rows(n.est_exec)} join executions): ratio {ratio:,.2f}"
+        )
+    return notes
 
 
 def fmt_duration(ms):
@@ -699,16 +792,31 @@ def render_tree(node, out, has_actual, depth=0, budget=None):
     indent = "  " + "   " * depth
     objs = node_objects(node)
     obj = f"  {objs[0]}" if objs else ""
+    execs_est = node.est_exec > 1
     if has_actual and node.has_actual and node.never_ran:
-        detail = f"est {fmt_rows(node.est_rows)}/exec, never executed"
+        detail = (
+            f"est {fmt_rows(node.est_rows)}/exec, never executed"
+            + (f", est {fmt_rows(node.est_exec)} execs" if execs_est else "")
+        )
     elif has_actual and node.has_actual:
         execs = max(1.0, node.actual_executions)
         detail = (
             f"est {fmt_rows(node.est_rows)}/exec vs "
             f"actual {fmt_rows(node.actual_rows / execs)}/exec"
+            + (f", est {fmt_rows(node.est_exec)} execs" if execs_est else "")
         )
     else:
-        detail = f"est {fmt_rows(node.est_rows)} rows, cost {own_cost(node):,.2f}"
+        if node.capped:
+            cost = CAPPED_COST_NOTE
+        elif node.capped_child is not None:
+            cost = f"cost unknown, child node {node.capped_child.node_id} is capped"
+        else:
+            cost = f"cost {own_cost(node):,.2f}"
+        detail = (
+            f"est {fmt_rows(node.est_rows)} rows"
+            + (f" x {fmt_rows(node.est_exec)} execs" if execs_est else "")
+            + f", {cost}"
+        )
     out.append(f"{indent}[{node.node_id}] {node.label}  ({detail}){obj}")
     for c in node.children:
         render_tree(c, out, has_actual, depth + 1, budget)
@@ -747,6 +855,7 @@ def describe_statement(stmt_el, out, top_n, full_sql=False):
         out.append("")
         return
     root = Node(root_el)
+    mark_capped_costs(root, num(stmt_el, "StatementSubTreeCost"))
     nodes = flatten(root)
     has_actual = any(n.has_actual for n in nodes)
 
@@ -812,6 +921,15 @@ def describe_statement(stmt_el, out, top_n, full_sql=False):
     if not any_warning:
         out.append("  (none)")
     out.append("")
+
+    # --- Checks this script derives from the estimates ---------------------
+    loop_notes = nested_loops_inner_checks(nodes)
+    if loop_notes:
+        out.append("-- ESTIMATE CHECKS (derived here, not SQL Server warnings) --")
+        out.append("  Inner side of a Nested Loops vs the rows its outer side hands it:")
+        for note in loop_notes:
+            out.append(f"  {note}")
+        out.append("")
 
     # --- Memory grant ------------------------------------------------------
     mg = qp.find(NS + "MemoryGrantInfo")
@@ -917,7 +1035,7 @@ def describe_statement(stmt_el, out, top_n, full_sql=False):
         out.append("  ESTIMATES, not measurements. Nothing ran. Cost cannot tell you")
         out.append("  what was slow - it can only tell you what the optimizer feared.")
         out.append("")
-        costed = sorted(((own_cost(n), n) for n in nodes), key=lambda x: -x[0])
+        costed = sorted(((own_cost(n), n) for n in nodes if not n.self_cost_unknown), key=lambda x: -x[0])
         for c, n in costed[:top_n]:
             if c <= 0:
                 continue
@@ -927,6 +1045,26 @@ def describe_statement(stmt_el, out, top_n, full_sql=False):
                 f"(est {fmt_rows(n.est_rows)} rows)"
                 + (f"  {objs[0]}" if objs else "")
             )
+        # A capped subtree cost is the statement cost, not the operator's, so it is
+        # listed apart and never ranked. Its parent subtracts it from its own
+        # subtree cost, which leaves the parent's self cost unknown too (#51).
+        unknown = [n for n in nodes if n.self_cost_unknown]
+        if unknown:
+            out.append("")
+            out.append("  Not ranked, self cost unknown:")
+            for n in unknown:
+                objs = node_objects(n)
+                why = (
+                    CAPPED_COST_NOTE
+                    if n.capped
+                    else f"child node {n.capped_child.node_id} is capped, so subtracting it tells nothing"
+                )
+                out.append(
+                    f"  {'':>12}  node {n.node_id:>3}  {n.label} "
+                    f"(est {fmt_rows(n.est_rows)} rows)"
+                    + (f"  {objs[0]}" if objs else "")
+                    + f"  [{why}]"
+                )
         out.append("")
 
     # --- The same table, touched more than once ---------------------------
@@ -1238,12 +1376,27 @@ def describe_node(node, out):
     out.append("")
     out.append("  ESTIMATES")
     out.append(f"    rows per execution : {fmt_rows(node.est_rows)}")
+    out.append(
+        f"    est executions     : {fmt_rows(node.est_exec)}"
+        f"  (rebinds {fmt_rows(node.est_rebinds)} + rewinds {fmt_rows(node.est_rewinds)} + 1)"
+    )
+    out.append(f"    est total rows     : {fmt_rows(node.est_total_rows)}  (rows per execution x executions)")
     if node.table_cardinality:
         out.append(f"    table cardinality  : {fmt_rows(node.table_cardinality)}")
         guess = detect_ce_guess(node.est_rows, node.table_cardinality)
         if guess:
             out.append(f"    !! estimate {guess}")
-    out.append(f"    subtree cost       : {node.subtree_cost:,.4f}  (an estimate, always)")
+    if node.capped:
+        out.append(
+            f"    subtree cost       : {node.subtree_cost:,.4f}  ({CAPPED_COST_NOTE})"
+        )
+    else:
+        out.append(f"    subtree cost       : {node.subtree_cost:,.4f}  (an estimate, always)")
+        if node.capped_child is not None:
+            out.append(
+                f"    self cost          : unknown, the subtree cost of child node "
+                f"{node.capped_child.node_id} is capped at the statement cost"
+            )
 
     if not node.has_actual:
         out.append("")
@@ -1292,7 +1445,9 @@ def _describe_matching_nodes(stmts, node_id, detail):
         if root_el is None:
             continue
         sid = stmt.get("StatementId", "?")
-        for n in flatten(Node(root_el)):
+        root = Node(root_el)
+        mark_capped_costs(root, num(stmt, "StatementSubTreeCost"))
+        for n in flatten(root):
             if n.node_id != node_id:
                 continue
             detail.append(f"### StatementId {sid}: {statement_text(stmt)[:110]}")
