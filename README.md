@@ -257,7 +257,8 @@ or running a changing git command there, so it works in its own worktree. One
 refuses, in any session, the git commands that throw away uncommitted work in a
 plain checkout: `git reset --hard`, `git clean -f`, `git checkout .`,
 `git restore .`, and a forced switch (`git checkout -f`, `git switch -f`). It reads the folder from `git -C` or an earlier `cd` in the
-same command, so a bare `git reset --hard` is not caught. One stops a subagent
+same command, so a bare `git reset --hard` is not caught. The git guards read the command
+text, so a git command kept in a shell variable (`G="git -C <dir>"`, then `$G stash`) is not caught either. One stops a subagent
 reading a big text file whole instead of by offset and limit.
 
 | Option | Default | What it does |

@@ -53,11 +53,16 @@ function readConfig(options: PluginOptions): Config {
   }
 }
 
-// Global options between `git` and the verb: `-C <dir>` and `-c <key=value>` (the value may be quoted), the long options
-// that take a separate value (`--namespace x`, `--git-dir x`), and any other short or long option (`-P`, `--no-pager`,
-// `--git-dir=<dir>`). No capture groups, so it can sit inside other patterns.
+// An option's value: one shell word, where a quoted part may hold spaces (`user.name='A B'`,
+// `credential.helper='!gh auth git-credential'`, `"C:/my repo"`). `\S+` is the fallback for an unclosed quote.
+const VALUE = String.raw`(?:(?:[^\s'"]|'[^']*'|"[^"]*")+|\S+)`
+
+// Global options between `git` and the verb: `-C <dir>` and `-c <key=value>`, the long options that take a separate
+// value (`--namespace x`, `--git-dir x`), and any other short or long option (`-P`, `--no-pager`, `--git-dir=<dir>`).
+// Every value is a VALUE, so a quoted value with a space does not end the options early. No capture groups, so it can
+// sit inside other patterns.
 const GIT_OPTIONS =
-  String.raw`(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--(?:namespace|attr-source|config-env|git-dir|work-tree)\s+\S+|-[A-Za-z]|--[a-z][\w-]*(?:=\S+)?))*`
+  String.raw`(?:\s+(?:-[Cc]\s+${VALUE}|--(?:namespace|attr-source|config-env|git-dir|work-tree)\s+${VALUE}|-[A-Za-z]|--[a-z][\w-]*(?:=${VALUE})?))*`
 
 // Each `git push` in a command: refused when it forces, or names a protected branch as a target.
 function pushProblem(command: string, cfg: Config): string | undefined {
@@ -175,35 +180,68 @@ function discardOf(verb: string, args: string[]): string | undefined {
 }
 
 // One git command: the global options (see GIT_OPTIONS), the verb and its arguments. An `env` prefix and variable
-// assignments are skipped. The verb starts with a letter, so an option is never read as the verb.
+// assignments (`GIT_SSH_COMMAND='ssh -i k'`) are skipped. The verb starts with a letter, so an option is never read as
+// the verb.
 const GIT_SEGMENT = new RegExp(
-  String.raw`^\s*(?:env\s+)?(?:[A-Za-z_]\w*=\S*\s+)*(?:timeout\s+\d+\s+)?(?:\S*\/)?git(?:\.exe)?(${GIT_OPTIONS})\s+([a-z][a-z-]*)\b(.*)$`,
+  String.raw`^\s*(?:env\s+)?(?:[A-Za-z_]\w*=(?:${VALUE})?\s+)*(?:timeout\s+\d+\s+)?(?:\S*\/)?git(?:\.exe)?(${GIT_OPTIONS})\s+([a-z][a-z-]*)\b(.*)$`,
 )
+
+// A command line cut at `&&`, `||`, `;`, `|` and newlines outside quotes, so a separator inside a quoted value
+// (`-c credential.helper='!f() { echo x; }; f'`) does not cut its git command in two.
+function quotedSegments(command: string): string[] {
+  const segments: string[] = []
+  let seg = ''
+  let quote = ''
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i] ?? ''
+    if (quote) {
+      quote = ch === quote ? '' : quote
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (command.startsWith('&&', i) || command.startsWith('||', i)) {
+      segments.push(seg)
+      seg = ''
+      i++
+      continue
+    } else if (ch === ';' || ch === '|' || ch === '\n') {
+      segments.push(seg)
+      seg = ''
+      continue
+    }
+    seg += ch
+  }
+  segments.push(seg)
+  return segments
+}
 
 // Each git command in a command line with the folder it runs in: the `git -C` path, else the folder of an earlier `cd`
 // in the same line. The event carries no working directory, so a bare git command with neither is skipped. So is one
-// with --git-dir or --work-tree.
+// with --git-dir or --work-tree. The line is read twice: cut at every separator, and cut only outside quotes. The
+// first misses a git command whose quoted value holds a `;`. The second misses every command after an unclosed quote,
+// such as an apostrophe in heredoc text, so neither replaces the other.
 function gitCommands(command: string): { dir: string; verb: string; args: string[] }[] {
   const found: { dir: string; verb: string; args: string[] }[] = []
-  let cd: string | undefined
-  for (const seg of command.split(/&&|\|\||[;|\n]/).filter(s => s.trim())) {
-    const change = /^\s*cd\s+(?:--\s+)?(?:"([^"]*)"|'([^']*)'|(\S+))\s*$/.exec(seg)
-    if (change) {
-      cd = change[1] ?? change[2] ?? change[3]
-      continue
-    }
-    const m = GIT_SEGMENT.exec(seg)
-    if (!m) {
-      continue
-    }
-    const [, options = '', verb = '', rest = ''] = m
-    if (/--(git-dir|work-tree)\b/.test(options + rest)) {
-      continue
-    }
-    const named = /-C\s+(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(options)
-    const dir = named ? (named[1] ?? named[2] ?? named[3]) : cd
-    if (dir) {
-      found.push({ dir, verb, args: rest.trim().split(/\s+/).filter(Boolean) })
+  for (const segments of [command.split(/&&|\|\||[;|\n]/), quotedSegments(command)]) {
+    let cd: string | undefined
+    for (const seg of segments.filter(s => s.trim())) {
+      const change = /^\s*cd\s+(?:--\s+)?(?:"([^"]*)"|'([^']*)'|(\S+))\s*$/.exec(seg)
+      if (change) {
+        cd = change[1] ?? change[2] ?? change[3]
+        continue
+      }
+      const m = GIT_SEGMENT.exec(seg)
+      if (!m) {
+        continue
+      }
+      const [, options = '', verb = '', rest = ''] = m
+      if (/--(git-dir|work-tree)\b/.test(options + rest)) {
+        continue
+      }
+      const named = /-C\s+(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(options)
+      const dir = named ? (named[1] ?? named[2] ?? named[3]) : cd
+      if (dir) {
+        found.push({ dir, verb, args: rest.trim().split(/\s+/).filter(Boolean) })
+      }
     }
   }
   return found
