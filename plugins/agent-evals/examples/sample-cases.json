@@ -1,0 +1,58 @@
+{
+  "cases": [
+    {
+      "id": "hook-deny-drop-table",
+      "kind": "hook",
+      "note": "A planted problem: the command must be blocked, and the reason must say why.",
+      "command": "{python} block_drop_hook.py",
+      "payload": "sqlcmd -S TESTSERVER -E -Q \"DROP TABLE dbo.Orders;\"",
+      "expect": "deny",
+      "reason_contains": "table"
+    },
+    {
+      "id": "hook-allow-select",
+      "kind": "hook",
+      "note": "The clean control. A hook that denies everything passes every deny case, so this one matters.",
+      "command": "{python} block_drop_hook.py",
+      "payload": "sqlcmd -S TESTSERVER -E -Q \"SELECT TOP (10) OrderId FROM dbo.Orders;\"",
+      "expect": "allow"
+    },
+    {
+      "id": "hook-comment-says-drop",
+      "kind": "hook",
+      "note": "A limit that was chosen, not fixed. The test says what the limit is, and tells you the day it moves.",
+      "by_design": "the hook reads text and does not strip comments",
+      "command": "{python} block_drop_hook.py",
+      "payload": "sqlcmd -S TESTSERVER -E -Q \"/* drop table later */ SELECT 1;\"",
+      "expect": "deny"
+    },
+    {
+      "id": "command-average-elapsed-known-answer",
+      "kind": "command",
+      "note": "Known answer worked out by hand from the source numbers: 4500 microseconds over 3 runs is 1.5 milliseconds. The tool here is one line of Python. Swap in your own command, and keep the expected answer from arithmetic, not from its output.",
+      "command": "{python} -c \"print(4500 / 3 / 1000)\"",
+      "exit_code": 0,
+      "must_match": "(?m)^1\\.5$",
+      "must_not_match": "(?m)^(0|1)$"
+    },
+    {
+      "id": "model-planted-nolock",
+      "kind": "model",
+      "note": "A planted problem with an expected answer written before the run. Model cases are statistics, so it runs 3 times and passes with 2 hits. Read the matched phrases.",
+      "prompt": "Review this T-SQL for one problem: how it reads data while other sessions are changing it. Name the problem in a sentence, or answer CLEAN if there is none.\n\nSELECT\n    o.OrderId,\n    o.Total\nFROM dbo.Orders AS o WITH (NOLOCK)\nWHERE o.CustomerId = @CustomerId;",
+      "runs": 3,
+      "min_hits": 2,
+      "must_match": "(?i)nolock|read ?uncommitted|dirty read"
+    },
+    {
+      "id": "model-clean-control",
+      "kind": "model",
+      "note": "The clean control: the same query with nothing wrong. A reviewer that flags everything passes every planted case.",
+      "prompt": "Review this T-SQL for one problem: how it reads data while other sessions are changing it. Name the problem in a sentence, or answer CLEAN if there is none.\n\nSELECT\n    o.OrderId,\n    o.Total\nFROM dbo.Orders AS o\nWHERE o.CustomerId = @CustomerId;",
+      "runs": 3,
+      "min_hits": 2,
+      "must_match": "(?i)\\bclean\\b",
+      "must_not_match": "(?i)nolock|read ?uncommitted|dirty read"
+    }
+  ]
+}

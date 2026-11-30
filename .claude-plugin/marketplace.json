@@ -406,6 +406,38 @@
         "verification",
         "agent"
       ]
+    },
+    {
+      "name": "agent-evals",
+      "displayName": "Agent Evals",
+      "source": "./plugins/agent-evals",
+      "description": "A runner for the two kinds of evals an agent setup needs: deterministic cases (a hook fed a payload, a command with a known answer) and model cases (claude -p with no tools, several runs, regex graders that show the phrase they matched). Saves results, lists what changed between runs, and a skill teaches what makes a case worth keeping.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "evals",
+        "testing",
+        "hooks",
+        "claude-code",
+        "regression",
+        "models"
+      ],
+      "tags": [
+        "evals",
+        "testing",
+        "hooks",
+        "claude-code",
+        "regression",
+        "models"
+      ]
     }
   ]
 }

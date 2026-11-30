@@ -113,6 +113,34 @@ Ask for a review, or let Claude pick the agent from its description. They run
 on the model of the session that starts them. See the
 [plugin README](plugins/review-agents/README.md).
 
+### `agent-evals`
+
+A runner for the two kinds of evals an agent setup needs, and a skill that teaches Claude to write
+good cases. It comes from Erik Darling's AI for Database Teams courses.
+
+```
+/plugin install agent-evals@erikdarling
+```
+
+`scripts/run_evals.py` runs a JSON case file of three kinds. A `hook` case feeds a payload on stdin
+to a hook command and expects `allow` or `deny`, with an optional word the reason must contain, and a
+hook that crashes fails the case. A `command` case runs a shell command and checks the exit code and
+regular expressions on stdout, which covers known-answer SQL such as a `sqlcmd` run of a harness query
+that prints a fail row. A `model` case sends a prompt to `claude -p` with no tools, several times, grades
+each answer with regular expressions, and prints the phrase each one matched, hits out of runs, and the
+cost. Model cases run only with `--models`, and the script says how many calls it will make first.
+`--save` records the results with the date, the model and the claude CLI version, and `--compare` lists
+the cases whose result changed since a saved run, so you read what moved. `examples/sample-cases.json`
+has a working case of each kind and needs no database.
+
+The skill is model-invoked. It teaches what makes a case worth keeping (a real miss, a fixed answer
+written before the run, cheap, both directions, "by design" for limits you chose), one case per bug in the
+same pull request, rerunning after a change of model, tool, instructions or server one at a time, why a model
+case needs several runs and a grader you read, and what an eval cannot tell you. It never writes an expected
+answer from the tool's own output. Hook and command cases run the commands in your case file, so read a
+case file from someone else before you run it. Requires Python 3.8 or later, and the `claude` CLI for model
+cases. See the [plugin README](plugins/agent-evals/README.md).
+
 ## GitHub Copilot CLI
 
 This plugin also works in [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli/),
