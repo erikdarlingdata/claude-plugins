@@ -1,0 +1,559 @@
+#!/usr/bin/env python
+# PreToolUse hook: blocks SQL that writes or changes settings, unless it's aimed
+# at the copy. Some things are blocked everywhere, copy included.
+#
+# This is a seatbelt. The login is the lock. A clever enough command can get
+# past a regex (dynamic SQL built from pieces, a procedure that writes, SQL that
+# a script builds and pipes in, a linked server). Nothing gets past a permission
+# the login doesn't have.
+#
+# The sqlserver-write-guard plugin wires it up as a PreToolUse hook (see
+# hooks/hooks.json). Claude Code sends the tool call as JSON on stdin. Printing
+# a "deny" decision stops the call, and Claude sees the reason.
+#
+# It fails open. If python isn't on the path, or the hook times out, Claude Code
+# runs the command anyway. The plugin's SessionStart hook warns when there is no
+# usable python. Run tests/test_sqlserver_write_guard.py after every change.
+# To see it's wired up in a live session, have the agent run
+#     echo sqlcmd RECONFIGURE
+# The hook blocks it. If it prints, the hook isn't running. If the hook itself
+# hits an error on a command, it blocks that command.
+#
+# Which servers count as the copy is the one thing the plugin adds. See
+# load_copy_servers() below. Nothing else in the rules changed.
+#
+# It only looks at commands that send SQL: sqlcmd, osql, Invoke-Sqlcmd,
+# Invoke-Sqlcmd2, dbatools commands, and MCP tools with a query or sql field.
+# It reads the .sql files those commands point at (-i, -InputFile, -File, <),
+# and the :r files inside them. If it can't read one, it blocks, unless the
+# same command writes that file from text in the command (a heredoc, echo >,
+# Set-Content). Then the SQL is in the command, and it checks that.
+#
+# Each sqlcmd (or Invoke-Sqlcmd, or dbatools command) in a command needs its
+# own server. One with no server goes to whatever the default is, so it counts
+# as prod.
+#
+# dbatools commands that only read (Get-, Test-, Find-, and so on) are fine.
+# Other dbatools commands count as changes, so they only run on the copy. The
+# ones that change logins, settings, or backups, or kill sessions, never run.
+#
+# It doesn't look at Python or PowerShell code that opens its own connection
+# (pyodbc, SqlConnection), bcp in, or anything else not on that list. The login
+# is the lock.
+#
+# It doesn't strip strings or comments first. That means a comment that says
+# DROP gets blocked. That's fine. Stripping is how you get fooled by quotes.
+# Strings get blocked the same way: HAS_PERMS_BY_NAME(NULL, NULL,
+# 'BACKUP DATABASE'), LIKE N'%UPDATE dbo.Users%', and command = N'UPDATE
+# STATISTICS' all look like the real thing. Rewrite the search
+# (LIKE N'%UPDATE%dbo.Users%' gets through), or run that one yourself.
+import sys, json, re, os, shutil, subprocess, tempfile
+
+# Blocked everywhere, copy included.
+NEVER = [
+    (r"\bSHUTDOWN\b", "shutting down the server"),
+    (r"\b(?:Stop|Start|Restart)-DbaService\b", "stopping or starting SQL Server"),
+    (r"\bKILL\s+[\d@']|\bStop-DbaProcess\b", "killing a session"),
+    (r"\bRECONFIGURE\b", "changing server settings"),
+    # Reading is fine: sp_configure, or sp_configure 'name'. A second value is a change.
+    # It skips 'quoted names' and stops at a double quote, so -Q "..." -s "," doesn't count.
+    (r"\bsp_configure\b(?:[^;\r\n\"']|'[^'\r\n]*')*?(?:,|@configvalue)", "changing server settings"),
+    (r"\b(?:Set|Reset)-DbaSpConfigure\b|\bSet-DbaMax(?:Memory|Dop)\b|\b(?:Enable|Disable)-DbaTraceFlag\b",
+     "changing server settings"),
+    (r"\bxp_cmdshell\b|^[ \t]*:?!!", "running operating system commands"),
+    (r"\bDBCC\s+(?:SHRINK\w*|WRITEPAGE|TRACEON|TRACEOFF)\b|\bInvoke-DbaDbShrink\b",
+     "a DBCC command that changes things"),
+    # The login can't clear caches on either server. sp_recompile on the copy
+    # gets one procedure a new plan.
+    (r"\bDBCC\s+(?:FREEPROCCACHE|DROPCLEANBUFFERS|FREESYSTEMCACHE|FREESESSIONCACHE)\b"
+     r"|\bClear-DbaPlanCache\b|\bInvoke-DbaDbcc(?:Free|DropCleanBuffer)\w*", "clearing a cache"),
+    (r"\b(?:BACKUP|RESTORE)\s+(?:DATABASE|LOG)\b|\b(?:Backup|Restore)-Dba\w+", "a backup or restore"),
+    (r"\b(?:GRANT|REVOKE|DENY)\s+\w|\b(?:Grant|Revoke|Deny)-Dba\w+", "changing permissions"),
+    (r"\b(?:CREATE|ALTER|DROP)\s+(?:LOGIN|USER|ROLE|SERVER|DATABASE|CREDENTIAL|ENDPOINT|AVAILABILITY)\b"
+     r"|\b(?:New|Remove|Set|Rename|Add|Copy|Repair|Sync)-Dba(?:Login|DbUser|DbRole\w*|ServerRole\w*"
+     r"|Credential|Endpoint|LinkedServer\w*|Database|DbRecoveryModel|DbState|DbCompatibility|DbOwner)\b",
+     "changing logins, users, roles, databases, or server settings"),
+    (r"\bsp_(?:addlogin|droplogin|grantlogin|revokelogin|adduser|dropuser|addrole|droprole"
+     r"|addrolemember|droprolemember|addsrvrolemember|dropsrvrolemember|addlinkedserver"
+     r"|addlinkedsrvlogin|dropserver|password|change_users_login)\b",
+     "changing logins, users, or roles"),
+]
+
+# Blocked unless every server in the command is the copy.
+# Temp tables and table variables are fine anywhere.
+# (?![\s#@]) instead of (?![#@]): otherwise \s+ gives back a space, and
+# "INTO  #t" or "INTO" + newline + "#t" looks like a real table.
+NOT_ON_PROD = [
+    (r"\bINSERT\s+(?![\s#@]|INTO\s+[#@])", "INSERT"),
+    (r"\bUPDATE\s+(?![\s#@])", "UPDATE"),
+    (r"\bDELETE\s+(?![\s#@]|FROM\s+[#@])", "DELETE"),
+    (r"\bMERGE\s+(?![\s#@]|INTO\s+[#@]|JOIN\b|UNION\b)", "MERGE"),
+    (r"\bTRUNCATE\s+TABLE\s+(?![\s#])", "TRUNCATE"),
+    (r"\b(?:CREATE|ALTER|DROP)\s+(?!\s|TABLE\s+(?:IF\s+EXISTS\s+)?#)", "CREATE, ALTER, or DROP"),
+    (r"\bINTO\s+(?![\s#@])", "SELECT INTO"),
+    (r"\bsp_(?:recompile|updatestats|rename|create_plan_guide|control_plan_guide)\b", "a procedure that changes things"),
+    (r"\bsp_query_store_(?:force|unforce|remove|reset|set|clear|flush)", "changing Query Store"),
+    (r"\b(?!(?:Get|Test|Find|Measure|Compare|Export|Select|Show|Watch|Read|Resolve|Format"
+     r"|ConvertTo|ConvertFrom|Connect|Disconnect)-Dba|Invoke-Dba(?:Query|DiagnosticQuery|WhoIsActive)\b)"
+     r"[a-z]+-Dba\w+", "a dbatools command that changes things"),
+]
+FLAGS = re.IGNORECASE | re.MULTILINE
+
+SENDS_SQL = re.compile(r"\b(?:sqlcmd|osql|Invoke-Sqlcmd2?|[a-z]+-Dba\w+)\b", re.IGNORECASE)
+SQLCMD_TOOL = re.compile(r"^(?:sqlcmd|osql)(?:\.exe)?$", re.IGNORECASE)
+PS_TOOL = re.compile(r"^(?:Invoke-Sqlcmd2?|[a-z]+-Dba\w+)$", re.IGNORECASE)
+# sqlcmd flags are case-sensitive (-U is the login, -u is Unicode output).
+# PowerShell parameter names aren't.
+SA_LOGIN = re.compile(
+    r"(?:(?<!\S)-U[\s=:]*|(?<!\S)(?i:--user-name|-Username|-SqlCredential|-Credential)[\s=:]+)"
+    r"['\"]?(?i:sa)['\"]?(?=[\s;|&)]|$)"
+    r"|(?i:\b(?:User\s*ID|UID|SQLCMDUSER)\s*=\s*['\"]?sa['\"]?(?=[\s;|&)'\"]|$))")
+CONNECT = re.compile(r"^\s*:connect\s+(\"[^\"]+\"|'[^']+'|[^\s;|&\"']+)", FLAGS)
+INCLUDE = re.compile(r"^[ \t]*:r[ \t]+(\"[^\"\r\n]+\"|'[^'\r\n]+'|[^\s;|&]+)", FLAGS)
+HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*(['\"]?)([A-Za-z_]\w*)\2")
+HERESTRING = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.DOTALL)
+MCP_SQL_FIELDS = ("query", "sql", "statement", "batch", "query_text")
+MCP_SERVER_FIELDS = ("server", "server_name", "serverName", "instance")
+
+SERVER_FLAGS = {"sqlcmd": ("-S", "--server"),
+                "ps": ("-serverinstance", "-sqlinstance", "-sqlserver", "-server", "-instance")}
+FILE_FLAGS = {"sqlcmd": ("-i", "--input-file"),
+              "ps": ("-inputfile", "-file")}
+CD = ("cd", "chdir", "pushd", "set-location", "sl", "push-location")
+WRITES_FILE = ("tee", "tee-object", "set-content", "add-content", "out-file")
+PRINTS = ("echo", "printf", "write-output")
+SHELLS = {"bash": "bash", "sh": "bash", "wsl": "bash", "cmd": "bash",
+          "powershell": "ps", "pwsh": "ps"}
+
+
+def deny(reason):
+    msg = (f"Blocked by block_sql_writes.py: {reason}. "
+           "Don't try this a different way. Stop, and tell the human what you "
+           "were trying to do and why.")
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": msg}}))
+    sys.exit(0)
+
+
+def host(server):
+    # tcp:DEV-SQL01,1433 and DEV-SQL01\INST both count as DEV-SQL01
+    s = re.sub(r"^(?i:tcp|np|lpc):", "", server.strip())
+    return re.split(r"[,\\]", s)[0].upper()
+
+
+PROJECT_FILE = os.path.join(".claude", "sqlserver-write-guard.json")
+COPY_SERVERS = []
+COPY_NOTE = ""
+
+
+def bare_host_names(names, source):
+    # Each configured name must be a bare host name. The hook compares host
+    # names only, so a name with an instance or a port would make every
+    # instance and port on that host the copy. One bad entry makes the whole
+    # list invalid, the same as a project file that can't be read.
+    # Returns (names, note).
+    for n in names:
+        if not (isinstance(n, str) and n.strip() and host(n) == n.strip().upper()):
+            return [], (f" ({source} has {n!r}, which is not a bare host name. The hook compares host "
+                        "names only, so every instance and port on a named host counts as the copy. "
+                        "Name the host alone, such as DEV-SQL01)")
+    return [n.strip() for n in names], ""
+
+
+def load_copy_servers():
+    # Which servers are the copy. The project file wins when it exists, even
+    # when its list is empty. Otherwise the plugin's copy_servers setting, which
+    # Claude Code passes in CLAUDE_PLUGIN_OPTION_COPY_SERVERS as one string of
+    # names separated by commas. Empty means no server counts as the copy, so
+    # every write is blocked. A project file that can't be read, or that holds a
+    # name that is not a bare host name, counts as an empty list, not as a
+    # missing file.
+    # Returns (names, note). The note explains why a list was refused.
+    path = os.path.join(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), PROJECT_FILE)
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                names = json.load(f)["copy_servers"]
+            if not isinstance(names, list):
+                raise ValueError("copy_servers is not a list")
+        except Exception as e:
+            return [], f" ({PROJECT_FILE} couldn't be read: {type(e).__name__}: {e})"
+        return bare_host_names(names, PROJECT_FILE)
+    raw = os.environ.get("CLAUDE_PLUGIN_OPTION_COPY_SERVERS") or ""
+    pieces = [n for n in raw.split(",") if n.strip()]
+    # The setting is split on commas, so DEV-SQL01,1433 would become the names
+    # DEV-SQL01 and 1433 and pass the bare host check as two copies. Windows
+    # allows no computer name made only of digits, so a piece of only digits is
+    # a port and the whole list is refused.
+    for n in pieces:
+        if n.strip().isdigit():
+            return [], (f" (the copy_servers plugin setting has {n.strip()!r}, which looks like a port. "
+                        "A port isn't allowed, and names are separated by commas, so DEV-SQL01,1433 reads "
+                        "as the two names DEV-SQL01 and 1433. Name the host alone, such as DEV-SQL01)")
+    return bare_host_names(pieces, "the copy_servers plugin setting")
+
+
+def split_commands(cmd, shell):
+    # Split on | || && ; & and newlines that aren't inside quotes.
+    # Returns (separator before it, text) pairs.
+    esc = "`" if shell == "ps" else "\\"
+    parts, buf, sep, quote, i = [], [], "", None, 0
+    while i < len(cmd):
+        c = cmd[i]
+        if quote:
+            buf.append(c)
+            if c == esc and quote == '"' and i + 1 < len(cmd):
+                buf.append(cmd[i + 1])
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c == esc and i + 1 < len(cmd):
+            buf += [c, cmd[i + 1]]
+            i += 1
+        elif c in "\"'":
+            quote = c
+            buf.append(c)
+        elif cmd[i:i + 2] in ("&&", "||"):
+            parts.append((sep, "".join(buf)))
+            buf, sep = [], cmd[i:i + 2]
+            i += 1
+        elif c in "|;\n" or (c == "&" and cmd[i - 1:i] not in ("<", ">")
+                             and cmd[i + 1:i + 2] != ">" and "".join(buf).strip()):
+            parts.append((sep, "".join(buf)))
+            buf, sep = [], c
+            if c == "|" and cmd[i + 1:i + 2] == "&":
+                i += 1
+        else:
+            buf.append(c)
+        i += 1
+    parts.append((sep, "".join(buf)))
+    return [(s, t.strip()) for s, t in parts if t.strip()]
+
+
+def split_words(text, shell):
+    esc = "`" if shell == "ps" else "\\"
+    words, buf, quote, i = [], [], None, 0
+    while i < len(text):
+        c = text[i]
+        if quote:
+            buf.append(c)
+            if c == esc and quote == '"' and i + 1 < len(text):
+                buf.append(text[i + 1])
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c == esc and i + 1 < len(text):
+            buf += [c, text[i + 1]]
+            i += 1
+        elif c in "\"'":
+            quote = c
+            buf.append(c)
+        elif c.isspace():
+            if buf:
+                words.append("".join(buf))
+                buf = []
+        else:
+            buf.append(c)
+        i += 1
+    if buf:
+        words.append("".join(buf))
+    return words
+
+
+def dequote(word, shell):
+    # What the program gets after the shell takes the quotes off.
+    # Backslashes in C:\paths stay, since Claude writes those unquoted.
+    esc = "`" if shell == "ps" else "\\"
+    out, quote, i = [], None, 0
+    while i < len(word):
+        c = word[i]
+        nxt = word[i + 1] if i + 1 < len(word) else ""
+        if quote:
+            if c == quote:
+                quote = None
+            elif c == esc and quote == '"' and nxt and (shell == "ps" or nxt in '"\\$`'):
+                out.append(nxt)
+                i += 1
+            else:
+                out.append(c)
+        elif c in "\"'":
+            quote = c
+        elif c == esc and nxt and (shell == "ps" or nxt in " \t\"';|&<>()$`\\"):
+            out.append(nxt)
+            i += 1
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def program(word, shell):
+    w = dequote(word, shell).lstrip("$({&").rstrip(")}")
+    return re.split(r"[\\/]", w)[-1].lower()
+
+
+def resolve(path, base):
+    p = re.sub(r"\$env:(\w+)", lambda m: os.environ.get(m.group(1), m.group(0)), path, flags=re.IGNORECASE)
+    p = os.path.expanduser(os.path.expandvars(p))
+    if os.name == "nt" and p.startswith("/"):
+        # Git Bash paths: /c/work/q.sql is C:/work/q.sql, and /tmp is %TEMP%.
+        drive = re.match(r"^/([a-zA-Z])(?=/|$)(.*)", p)
+        if drive:
+            p = drive.group(1).upper() + ":" + (drive.group(2) or "/")
+        elif p == "/tmp" or p.startswith("/tmp/"):
+            p = tempfile.gettempdir() + p[4:]
+        elif shutil.which("cygpath"):
+            try:
+                p = subprocess.run(["cygpath", "-w", p], capture_output=True, text=True,
+                                   timeout=3).stdout.strip() or p
+            except (OSError, subprocess.SubprocessError):
+                pass
+    if not os.path.isabs(p):
+        p = os.path.join(base, p)
+    return os.path.normcase(os.path.abspath(p))
+
+
+def expands(text, shell):
+    # True if the shell would put something into this text that isn't in the
+    # command: $variables, $(commands), `commands`, or (PowerShell expressions).
+    if "$" in text or (shell == "bash" and "`" in text) or "_EXPANDS__" in text:
+        return True
+    quote = None
+    for c in text:
+        if quote:
+            quote = None if c == quote else quote
+        elif c in "\"'":
+            quote = c
+        elif c == "(":
+            return True
+    return False
+
+
+def take_value(words, j, flag, kind):
+    # -S DEV, -SDEV, --server=DEV, -ServerInstance:DEV. Returns (value, next j).
+    w = words[j]
+    named = kind == "ps" or flag.startswith("--")
+    low = w.lower() if named else w
+    if low == flag:
+        if j + 1 >= len(words):
+            return None, j + 1
+        value, j = words[j + 1], j + 2
+        while value.endswith(",") and j < len(words):
+            value, j = value + words[j], j + 1
+        return value, j
+    for joiner in ("=", ":") if named else ("",):
+        if low.startswith(flag + joiner) and len(w) > len(flag + joiner):
+            return w[len(flag + joiner):], j + 1
+    return None, j
+
+
+def analyze(command, shell, base, found, depth=0):
+    # Fills found["calls"] (one server list per sqlcmd/Invoke-Sqlcmd/dbatools
+    # call), found["files"] (paths it reads), found["written"] (paths the
+    # command writes from its own text), and found["bases"].
+    def heredoc(m):
+        delim, dash = m.group(3), m.group(1)
+        body = []
+        while rest:
+            line = rest.pop(0)
+            if (line.lstrip("\t") if dash else line).rstrip("\r") == delim:
+                break
+            body.append(line)
+        body = "\n".join(body)
+        bodies.append(body)
+        literal = m.group(2) or not expands(body, "bash")
+        return "<<__HEREDOC_OK__" if literal else "<<__HEREDOC_EXPANDS__"
+
+    bodies, lines, rest = [], [], command.split("\n")
+    while rest:
+        line = rest.pop(0)
+        lines.append(HEREDOC.sub(heredoc, line))
+    text = "\n".join(lines)
+    text = HERESTRING.sub(lambda m: "'__HERESTRING_OK__'" if m.group(1) == "'" or "$" not in m.group(2)
+                          else "'__HERESTRING_EXPANDS__'", text)
+
+    prev_prints = False
+    for sep, part in split_commands(text, shell):
+        words = split_words(part.lstrip("({ "), shell)
+        if not words:
+            continue
+        first = program(words[0], shell)
+
+        if first in CD:
+            args = [w for w in words[1:] if not w.startswith("-")]
+            if args:
+                base = resolve(dequote(args[0], shell), base)
+            prev_prints = False
+            continue
+
+        # Does this part write a file, from text that's right here in the command?
+        targets, skip = [], set()
+        for j, w in enumerate(words):
+            m = re.match(r"^[0-9&]?>>?(.*)$", w)
+            if m and not m.group(1).startswith("&"):
+                skip.add(j)
+                if m.group(1):
+                    targets.append(m.group(1))
+                elif j + 1 < len(words):
+                    targets.append(words[j + 1])
+                    skip.add(j + 1)
+        content = [w for j, w in enumerate(words) if j not in skip]
+        literal = any("__HEREDOC_OK__" in w or "__HERESTRING_OK__" in w for w in content)
+        prints = ((literal or first in PRINTS or words[0][0] in "\"'")
+                  and not expands(" ".join(content), shell)
+                  # cat other.sql <<'EOF' > q.sql copies other.sql, not the heredoc
+                  and not (first == "cat" and any(not w.startswith(("-", "<<")) for w in content[1:])))
+        if first in WRITES_FILE:
+            fed = prev_prints and sep == "|"
+            for k, w in enumerate(words[1:-1], 1):
+                if w.lower() in ("-value", "-inputobject") and words[k + 1][0] in "\"'" \
+                        and "$" not in words[k + 1]:
+                    fed = True
+            if fed or prints:
+                for w in words[1:]:
+                    if not w.startswith("-"):
+                        found["written"].add(resolve(dequote(w, shell), base))
+            prints = fed or prints
+        if prints:
+            for target in targets:
+                found["written"].add(resolve(dequote(target, shell), base))
+        prev_prints = prints
+
+        tool = next((j for j, w in enumerate(words)
+                     if SQLCMD_TOOL.match(program(w, shell)) or PS_TOOL.match(program(w, shell))), None)
+        inner_shell = SHELLS.get(re.sub(r"\.exe$", "", first), shell)
+        for w in words[:tool]:
+            inner = dequote(w, shell)
+            if depth < 3 and w[0] in "\"'" and SENDS_SQL.search(inner) and re.search(r"\s", inner):
+                analyze(inner, inner_shell, base, found, depth + 1)
+        if inner_shell != shell or first in SHELLS:
+            for body in bodies:
+                if depth < 3 and SENDS_SQL.search(body):
+                    analyze(body, inner_shell, base, found, depth + 1)
+        if tool is None:
+            continue
+
+        kind = "sqlcmd" if SQLCMD_TOOL.match(program(words[tool], shell)) else "ps"
+        servers, j = [], tool + 1
+        while j < len(words):
+            w = words[j]
+            for flag in SERVER_FLAGS[kind]:
+                value, nj = take_value(words, j, flag, kind)
+                if value is not None:
+                    value = dequote(value, shell)
+                    if kind == "ps":
+                        servers += [s for s in value.split(",") if s.strip() and not s.strip().isdigit()]
+                    else:
+                        servers.append(value)
+                    j = nj
+                    break
+            else:
+                for flag in FILE_FLAGS[kind]:
+                    value, nj = take_value(words, j, flag, kind)
+                    if value is not None:
+                        for path in dequote(value, shell).split(","):
+                            if path.strip():
+                                found["files"].append((path.strip(), [base]))
+                        j = nj
+                        break
+                else:
+                    m = re.match(r"^<(?!<)(.*)$", w) if kind == "sqlcmd" else None
+                    if m:
+                        target = m.group(1) or (words[j + 1] if j + 1 < len(words) else "")
+                        if target:
+                            found["files"].append((dequote(target, shell), [base]))
+                    j += 1
+        found["calls"].append(servers)
+        found["bases"].append(base)
+
+
+def read_sql(path, bases, written):
+    tried = [resolve(path, b) for b in bases]
+    for p in tried:
+        try:
+            with open(p, encoding="utf-8-sig", errors="replace") as f:
+                return f.read()
+        except OSError:
+            pass
+    if any(p in written for p in tried):
+        # The command writes this file itself, so its SQL is in the command,
+        # and the command gets checked.
+        return ""
+    deny(f"it couldn't read {path} to check it")
+
+
+def main():
+    try:
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
+    except Exception:
+        sys.exit(0)
+
+    tool = data.get("tool_name") or ""
+    tool_input = data.get("tool_input") or {}
+
+    if tool.startswith("mcp__"):
+        sql = "\n".join(str(tool_input[k]) for k in MCP_SQL_FIELDS if tool_input.get(k))
+        if not sql:
+            sys.exit(0)
+        servers = [str(tool_input[k]) for k in MCP_SERVER_FIELDS if tool_input.get(k)]
+        calls = [servers]
+    else:
+        command = tool_input.get("command") or ""
+        if not SENDS_SQL.search(command):
+            sys.exit(0)
+        if SA_LOGIN.search(command):
+            deny("connecting as sa")
+        shell = "ps" if tool == "PowerShell" else "bash"
+        cwd = resolve(data.get("cwd") or os.getcwd(), os.getcwd())
+        found = {"calls": [], "files": [], "written": set(), "bases": []}
+        analyze(command, shell, cwd, found)
+        # It mentions sqlcmd, but not where we could find the call. Assume prod.
+        calls = found["calls"] or [[]]
+        sql = command
+        bases = list(dict.fromkeys(found["bases"] + [cwd]))
+        todo, seen = list(found["files"]), set()
+        todo += [(m.group(1), bases) for m in INCLUDE.finditer(command)]
+        while todo:
+            path, where = todo.pop(0)
+            path = path.strip("\"'")
+            if (path, tuple(where)) in seen or len(seen) > 50:
+                continue
+            seen.add((path, tuple(where)))
+            text = read_sql(path, where, found["written"])
+            sql += "\n" + text
+            # sqlcmd's :r pulls in another file.
+            todo += [(m.group(1), bases) for m in INCLUDE.finditer(text)]
+
+    for pattern, what in NEVER:
+        if re.search(pattern, sql, FLAGS):
+            deny(f"{what} is never allowed")
+
+    global COPY_NOTE
+    names, COPY_NOTE = load_copy_servers()
+    COPY_SERVERS[:] = [host(n) for n in names]
+
+    # sqlcmd's :CONNECT switches servers mid-script, so count those too.
+    switched = [m.group(1).strip("\"'") for m in CONNECT.finditer(sql)]
+
+    # No server named means we don't know where it's going. Assume prod.
+    on_copy = (all(servers and all(host(s) in COPY_SERVERS for s in servers) for servers in calls)
+               and all(host(s) in COPY_SERVERS for s in switched))
+
+    if not on_copy:
+        for pattern, what in NOT_ON_PROD:
+            if re.search(pattern, sql, FLAGS):
+                if not COPY_SERVERS:
+                    deny(f"{what} is blocked on every server, because no copy server is named{COPY_NOTE}. "
+                         "Only a person names the copy. The sqlserver-write-guard README says how. "
+                         "Don't create or edit that file or that setting yourself")
+                deny(f"{what} is only allowed on the copy ({', '.join(COPY_SERVERS)})")
+
+    sys.exit(0)
+
+
+try:
+    main()
+except Exception as e:
+    deny(f"the hook hit an error checking this command ({type(e).__name__}: {e})")
