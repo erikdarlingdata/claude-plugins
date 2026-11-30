@@ -319,8 +319,8 @@
       "name": "review-agents",
       "displayName": "Review Agents",
       "source": "./plugins/review-agents",
-      "description": "Four general-purpose review subagents: code-reviewer, code-simplifier (report-only by default), security-reviewer and ux-reviewer (flows, error messages, accessibility). Findings are checked against callers and tests, labelled introduced or pre-existing, each finding says what happens if it is skipped, the report names what was not checked, and existing guards are never recommended for removal.",
-      "version": "1.2.0",
+      "description": "Four general-purpose review subagents: code-reviewer, code-simplifier (report-only by default), security-reviewer and ux-reviewer (flows, error messages, accessibility), plus finding-verifier, which tries to refute findings before anyone fixes them (CONFIRMED, REFUTED, ALREADY-FIXED or CANNOT PROVE). Findings are checked against callers and tests, labelled introduced or pre-existing, each finding says what happens if it is skipped, the report names what was not checked, and existing guards are never recommended for removal.",
+      "version": "1.3.0",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",

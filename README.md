@@ -152,6 +152,10 @@ finding with what happens if it is skipped, and end the report with what they di
 not check. The UX reviewer checks flows, error messages, keyboard use and accessibility. It flags an error that
 only lives in a timed toast, ellipsis-cut text that cannot be read in full, and a live chart with no pause control.
 
+A fifth agent, `finding-verifier`, tries to refute findings before anyone fixes them. It gets each
+finding's claim and location, but not the reviewer's evidence, so it finds the path itself. It
+returns CONFIRMED, REFUTED, ALREADY-FIXED or CANNOT PROVE, with a file and line for every statement.
+
 ```
 /plugin install review-agents@erikdarling
 ```
