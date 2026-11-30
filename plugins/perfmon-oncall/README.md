@@ -41,13 +41,17 @@ Collected text is data. Query text, object names, logs, notes, earlier reports a
 - **A route set to Investigate.** Open the notification route's dialog for the alerts you want it to look at. Set **Agent investigation** to **Investigate** (Level 1). Leave Darling routes at Investigate, not Act or Act on servers.
 - **Your `agent_id`.** On Darling with named tokens it must be the name of the agent token, or the claim is refused. Name it in the prompt. Without one, the agent uses `oncall-investigator`.
 
-If you registered the server under another name, copy `agents/oncall-investigator.md` into your project's `.claude/agents/` folder and change the server name in `tools` and `disallowedTools`.
+If you registered the server under another name, the plugin's agent finds none of its tools, and Claude Code usually refuses to start it. Copy `agents/oncall-investigator.md` into your project's `.claude/agents/` folder. In the copy, change the server name in `tools`, in `disallowedTools` and in step 1 of "Before you start". Change it in the `allow` and `deny` lines of the settings file below too, or those rules match nothing. Start your copy as `oncall-investigator`, without the `perfmon-oncall:` prefix.
+
+Claude Code checks `tools` when it starts the agent. A Lite-only or Darling-only setup works. One of the two entries resolves, and the agent starts with the tools of that server (tested with Claude Code 2.1.332). With neither server connected, no entry resolves, and Claude Code refuses to start the agent with an error naming the entries.
 
 ## Keep it read-only
 
-The agent's file lists the monitor's tools in `tools`. Its `disallowedTools` removes Darling's 16 agent action tools: the mute rule tools, the custom alert rule tools, `set_alert_threshold_override`, `merge_deadlock_signatures` and the 7 server actions. Lite serves no write tool while its claim and report tools are on, so it needs no list. The prompt also tells the agent never to call a write or action tool, and never to pass `agent_action`.
+The agent's file lists the monitor's tools in `tools`. Its `disallowedTools` removes the 18 write tools that Darling serves to an agent token. Of those, 16 are the agent action tools: the mute rule tools, the custom alert rule tools, `set_alert_threshold_override`, `merge_deadlock_signatures` and the 7 server actions. The other 2 are the change window tools, `declare_change_window` and `clear_change_window`. They are not action tools: no claim and no `agent_action` is behind them.
 
-That is a prompt and a tool list, not a lock. Plugin agents ignore `hooks`, `mcpServers` and `permissionMode`, so a plugin cannot enforce anything else. Add the lock yourself in the settings of the folder you run it from, `.claude/settings.json`:
+The list names each tool under `sql-monitor-darling` and under `sql-monitor`, so it also covers a Darling server registered under Lite's name. Lite serves no write tool while its claim and report tools are on. The prompt also tells the agent never to call a write or action tool, and never to pass `agent_action`.
+
+That is a prompt and a tool list, not a lock. Plugin agents ignore `hooks`, `mcpServers` and `permissionMode`, so a plugin cannot enforce anything else. Give the agent a folder of its own. The deny rules below also bind the session that starts the agent, so that session has no shell and cannot edit a file there. Add the lock yourself in the settings of the folder you run it from, `.claude/settings.json`:
 
 ```json
 {
@@ -79,7 +83,27 @@ That is a prompt and a tool list, not a lock. Plugin agents ignore `hooks`, `mcp
       "mcp__sql-monitor-darling__recompile_module",
       "mcp__sql-monitor-darling__create_plan_guide",
       "mcp__sql-monitor-darling__drop_plan_guide",
-      "mcp__sql-monitor-darling__kill_session"
+      "mcp__sql-monitor-darling__kill_session",
+      "mcp__sql-monitor-darling__declare_change_window",
+      "mcp__sql-monitor-darling__clear_change_window",
+      "mcp__sql-monitor__create_mute_rule",
+      "mcp__sql-monitor__update_mute_rule",
+      "mcp__sql-monitor__set_mute_rule_enabled",
+      "mcp__sql-monitor__delete_mute_rule",
+      "mcp__sql-monitor__create_custom_alert_rule",
+      "mcp__sql-monitor__update_custom_alert_rule",
+      "mcp__sql-monitor__delete_custom_alert_rule",
+      "mcp__sql-monitor__set_alert_threshold_override",
+      "mcp__sql-monitor__merge_deadlock_signatures",
+      "mcp__sql-monitor__force_query_store_plan",
+      "mcp__sql-monitor__unforce_query_store_plan",
+      "mcp__sql-monitor__evict_cached_plan",
+      "mcp__sql-monitor__recompile_module",
+      "mcp__sql-monitor__create_plan_guide",
+      "mcp__sql-monitor__drop_plan_guide",
+      "mcp__sql-monitor__kill_session",
+      "mcp__sql-monitor__declare_change_window",
+      "mcp__sql-monitor__clear_change_window"
     ]
   }
 }
@@ -89,7 +113,7 @@ A deny rule wins over an allow rule. The allow lines let the agent call the moni
 
 On Darling, also do these. They hold whatever the agent's prompt says:
 
-- Set `mcp.allowAgentMuteRules` to `false`. It is on by default, and it lets an agent token write a mute or digest rule with no claim, at any level.
+- Set `mcp.allowAgentMuteRules` to `false`. It is on by default. It lets an agent token write a mute or digest rule, and declare or clear a change window, with no claim, at any level.
 - Keep every route the agent works at Investigate. A Level 1 request refuses the Level 2 and Level 3 actions.
 - Leave the server action switches off. Every server starts with them off.
 
@@ -106,10 +130,11 @@ Lite has no tool that waits for a request, so a Lite agent lists on a timer. A s
 ## Limits
 
 - **Level 1 only.** It investigates and recommends. Its recommendation names data to read or a question to settle, never a statement to run. It cannot change a monitored server or the monitor's settings, so there is nothing to undo.
-- **It writes only investigation state.** The claim, the report and, on Darling, a chat message. Writing those is all the claim and report tools do.
+- **It writes only investigation state.** The claim, the report and, on Darling, a chat message. Writing those is all the claim and report tools do. One read tool also saves: `analyze_server` with no `as_of` stores its findings in the monitor's store, for every token. The agent passes `as_of`, and then nothing is saved.
 - **It reads the record.** No tool it calls runs SQL on a monitored server. If the lock ended before the agent looked, it reports what the monitor collected.
 - **A report is a claim.** It is what an agent said, not a finding. Grade it: check the blocker, the object and the wait, then re-run one `verified` evidence call and compare the numbers. On Darling, record feedback on the report and run practice requests before you trust it with more.
 - **No files.** It cannot write a file. If you want to keep a report, copy the final message.
+- **The lists are a snapshot.** The agent's `disallowedTools` and the settings file name the write tools that Darling serves to an agent token. They match Performance Monitor 3.15.0, the version in the `dev` branch at commit 6eb47ef2c. A later release can serve a new one. Check both lists when you upgrade Darling.
 
 ## Model
 

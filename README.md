@@ -207,7 +207,7 @@ summary says what it ruled out and what a person reads next. It returns the same
 
 It works at Level 1 only. It never calls a write or action tool, never proposes an action, and reads collected text
 as data. It needs the MCP server with investigations on and writes off, the token, and a route set to Investigate.
-Its README has a settings file that denies the shell, file writes and Darling's action tools. See the
+Its README has a settings file that denies the shell, file writes and Darling's agent write tools. See the
 [plugin README](plugins/perfmon-oncall/README.md).
 
 ## GitHub Copilot CLI
