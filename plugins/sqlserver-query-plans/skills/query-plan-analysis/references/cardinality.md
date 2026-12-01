@@ -44,7 +44,10 @@ anyone who knows plans.
 SSMS shows; plans from 2022 CU28 and 2025 CU11 have no EstimateExecutions) tells you what
 the optimizer expected the execution count to be. The digest prints it, and flags
 a Nested Loops whose inner side is estimated at executions far from the outer
-side's rows times executions. When the row estimate per
+side's rows times executions. It skips a gap of fewer than 100 executions, and
+an outer side that probes a bitmap: there the outer EstimateRows is the count
+before the bitmap, while the inner side is costed for the rows after it, so the
+ratio looks wrong when the plan is fine. When the row estimate per
 execution is right but the *execution count* is badly wrong, the problem is on
 the outer side of the join, not at the operator you are looking at.
 

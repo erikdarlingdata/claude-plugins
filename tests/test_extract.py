@@ -628,6 +628,51 @@ class NestedLoopsInnerCheck(unittest.TestCase):
             path.write_text(text, encoding="utf-8")
             self.assertNotIn("inner node 7", digest(str(path)))
 
+    PROBE = ('<Predicate><ScalarOperator><Intrinsic FunctionName="PROBE"><ScalarOperator>'
+             '<Identifier><ColumnReference Column="Opt_Bitmap1006"></ColumnReference></Identifier>'
+             '</ScalarOperator></Intrinsic></ScalarOperator></Predicate>')
+    OUTER_5_OBJECT = 'Index="[ix_EmployeeID]" Alias="[O]" IndexKind="NonClustered" Storage="RowStore"></Object>'
+    INNER_7_OBJECT = 'TableReferenceId="-1" IndexKind="Clustered" Storage="RowStore"></Object>'
+    JOIN_3_REBINDS = (
+        'EstimateRebinds="99" EstimateRewinds="0" EstimatedExecutionMode="Row"><NestedLoops Optimized="false"><RelOp NodeId="5"'
+    )
+
+    def test_skips_a_bitmap_probe_on_the_outer_side(self):
+        # The outer scan's EstimateRows is the count before the bitmap; the inner
+        # side is costed for the rows after it. A probe in a Filter or pushed into
+        # the scan gave ratios near 0 on plans that were fine.
+        out = digest(self._variant((self.OUTER_5_OBJECT, self.OUTER_5_OBJECT + self.PROBE)))
+        self.assertNotIn("inner node 7", out)
+        under_filter = self._variant(
+            (self.OUTER_5, 'NodeId="5" PhysicalOp="Filter" LogicalOp="Filter"'),
+            (self.OUTER_5_OBJECT, self.OUTER_5_OBJECT + self.PROBE),
+        )
+        self.assertNotIn("inner node 7", digest(under_filter))
+
+    def test_a_bitmap_probe_on_the_inner_side_does_not_skip(self):
+        out = digest(self._variant((self.INNER_7_OBJECT, self.INNER_7_OBJECT + self.PROBE)))
+        self.assertIn("inner node 7", out)
+
+    def test_skips_a_gap_of_fewer_than_100_executions(self):
+        # 2 outer rows x 20 join executions = 40 expected. 80 inner executions is
+        # a ratio of 2 but a gap of 40: skipped. 140 is a gap of exactly 100: flagged.
+        join_20 = (self.JOIN_3_REBINDS, self.JOIN_3_REBINDS.replace('"99"', '"19"', 1))
+        small = self._variant(join_20, ('EstimateRebinds="398"', 'EstimateRebinds="79"'))
+        self.assertNotIn("inner node 7", digest(small))
+        at_floor = self._variant(join_20, ('EstimateRebinds="398"', 'EstimateRebinds="139"'))
+        note = next(l for l in digest(at_floor).splitlines() if "inner node 7" in l)
+        self.assertIn("ratio 3.50", note)
+
+    def test_a_tiny_ratio_prints_as_a_fraction(self):
+        # 2,000 outer rows x 100 join executions = 200,000 expected, 1 inner
+        # execution. "ratio 0.00" said nothing; "1/200,000" says how far off.
+        out = digest(self._variant(
+            (self.OUTER_5 + ' EstimateRows="2"', self.OUTER_5 + ' EstimateRows="2000"'),
+            ('EstimateRebinds="398"', 'EstimateRebinds="0"'),
+        ))
+        note = next(l for l in out.splitlines() if "inner node 7" in l)
+        self.assertIn("ratio 1/200,000", note)
+
 
 class Warnings(unittest.TestCase):
     def test_no_join_predicate_carries_its_caveat_inline(self):
