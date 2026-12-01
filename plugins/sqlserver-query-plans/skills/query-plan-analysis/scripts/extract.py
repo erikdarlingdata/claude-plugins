@@ -429,6 +429,13 @@ def nested_loops_inner_checks(nodes):
     Scan and Merge Interval are skipped on either side: a Constant Scan is a list
     of values, and a Merge Interval's EstimateRows is not the row count that
     drives the seek beneath it, which gave ratios in the millions.
+
+    Two more cases are skipped. A bitmap probe on the outer side (in a Filter or
+    pushed into the scan): the outer EstimateRows is the count before the bitmap,
+    but the inner side is costed for the rows after it, which printed ratios near
+    0 on plans whose real outer rows matched the inner executions. And a gap of
+    fewer than NL_INNER_MIN_GAP executions: ratios of 1.5 to 1.65 on 2 to 172
+    executions are rounding, not a costing mistake.
     """
     notes = []
     for n in nodes:
@@ -437,20 +444,58 @@ def nested_loops_inner_checks(nodes):
         outer, inner = n.children[0], n.children[1]
         if {outer.physical, inner.physical} & {"Constant Scan", "Merge Interval"}:
             continue
+        if outer_has_bitmap_probe(outer):
+            continue
         expected = outer.est_rows * n.est_exec
         if expected < 1:
+            continue
+        if abs(inner.est_exec - expected) < NL_INNER_MIN_GAP:
             continue
         ratio = inner.est_exec / expected
         if 0.67 <= ratio <= 1.5:
             continue
+        shown = f"{ratio:,.2f}" if ratio >= 0.01 else f"1/{1 / ratio:,.0f}"
         notes.append(
             f"[node {n.node_id} {n.label}] inner node {inner.node_id} {inner.label} is "
             f"estimated at {fmt_rows(inner.est_exec)} executions, but outer node "
             f"{outer.node_id} {outer.label} is estimated to hand it "
             f"{fmt_rows(expected)} rows ({fmt_rows(outer.est_rows)} rows x "
-            f"{fmt_rows(n.est_exec)} join executions): ratio {ratio:,.2f}"
+            f"{fmt_rows(n.est_exec)} join executions): ratio {shown}"
         )
     return notes
+
+
+NL_INNER_MIN_GAP = 100
+
+
+def own_bitmap_probe(el):
+    """True when this RelOp's own predicates call a bitmap PROBE (not a child's)."""
+    stack = [c for c in el if c.tag != NS + "RelOp"]
+    while stack:
+        e = stack.pop()
+        if e.tag == NS + "RelOp":
+            continue
+        if (e.tag == NS + "Intrinsic"
+                and e.get("FunctionName", "").upper().startswith("PROBE")):
+            return True
+        stack.extend(list(e))
+    return False
+
+
+def outer_has_bitmap_probe(outer):
+    """
+    Walk down the outer input through single-child operators (Filter, Compute
+    Scalar, Parallelism) to the first operator with 0 or 2+ children, and report
+    a bitmap probe on any of them. A probe below a join further down does not
+    count: that join's EstimateRows is its own output, which a bitmap does not
+    change.
+    """
+    cur = outer
+    while cur is not None:
+        if own_bitmap_probe(cur.el):
+            return True
+        cur = cur.children[0] if len(cur.children) == 1 else None
+    return False
 
 
 def fmt_duration(ms):
