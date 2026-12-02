@@ -201,6 +201,25 @@ the rest with the hints still in, and to follow each hinted read to where its ro
   the index build, plans at other parameter values, and the update rate of the indexed column.
 - Named, the skill cost Sonnet about 19 cents a review, against 12 to 15 cents from a plain link.
 
+Version 1.1.3 changes the end of that sentence. In 1.1.2 it ended "name the error". Two of its three examples end
+in a wrong result and no error, so 1.1.3 says to name the error if there is one, and if not, to name the wrong
+result and how it is wrong. The planted pull request again, ten runs a cell:
+
+| | Haiku 5.5, 1.1.2 | Haiku 5.5, 1.1.3 | Sonnet 5.5, 1.1.2 | Sonnet 5.5, 1.1.3 |
+|---|---|---|---|---|
+| Opened the skill | 10 of 10 | 10 of 10 | 10 of 10 | 10 of 10 |
+| Reached the primary key failure | 5 of 10 | 4 of 10 | 9 of 10 | 10 of 10 |
+| Gave the error number | 5 of 10 | 2 of 10 | 9 of 10 | 10 of 10 |
+| Explained the moving row | 3 of 10 | 1 of 10 | 0 of 10 | 4 of 10 |
+| Named all five | 1 of 10 | 1 of 10 | 1 of 10 | 2 of 10 |
+| Median cost | $0.016 | $0.017 | $0.20 | $0.20 |
+
+- Sonnet lost nothing. Four of its runs tied the second read to the row moving in the new index, three of them
+  plainly and one loosely. No Sonnet run on 1.1.2 did.
+- Haiku gave the error number less often. Its other two hits named the error by its message text. Ten runs cannot
+  tell 2 of 10 from 5 of 10 for certain.
+- The clean pull request was not run again with 1.1.3.
+
 ## Naming the review agent
 
 The same runs again, with the agent named in the prompt: `Review this pull request with the code-reviewer agent:
@@ -219,6 +238,9 @@ The same runs again, with the agent named in the prompt: `Review this pull reque
 
 The first row counts these runs and the runs with the added bullet below. Every other row is from runs where the
 agent did the review.
+
+Sonnet later did five more runs on pair B's clean pull request with this agent and held none of them. "The same
+advice in the report format" below counts all ten, so it gives this cell as 1 of 10.
 
 - Named, the agent started every time on Sonnet. Unnamed, it never started on either tier.
 - Haiku stopped before the review in 30 of its 50 first tries. Its first shell command saved the diff to a scratch
