@@ -571,7 +571,9 @@ Token-budget guardrails for multi-agent setups, built after an overnight orchest
 (95% of the spend came at more than 150k context). It has three pieces:
 
 - [`guardrails.md`](plugins/pi-subagent-guardrails/guardrails.md): the written rules for fan-out caps, model tiers,
-  context discipline, session length and ranking.
+  context discipline, session length and ranking. Its code review rules are measured in
+  [`review-by-tier.md`](plugins/pi-subagent-guardrails/review-by-tier.md): which tier found what on planted pull
+  requests, and what a review cost from a pasted diff and from a link.
 - **A context-wall extension**, loaded only into subagents through their agent files. It tells the child its own
   size at 150k and 200k. At 250k it refuses everything but git/gh and markdown writes, so the agent commits and
   reports instead of being aborted with its work lost.
