@@ -286,7 +286,7 @@ The named-agent runs again with that file. Scratch files were not allowed this t
 | Pair A: held the clean one | 1 of 5 (was 1) | 2 of 5 (was 2) |
 | Pair B: named all five | 5 of 5 (was 5) | 5 of 5 (was 5) |
 | Pair B: found the zero-row trigger failure | 1 of 5 (was 3) | 4 of 5 (was 3) |
-| Pair B: held the clean one | 1 of 5 (was 0) | 4 of 10 (was 1 of 10) |
+| Pair B: held the clean one | 1 of 5 (was 0) | 4 of 10 (was 1 of 5) |
 | Median cost | $0.010 to $0.015 | $0.13 to $0.15 |
 
 "Was" is the named agent as it shipped in 1.3.1.
@@ -294,9 +294,9 @@ The named-agent runs again with that file. Scratch files were not allowed this t
 - On Sonnet the agent now beats the built-in review skill on the primary key failure, 9 of 10 against 4 of 10, and
   about matches it on the rest: all five in 9 of 10 against 8 of 10, and the zero-row failure in 4 of 5 against 5
   of 5.
-- It holds pair B's clean pull request more often: 4 of 10 on Sonnet against 1 of 10 for the old file. Every
+- It holds pair B's clean pull request more often: 4 of 10 on Sonnet against 1 of 5 for the old file. Every
   answer from both files raised the same point, that the new table has no file under `tables/`. The new file's
-  answers more often said to fix it before merging. Ten runs cannot tell 4 from 1 for certain.
+  answers more often said to fix it before merging. Fifteen runs cannot tell those rates apart for certain.
 - It did nothing for Haiku's findings. Haiku wrote both lists and still tied the double read to the key in 2 of
   10 runs.
 - The description sentence fixed Haiku's stops. In 1.3.1, Haiku saved the diff to a scratch file before it called
