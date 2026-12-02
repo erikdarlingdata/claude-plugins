@@ -6,11 +6,11 @@ Four general-purpose review subagents for Claude Code, and a verifier that tries
 /plugin install review-agents@erikdarling
 ```
 
-Claude Code runs them as `review-agents:code-reviewer`, `review-agents:code-simplifier`, `review-agents:security-reviewer`, `review-agents:ux-reviewer` and `review-agents:finding-verifier`. Ask for one by name. Claude can pick one from the description, but in 40 test runs that gave Sonnet or Haiku only a link to a pull request, it never did. With `code-reviewer` named in the prompt, Sonnet started it in 50 of 50 runs. Haiku started it in 20 of 50: in the rest, the test's read-only permission list refused its first shell command and it stopped (measured 2026-12-02, see [review by tier](../pi-subagent-guardrails/review-by-tier.md#naming-the-review-agent)).
+Claude Code runs them as `review-agents:code-reviewer`, `review-agents:code-simplifier`, `review-agents:security-reviewer`, `review-agents:ux-reviewer` and `review-agents:finding-verifier`. Ask for one by name. Claude can pick one from the description, but in 40 test runs that gave Sonnet or Haiku only a link to a pull request, it never did. With `code-reviewer` named in the prompt, Sonnet started it in 50 of 50 runs. Haiku started it in 20 of 50: in the rest, the test's read-only permission list refused its first shell command and it stopped. From 1.4.0 the description says the agent reads the change itself, and Haiku started it in 25 of 25 (measured 2026-12-02, see [review by tier](../pi-subagent-guardrails/review-by-tier.md#naming-the-review-agent)).
 
 | Agent | What it does | Tools |
 | --- | --- | --- |
-| `code-reviewer` | Reviews a change for correctness, boundary edge cases, naming and dead code. Also checks it against the spec and for a helper that already exists. | Read, Grep, Glob, Bash |
+| `code-reviewer` | Reviews a change for correctness, boundary edge cases, naming and dead code. Also checks it against the spec and for a helper that already exists. Its report starts with what each change does and what each pair of changes does together. | Read, Grep, Glob, Bash |
 | `code-simplifier` | Finds dead code, one-caller helpers, defensive bloat and shims. Reports only until you say "apply these". | Read, Grep, Glob, Edit |
 | `security-reviewer` | Looks for secrets, untrusted input reaching a dangerous sink, auth gaps, weak crypto and fail-open catches. Has sections for T-SQL, web and agent tools. | Read, Grep, Glob, Bash |
 | `ux-reviewer` | Reviews a UI change from the user's side: flows, error messages, empty states, keyboard use, accessibility, discoverability and friction. Leaves color, spacing and typography to a visual design review. | Read, Grep, Glob, Bash |
