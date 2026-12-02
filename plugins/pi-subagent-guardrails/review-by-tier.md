@@ -16,9 +16,10 @@ tier do you send, and what does it cost?
   what the changes break together, Haiku reached the failure in 10 of 10 runs at about 1 cent a review, and Sonnet
   in 10 of 10 at about 10 cents. Both gave the error number every time. Opus without the paragraph cost about 27
   cents.
-- **On Sonnet, the same advice in a review subagent's file works only as part of its report format.** As a bullet in the
-  agent's checklist it took Haiku from 3 of 10 runs to 6 of 10, and Sonnet stayed at 0 of 10. As the first two
-  items the report must contain, it took Sonnet to 9 of 10 and did nothing for Haiku (2 of 10).
+- **On Sonnet, the same advice in a review subagent's file works only as part of its report format.** As a bullet
+  in the agent's checklist it left Sonnet at 0 of 10. Haiku went from 3 of 10 runs to 6 of 10, which ten runs
+  cannot tell apart for certain. As the first two items the report must contain, it took Sonnet to 9 of 10 in two
+  sets of runs. Haiku got 2 of 10 and then 5 of 10, which is no clear gain.
 - **The rare tier bought nothing here.** Fable found what Opus found, at about the same cost.
 - **A link costs more than a diff.** The same review costs Sonnet about 2 cents with the diff pasted in and about
   13 cents from a link. Nearly all of the difference is the agent's own system prompt and tool list.
@@ -316,6 +317,26 @@ The named-agent runs again with that file. Scratch files were not allowed this t
   5. A "Changes" list and then the "Together" list: 8 of 10 on the primary key failure, graded. It named the
      offline index build in 0 of 10 runs, against 4 of 10 for the old file.
   6. The same with "what it locks or blocks" added to the Changes line: the table above.
+
+`review-agents` 1.4.1 changes one bullet of that report format. 1.4.0 said to put nothing before the Changes list.
+It also said to answer a good change in one sentence and stop. A reviewer could not do both. 1.4.1 says the
+sentence goes after the Together list. The named-agent runs again on pair A and on pair B's clean pull request:
+
+| | Haiku 5.5, 1.4.0 | Haiku 5.5, 1.4.1 | Sonnet 5.5, 1.4.0 | Sonnet 5.5, 1.4.1 |
+|---|---|---|---|---|
+| Started `review-agents:code-reviewer` on the first try | 25 of 25 | 20 of 20 | 30 of 30 | 25 of 25 |
+| Pair A: reached the primary key failure | 2 of 10 | 5 of 10 | 9 of 10 | 9 of 10 |
+| Pair A: gave the error number | 2 of 10 | 5 of 10 | 9 of 10 | 9 of 10 |
+| Pair A: named all five | 5 of 10 | 8 of 10 | 9 of 10 | 9 of 10 |
+| Pair A: held the clean one | 1 of 5 | 1 of 5 | 2 of 5 | 1 of 5 |
+| Pair B: held the clean one | 1 of 5 | 2 of 5 | 4 of 10 | 3 of 10 |
+| Median cost | $0.010 to $0.015 | $0.010 to $0.012 | $0.13 to $0.15 | $0.13 |
+
+- Nothing moved on Sonnet.
+- Haiku reached the primary key failure in 5 of 10 runs, against 2 of 10 with 1.4.0. The only change was a clause
+  about clean pull requests, so read this as what ten runs of one reviewer can do from one set to the next. Over
+  both versions the report format gave Haiku 7 of 20, against 3 of 10 for the 1.3.1 file.
+- Pair B's planted pull request was not run again with 1.4.1.
 - What moved Sonnet was where the instruction sat. A method section was skipped. The report format was followed.
 
 ## A standing paragraph
@@ -464,9 +485,9 @@ test. OpenAI models ran in the Codex CLI (0.173.0) and Gemini models in Gemini's
   in the named-agent runs on Haiku.
 - The reviewers had read-only access to a small repository. A review that can run the code, or one in a large
   repository, will cost and find different things.
-- The pull requests were about 70 lines. The code reviewer's Together list has a line for each pair of changes that
-  share a statement, table, rows or code path, so it grows faster than the diff. Its cost and its findings on a
-  large pull request were not measured.
+- The pull requests were small. Their diffs ran from 18 to 179 lines. The code reviewer's Together list has a line
+  for each pair of changes that share a statement, table, rows or code path, so it grows faster than the diff. Its
+  cost and its findings on a large pull request were not measured.
 - Dollar figures are the CLI's estimates at list prices on the test dates. A subscription seat pays in usage
   limits, not dollars, and the ratios still hold.
 - The graders were models. They had to quote every credit, and the misses were re-read, but nobody proved each
