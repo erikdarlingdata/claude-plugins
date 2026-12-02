@@ -11,6 +11,7 @@ This plugin has three pieces. They work without each other, but they're designed
 | File | What it is |
 |---|---|
 | [`guardrails.md`](guardrails.md) | The written rules: fan-out caps, model tiers, context discipline, session length, ranking, and which rules a mechanism enforces. Point your agents at it from `AGENTS.md`. |
+| [`review-by-tier.md`](review-by-tier.md) | The measurements behind the review rules in `guardrails.md`: what each model tier found on planted pull requests with clean controls, and what a review cost from a pasted diff and from a link. |
 | [`subagent-extensions/context-wall.ts`](subagent-extensions/context-wall.ts) | A subagent-only extension that tells the CHILD its own size and walls it off before the watchdog's hard stop. |
 | [`tools/agent-report.ts`](tools/agent-report.ts) | A zero-dependency analyzer that reads subagent transcripts and reports, per agent, where the tokens and dollars went and which dispatch rules were broken. |
 | [`agents/lane.md`](agents/lane.md) | A pi-subagents agent type for code-editing lanes: Sonnet, its own worktree, draft PRs, the dispatch rules built in, the context wall loaded, and no fan-out tools. |

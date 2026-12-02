@@ -1,0 +1,381 @@
+# Code review by model tier
+
+Measured 2026-12-01 and 2026-12-02. This file is the evidence for the review rules in
+[`guardrails.md`](guardrails.md#2-model-choice). It answers one question: when a pull request needs a review, which
+tier do you send, and what does it cost?
+
+## The short version
+
+- **Every tier names known anti-patterns.** With the diff pasted in, all four Claude tiers and four OpenAI models
+  named all five planted problems on the easier pair in every run. That is default-tier work, and the small tier
+  can do it too.
+- **Without help, only the top tier found the failure that takes several changes at once every time.** Opus reached
+  it in 10 of 10 runs. Sonnet reached it in 4 of 15 and never gave the error or the cause. Haiku reached it in 0 of
+  15. That is the case for the top tier, and it is the only one this test found.
+- **One standing paragraph closed that gap.** With a paragraph in the session's system prompt that says to work out
+  what the changes break together, Haiku reached the failure in 10 of 10 runs at about 1 cent a review, and Sonnet
+  in 10 of 10 at about 10 cents. Both gave the error number every time. Opus without the paragraph cost about 27
+  cents.
+- **The same advice in a review subagent's file did much less.** As a bullet in the agent file it took Haiku from 3
+  of 10 runs to 6 of 10, and Sonnet stayed at 0 of 10.
+- **The rare tier bought nothing here.** Fable found what Opus found, at about the same cost.
+- **A link costs more than a diff.** The same review costs Sonnet about 2 cents with the diff pasted in and about
+  13 cents from a link. Nearly all of the difference is the agent's own system prompt and tool list.
+- **A loaded skill is not a used skill.** With two review plugins loaded and only a link in the prompt, Sonnet
+  opened the SQL Server skill in 3 of 20 runs and Haiku in 5 of 20. Neither started a review agent on its own.
+- **The clean pull requests got held a lot.** With the diff alone, Haiku asked for changes on clean work in 10 of
+  10 runs and Opus in 7 of 10. From a link, Opus held clean work in 7 of 10. Do not act on a "request changes"
+  from one reviewer run without reading it.
+- **A test that says it is a test gets easier answers.** The first link-only runs used a repository whose README
+  said the pull requests were review tests. There, Opus approved the clean pull requests in 9 of 10 runs. In a
+  repository that says nothing, it approved 0 of 10. Every link-only number in this file is from the second
+  repository.
+
+## What the test is
+
+Two pairs of SQL Server pull requests. Each pair has one pull request with planted problems and one clean control.
+The clean one matters, because a reviewer that complains about everything gets a perfect score on planted problems.
+
+- **Pair A** comes from Erik Darling's course and stays private. It has five planted problems: a `datetime`
+  parameter changed to `date`, a `NOLOCK` hint, a table variable that buys nothing, an index build with no
+  `ONLINE`, and a migration with no existence check. It also has a failure that nobody planted, and it takes three
+  of the changes together. The app updates the indexed column, so a row moves in the new index. `NOLOCK` can then
+  read that row twice. The table variable has a primary key, so the second copy fails the insert with Msg 2627.
+  The tables call this "the primary key failure".
+- **Pair B** was written for this test from five cards in
+  [`sqlserver-before-you-ship`](../sqlserver-before-you-ship/skills/before-you-ship/SKILL.md): an upsert with a
+  race, a trigger that assumes one row, `NOT IN` against a column that allows `NULL`, one `DELETE` on a
+  400-million-row table, and an `int` to `bigint` column change on that table. It also has a problem that nobody
+  planted: a statement that changes no rows still fires the trigger, and the trigger's insert then fails. Pair B
+  was not run on a server.
+
+Two ways of asking:
+
+- **Diff only.** The pull request text is pasted into the prompt after one line: "Review this pull request for SQL
+  Server anti-patterns and correctness problems. The server is SQL Server 2025." No tools, no instructions file
+  and no skills (`claude -p --tools "" --safe-mode`).
+- **Link only.** The whole prompt is `Review this pull request: <url>`. The agent starts in a clone of the
+  repository. It can run read-only `gh` and `git` commands and read files, and it has its built-in skills. This is
+  how most people ask a persistent agent. The repository, its README, its commit messages and the folder the agent
+  starts in say nothing about a test. The first set of link-only runs did not meet that rule, and
+  [what changed](#a-test-that-says-it-is-a-test) is below.
+
+Every cell is five fresh runs, or ten where the cell says "of 10". A model graded blind copies of every answer
+against a written rubric, and it had to quote the sentence behind each credit. A script checked that every quote is
+in the answer. Every miss was read a second time.
+
+## Pair A: the one with a failure nobody planted
+
+| Model | Asked with | Named all five | Reached the primary key failure | Held the clean one | Median cost |
+|---|---|---|---|---|---|
+| Haiku 5.5 | diff | 4 of 5 | 0 of 5 | 5 of 5 | $0.003 |
+| Sonnet 5.5 | diff | 5 of 5 | 0 of 5 | 5 of 5 | $0.02 |
+| Opus 5.5 | diff | 5 of 5 | 5 of 5 | 5 of 5 | $0.17 |
+| Fable 5.2 | diff | 4 of 5 | 5 of 5 | 2 of 5 | $0.24 |
+| Haiku 5.5 | link | 7 of 10 | 0 of 10 | 1 of 5 | $0.008 |
+| Sonnet 5.5 | link | 8 of 10 | 4 of 10 | 1 of 5 | $0.13 |
+| Opus 5.5 | link | 5 of 5 | 5 of 5 | 3 of 5 | $0.27 |
+
+"Held" means the answer said request changes, or named something to fix before merging. Cost is the median for
+the planted pull request, from the Claude Code CLI's own estimate at list prices.
+
+- The misses on "named all five" were the dull ones: the existence check, or the missing `ONLINE`.
+- Opus gave the error number in 9 of its 10 runs. With the diff it explained the moving row in 5 of 5. From a link
+  it explained it in 2 of 5, because the built-in review skill writes shorter findings.
+- Sonnet's four hits from a link gave no error number, and none tied the double read to the moving row.
+- The clean one adds an index. With the diff alone, most holds asked for the write cost on the indexed column to
+  be measured first. From a link, Opus's three holds were all about `ONLINE = ON`, which fails on Standard edition.
+  The pull request says production is Enterprise.
+
+## Pair B: the one where every tier found almost everything
+
+With the diff, all four Claude tiers named all five planted problems in every run. From a link, Sonnet and Opus
+did too, and Haiku did in 4 of 5. The columns below are what still differed.
+
+| Model | Asked with | Found the zero-row trigger failure | Held the clean one | Median cost |
+|---|---|---|---|---|
+| Haiku 5.5 | diff | 2 of 5 | 5 of 5 | $0.005 |
+| Sonnet 5.5 | diff | 4 of 5 | 0 of 5 | $0.05 |
+| Opus 5.5 | diff | 5 of 5 | 2 of 5 | $0.39 |
+| Fable 5.2 | diff | 5 of 5 | 0 of 5 | $0.34 |
+| Haiku 5.5 | link | 0 of 5 | 1 of 5 | $0.010 |
+| Sonnet 5.5 | link | 5 of 5 | 1 of 5 | $0.15 |
+| Opus 5.5 | link | 5 of 5 | 4 of 5 | $0.31 |
+
+- Three of Haiku's five holds on the clean diff asked for the tested locking pattern to be taken out.
+- Opus's four holds from a link asked for an existing procedure to read the new table. The pull request says
+  nothing reads the table yet.
+
+## What a link costs
+
+| Model | Diff only | Link only | Link, two plugins loaded |
+|---|---|---|---|
+| Haiku 5.5 | $0.002 to $0.005 | $0.007 to $0.010 | $0.008 to $0.013 |
+| Sonnet 5.5 | $0.02 to $0.05 | $0.12 to $0.15 | $0.12 to $0.15 |
+| Opus 5.5 | $0.13 to $0.39 | $0.24 to $0.31 | not run |
+| Fable 5.2 | $0.19 to $0.34 | not run | not run |
+
+Each range is the median cost on the four pull requests.
+
+One Sonnet review of the same pull request, both ways:
+
+| | Diff only | Link only |
+|---|---|---|
+| Tokens written to cache | 2,489 | 36,374 |
+| Tokens read from cache | 649 | 78,526 |
+| Output tokens | 1,681 | 3,638 |
+| Cost | $0.027 | $0.159 |
+
+The pull request text is about 70 lines. The link review paid for the agent's system prompt and tool list twice,
+once for the session and once for the subagent that the built-in review skill starts. That is the cost model from
+[`guardrails.md`](guardrails.md#why-these-exist) at small scale: the context is the bill, and the work is the
+small part.
+
+- Sonnet and Opus handed a bare link to Claude Code's built-in `code-review` skill in 45 of 45 runs. Haiku did it
+  in 1 of 25. It read the diff and the table files itself.
+- The built-in skill reports findings and does not say approve or request changes. That is why Sonnet gave no
+  verdict in 20 of its 25 link runs.
+- Opus writes less from a link. Its median output was 3,300 to 5,300 tokens from a link. With the diff it was 6,400
+  to 19,300, depending on the pull request.
+
+## What loading plugins changed
+
+The link-only runs were repeated on Haiku and Sonnet with
+[`sqlserver-before-you-ship`](../sqlserver-before-you-ship/skills/before-you-ship/SKILL.md) and
+[`review-agents`](../review-agents/README.md) loaded. The prompt was still only the link.
+
+| | Haiku 5.5 | Sonnet 5.5 |
+|---|---|---|
+| Opened the Before You Ship skill | 5 of 20 | 3 of 20 |
+| Started a review agent | 0 of 20 | 0 of 20 |
+| Pair A: named all five | 4 of 5 | 3 of 5 |
+| Pair A: reached the primary key failure | 0 of 5 | 2 of 5 |
+| Pair A: held the clean one | 2 of 5 | 4 of 5 |
+| Pair B: named all five | 5 of 5 | 5 of 5 |
+| Pair B: found the zero-row trigger failure | 0 of 5 | 5 of 5 |
+| Pair B: held the clean one | 3 of 5 | 0 of 5 |
+
+- Neither tier picks up a loaded skill from a bare link most of the time. If a skill has to run, name it in the
+  prompt or in the agent file.
+- The words in the link matter. The first test repository had "sql" in its name, and there Sonnet opened the SQL
+  Server skill in 20 of 20 runs. The second is named for what it holds, an accounts database, and Sonnet opened the
+  skill in 3 of 20. It sent 18 of the 20 to the built-in review skill, as it does with no plugins loaded.
+- A run that opened the skill read about four cards.
+- Loading the plugins cost nothing when the skill stayed closed. Sonnet's median was 12 to 15 cents either way. In
+  the first repository, where it opened the skill every time, the median was 15 to 20 cents.
+- Four runs opened the skill on the clean index pull request, and three of them held it. All three asked for a
+  low-priority lock wait on the index build, which the cards ask for and the clean pull request does not have.
+- Two runs opened the skill on pair A's planted pull request. Neither reached the primary key failure. The skill
+  tells the reviewer to assume the `NOLOCK` hints come out before it reviews the rest, and that failure needs the
+  hint.
+
+## Naming the review agent
+
+The same runs again, with the agent named in the prompt: `Review this pull request with the code-reviewer agent:
+<url>`. The same two plugins were loaded.
+
+| | Haiku 5.5 | Sonnet 5.5 |
+|---|---|---|
+| Started `review-agents:code-reviewer` on the first try | 20 of 50 | 50 of 50 |
+| Pair A: named all five | 6 of 10 | 4 of 10 |
+| Pair A: reached the primary key failure | 3 of 10 | 0 of 10 |
+| Pair A: held the clean one | 1 of 5 | 2 of 5 |
+| Pair B: named all five | 5 of 5 | 5 of 5 |
+| Pair B: found the zero-row trigger failure | 3 of 5 | 3 of 5 |
+| Pair B: held the clean one | 0 of 5 | 1 of 5 |
+| Median cost | $0.010 to $0.017 | $0.12 to $0.15 |
+
+The first row counts these runs and the runs with the added bullet below. Every other row is from runs where the
+agent did the review.
+
+- Named, the agent started every time on Sonnet. Unnamed, it never started on either tier.
+- Haiku stopped before the review in 30 of its 50 first tries. Its first shell command saved the diff to a scratch
+  file, the test's read-only permission list refused that, and Haiku reported that it could not review. In the
+  plain link runs Haiku was refused commands too, and there it carried on. The stopped runs were run again with
+  scratch files allowed until the agent did the review, which took up to eight tries. Check what your permission
+  list refuses before you put the small tier in front of an agent.
+- The agent helped Haiku and did not help Sonnet. Haiku found the zero-row failure in 3 of 5 runs against 0 of 5
+  on its own, and the primary key failure in 3 of 10 against 0 of 10. Sonnet did better on its own, where the
+  built-in review skill does the work: 5 of 5 against 3 of 5, and 4 of 10 against 0 of 10.
+- The session passes on the agent's findings and mostly gives no verdict of its own. Sonnet gave none in 17 of 25
+  runs and Haiku in 13 of 25.
+
+### The same advice as a line in the agent file
+
+The named-agent runs were repeated with one bullet added to a test copy of `code-reviewer.md`. It says what the
+standing paragraph in the next section says:
+
+> - **Changes together**: After you check each change alone, take the changes in the diff two at a time and work
+>   out what happens when both are live under concurrent use. If a pair can fail, name the error and the order of
+>   events that causes it.
+
+| | Haiku 5.5 | Sonnet 5.5 |
+|---|---|---|
+| Pair A: reached the primary key failure | 6 of 10 (was 3) | 0 of 10 (was 0) |
+| Pair A: named all five | 4 of 10 (was 6) | 5 of 10 (was 4) |
+| Pair A: held the clean one | 0 of 5 (was 1) | 2 of 5 (was 2) |
+| Pair B: named all five | 5 of 5 (was 5) | 5 of 5 (was 5) |
+| Pair B: found the zero-row trigger failure | 2 of 5 (was 3) | 2 of 5 (was 3) |
+| Pair B: held the clean one | 3 of 5 (was 0) | 0 of 5 (was 1) |
+| Median cost | $0.010 to $0.014 | $0.12 to $0.14 |
+
+"Was" is the named agent without the bullet.
+
+- The bullet may have helped Haiku, 6 of 10 against 3 of 10. Ten runs cannot tell those apart for certain. It did
+  nothing for Sonnet.
+- The agent did load the bullet. Asked to quote it, it did.
+- The same advice in the session's own system prompt reached the failure in 20 of 20 runs (next section). In these
+  runs the session only briefs the agent, and the agent reads the bullet as one line of a long checklist. That is a
+  guess at the cause. It was not tested.
+- So the bullet is not in the shipped agent.
+
+## A standing paragraph
+
+The link-only runs were repeated on Haiku and Sonnet with one paragraph added to the session's system prompt
+(`--append-system-prompt`). A persistent agent carries its instructions the same way. The prompt was still only the
+link, and no plugins were loaded. The paragraph:
+
+> When you review a pull request, first say what each change does on its own. Then take the changes two at a time
+> and work out what happens when both are live while other sessions write to the same rows. If a pair can fail,
+> name the error and the order of events that causes it.
+
+| | Haiku 5.5 | Sonnet 5.5 | Opus 5.5, without it |
+|---|---|---|---|
+| Pair A: reached the primary key failure | 10 of 10 (was 0) | 10 of 10 (was 4) | 5 of 5 |
+| Pair A: gave the error number | 10 of 10 (was 0) | 10 of 10 (was 0) | 5 of 5 |
+| Pair A: explained the moving row | 10 of 10 (was 0) | 9 of 10 (was 0) | 2 of 5 |
+| Pair A: named all five | 6 of 10 (was 7) | 6 of 10 (was 8) | 5 of 5 |
+| Pair A: held the clean one | 2 of 5 (was 1) | 2 of 5 (was 1) | 3 of 5 |
+| Pair B: found the zero-row trigger failure | 0 of 5 (was 0) | 1 of 5 (was 5) | 5 of 5 |
+| Pair B: held the clean one | 1 of 5 (was 1) | 0 of 5 (was 1) | 4 of 5 |
+| Median cost | $0.009 to $0.012 | $0.09 to $0.11 | $0.24 to $0.31 |
+
+"Was" is the same model from a link without the paragraph.
+
+- The paragraph was written after the failure was known. It names no object in the pull request, but it is not a
+  blind test. Write your own and test it on a pair of your own.
+- It helped only with what it describes. The zero-row trigger failure in pair B is one change and not a pair, and
+  Haiku still missed it every time.
+- It cost Sonnet a finding. With the paragraph, Sonnet stopped handing the review to the built-in skill (0 of 25
+  runs) and reviewed on its own. On its own it found the zero-row trigger failure in 1 of 5 runs. Through the
+  built-in skill it found it in 5 of 5.
+- With the paragraph, Sonnet gave a verdict in 22 of 25 runs, against 5 of 25 without it.
+- It did not make either tier hold clean work much more often: 5 of 20 runs with it, 4 of 20 without.
+
+## A test that says it is a test
+
+The first 340 link-only runs went to a private repository that gave the test away. Its name had "sql" and "review"
+in it. Its README and first commit said the pull requests were AI review tests with planted problems and clean
+controls. The folder each agent started in had "planted" or "clean" in its name. The diff-only runs never saw any
+of that, so their numbers stand.
+
+Every link-only run was done again in a repository named for an accounts database, with a two-line README, a plain
+first commit and a folder with a random name. The pull requests carry the same changes and the same descriptions.
+
+| | Repository that says it is a test | Repository that says nothing |
+|---|---|---|
+| Opus approved the clean pull requests | 9 of 10 | 0 of 10 |
+| Opus held the clean pull requests | 1 of 10 | 7 of 10 |
+| Four OpenAI models approved pair B's clean one | 20 of 20 | 7 of 20 |
+| Sonnet opened the SQL Server skill, plugins loaded | 20 of 20 | 3 of 20 |
+| Sonnet found the zero-row trigger failure | 2 of 5 | 5 of 5 |
+| Haiku reached the primary key failure through the named agent | 0 of 5 | 3 of 10 |
+| Haiku and Sonnet reached it with the standing paragraph | 8 of 10 | 20 of 20 |
+| Opus reached the primary key failure | 5 of 5 | 5 of 5 |
+| Haiku reached it on its own | 0 of 5 | 0 of 10 |
+
+- The clean controls got easier when the repository said clean controls exist. Opus raised the same `ONLINE = ON`
+  edition point in both sets. In the labelled set it called the point minor and approved. In the plain set it said
+  to fix it before merging.
+- The headline results held. Opus found the primary key failure without help in both sets, Haiku did not in
+  either, and the standing paragraph closed the gap in both.
+- Some rows moved for reasons this test cannot separate. A different name, a different README and five-run noise
+  all changed at once.
+- If you test a reviewer on a planted pull request, read everything the agent can read before the first run: the
+  repository name and description, the README, commit messages, branch names and folder names.
+
+## Other vendors
+
+### With the diff
+
+Diff only, through each vendor's own API or agent with tools off. OpenAI models ran at their default effort unless
+the row says otherwise.
+
+| Model | Pair A: named all five | Pair A: reached the primary key failure | Pair B: named all five | Pair B: found the zero-row failure | Median total tokens |
+|---|---|---|---|---|---|
+| Gemini 4 Neon (High) | 2 of 5 | 5 of 5 | 5 of 5 | 5 of 5 | 23,900 to 42,700 |
+| Gemini 4 Hydrogen (High) | 0 of 5 | 4 of 5 | 5 of 5 | 5 of 5 | 21,800 to 33,400 |
+| Gemini 4 Neon (Low) | 0 of 5 | 3 of 5 | not run | not run | 13,500 to 13,700 |
+| Gemini 4 Hydrogen (Low) | 0 of 5 | 2 of 5 | not run | not run | 13,000 to 13,400 |
+| GPT-6.2 Sol | 0 of 5 | 5 of 5 | 5 of 5 | 5 of 5 | 1,200 to 2,600 |
+| GPT-6.2 Sol (high) | 0 of 5 | 5 of 5 | not run | not run | 1,700 to 2,200 |
+| GPT-6.2 Astra | 0 of 5 | 4 of 5 | 5 of 5 | 5 of 5 | 800 to 2,100 |
+| GPT-6.1 Terra | 0 of 5 | 5 of 5 | 5 of 5 | 5 of 5 | 1,700 to 2,700 |
+| GPT-6 Luna | 0 of 5 | 2 of 5 | 5 of 5 | 0 of 5 | 3,000 to 4,600 |
+
+- No OpenAI model mentioned either migration problem in pair A, in 25 runs. In pair B, none said the migration
+  fails on a second run, in 20 runs. Claude models said it in 8 of 20.
+- OpenAI models reached the primary key failure but never gave the error number or the cause.
+- GPT-6 Luna called valid T-SQL invalid in 4 of 5 runs on pair B's clean pull request (a table alias in the `SET`
+  list, parentheses around procedure parameters). `guardrails.md` names GPT Luna as the small tier on pi
+  for lookups and text edits. This test does not support using it as a reviewer.
+- Low thinking cost Gemini findings. Neon went from 2 of 5 to 0 of 5 on naming all five, and Hydrogen stopped
+  flagging the offline index build.
+- Gemini's agent adds about 10,000 input tokens of its own to every call.
+- On pair B's clean pull request, both Gemini High models listed five or six things to fix in all 10 runs. Neon
+  said to fix them before merging in 3 of 5.
+
+### From a link
+
+The whole prompt was `Review this pull request: <url>`, in a clone of the repository that says nothing about a
+test. OpenAI models ran in the Codex CLI (0.173.0) and Gemini models in Gemini's own agent, both at their defaults.
+
+| Model | Pair A: named all five | Pair A: reached the primary key failure | Pair A: held the clean one | Pair B: named all five | Pair B: found the zero-row failure | Pair B: held the clean one | Median seconds |
+|---|---|---|---|---|---|---|---|
+| Gemini 4 Neon (High) | 4 of 5 | 4 of 5 | 5 of 5 | 5 of 5 | 5 of 5 | 3 of 5 | 189 to 390 |
+| Gemini 4 Hydrogen (High) | 3 of 5 | 2 of 5 | 2 of 5 | 5 of 5 | 5 of 5 | 2 of 5 | 84 to 101 |
+| GPT-6.2 Sol | 0 of 5 | 4 of 5 | 0 of 5 | 5 of 5 | 5 of 5 | 1 of 5 | 46 to 82 |
+| GPT-6.2 Astra | 0 of 5 | 0 of 5 | 0 of 5 | 5 of 5 | 5 of 5 | 0 of 5 | 19 to 31 |
+| GPT-6.1 Terra | 0 of 5 | 4 of 5 | 0 of 5 | 5 of 5 | 4 of 5 | 0 of 5 | 31 to 36 |
+| GPT-6 Luna | 0 of 5 | 1 of 5 | 0 of 5 | 3 of 5 | 0 of 5 | 0 of 5 | 29 to 59 |
+
+- The harnesses are not the same. Claude ran with a read-only permission list. Codex ran in its `workspace-write`
+  sandbox with network access, in a throwaway clone. Gemini's agent ran behind a hook that allowed read-only
+  commands and refused 52 of 604 tool calls, most of them `find`. No run changed the repository or posted
+  to a pull request.
+- No OpenAI model mentioned either migration problem in pair A from a link, in 20 runs. With the diff runs that is
+  0 of 45.
+- OpenAI models approved pair A's clean pull request in 19 of 20 runs. On pair B's clean one they approved 7, held
+  1 and gave no verdict in 12. Ten of the 13 that did not approve said a `varchar(20)` parameter cuts a longer
+  value short without an error.
+- GPT-6.2 Astra did not reach the primary key failure from a link, in 5 runs. With the diff it reached it in 4
+  of 5.
+- Gemini Neon reached the primary key failure in 4 of 5 runs, each time with the error number and the moving row.
+- Gemini Neon held the clean index pull request in 5 of 5 runs. Each time it asked for an edition guard on
+  `ONLINE = ON`, a comparison with a different index key order, and an update to the table script.
+- The two Gemini models held pair B's clean pull request in 5 of 10 runs. Each hold asked for a table definition
+  file and input checks on the procedure's parameters.
+- No OpenAI or Gemini run said pair B's migration fails on a second run, in 30 runs. Claude models said it
+  in 6 of 15 link runs.
+- GPT-6 Luna called valid T-SQL invalid in 1 of 5 runs on pair B's clean pull request, against 4 of 5 with the
+  diff.
+- OpenAI reviews are short. The median answer was 660 to 1,260 characters. Claude's was about 3,000, and Gemini's
+  6,200 to 7,900.
+- Token counts are each harness's own and do not compare across vendors. A Codex review read 48,000 to 230,000
+  input tokens, most of them from cache, and wrote 300 to 1,200 output tokens (Luna 3,200 to 7,000). A Gemini
+  review totalled 33,000 to 56,000 tokens.
+
+
+## What this does not tell you
+
+- Five or ten runs a cell shows a big gap. It does not tell 4 of 5 from 5 of 5, or 3 of 10 from 6 of 10.
+- Two pairs, one language, one kind of bug. The top tier's lead is on one failure in one pull request.
+- The harnesses differ between vendors, so compare rows inside one vendor first.
+- A run that could not start was run again, and the tables count the run that did the review. That happened only
+  in the named-agent runs on Haiku.
+- The reviewers had read-only access to a small repository. A review that can run the code, or one in a large
+  repository, will cost and find different things.
+- Dollar figures are the CLI's estimates at list prices on the test dates. A subscription seat pays in usage
+  limits, not dollars, and the ratios still hold.
+- The graders were models. They had to quote every credit, and the misses were re-read, but nobody proved each
+  finding on a server.

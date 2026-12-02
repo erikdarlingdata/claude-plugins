@@ -72,6 +72,35 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   default-tier lane. All 4 landed. Two others also built and ran a test. Both came close to or went
   past the 100k-token price step. One failed and needed a default-tier redo and a second review round. A brief that
   builds or tests goes to the default tier.
+- **Review is default-tier work until the changes have to be reasoned about together.** Measured 2026-12-02 on two
+  planted SQL pull requests with clean controls, five or ten runs a cell
+  ([`review-by-tier.md`](review-by-tier.md)). Every tier named the planted anti-patterns, the small tier included.
+  Without help, only the top tier found a failure that takes three of the changes at once every time: Opus in 10 of
+  10 runs, Sonnet in 4 of 15, Haiku in 0 of 15. The rare tier found what the top tier found, at about the same
+  cost. A brief that sends the top tier to a review names what has to be reasoned about together: a migration and
+  the code that depends on it, a hint and a constraint, two writers.
+- **Try a standing line before a bigger model.** Same test, link-only prompt, with one paragraph in the reviewing
+  session's own system prompt that says to work out what the changes break together: Haiku reached that failure in
+  10 of 10 runs at about 1 cent a review, and Sonnet in 10 of 10 at about 10 cents. Opus without the paragraph cost
+  about 27 cents. Put the line where the session that does the review reads it. The same advice as one more bullet
+  in a review subagent's file reached the failure in 6 of 20 runs. The paragraph was written after the failure was
+  known, so write your own and test it on a planted pull request and a clean one.
+- **The small tier is a first pass, never the only reviewer.** Same test, diff only: Haiku 5.5 asked for changes on
+  the clean pull requests in 10 of 10 runs, and GPT Luna called valid T-SQL invalid in 4 of 5.
+- **One reviewer's "request changes" is a claim.** Same test: Opus held the clean pull requests in 7 of 10 runs
+  with the diff and 7 of 10 from a link, and Sonnet in 5 of 10 with the diff. Read the finding, or send it to a
+  verifier, before anyone acts on it.
+- **A review from a link costs more than a review of a pasted diff.** Same test: a Sonnet review cost 2 to 5 cents
+  with the diff in the prompt and no tools, and 12 to 15 cents from a bare link. The pull request was about 70
+  lines. The rest is the harness's system prompt and tool list, paid once for the session and again for each
+  subagent a review skill starts. For a batch of small reviews, paste the diff.
+- **Name the skill or the agent.** Same test, link-only prompt, two review plugins loaded: Sonnet opened the SQL
+  Server skill in 3 of 20 runs and Haiku in 5 of 20. Neither started a review agent on its own. A skill or agent
+  that has to run goes in the brief or the agent file by name.
+- **A test must not say it is a test.** Same test: in a repository whose README called the pull requests review
+  tests with clean controls, Opus approved the clean ones in 9 of 10 runs. In a repository that said nothing, it
+  approved 0 of 10. Before you test a reviewer, read what it can read: the repository name, the README, commit
+  messages and folder names.
 - Interactive coordinator sessions choose their own model. The policy governs the children they spawn.
 - Price context (OpenRouter, 2026-09-23, per M tokens in/out): Opus 5.5 $4/$20; Sonnet 5 $2/$10; GPT Sol $2/$10;
   GPT Luna $0.10/$0.50; Fable and GPT Astra $10/$50; Haiku 5.5 $0.10/$0.50 ($0.50/$2.50 when a
