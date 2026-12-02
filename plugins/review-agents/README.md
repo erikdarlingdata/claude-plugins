@@ -6,7 +6,7 @@ Four general-purpose review subagents for Claude Code, and a verifier that tries
 /plugin install review-agents@erikdarling
 ```
 
-Claude Code runs them as `review-agents:code-reviewer`, `review-agents:code-simplifier`, `review-agents:security-reviewer`, `review-agents:ux-reviewer` and `review-agents:finding-verifier`. Ask for one by name. Claude can pick one from the description, but in 40 test runs that gave Sonnet or Haiku only a link to a pull request, it never did. With `code-reviewer` named in the prompt it started in 40 of 40 (measured 2026-12-02, see [review by tier](../pi-subagent-guardrails/review-by-tier.md#naming-the-review-agent)).
+Claude Code runs them as `review-agents:code-reviewer`, `review-agents:code-simplifier`, `review-agents:security-reviewer`, `review-agents:ux-reviewer` and `review-agents:finding-verifier`. Ask for one by name. Claude can pick one from the description, but in 40 test runs that gave Sonnet or Haiku only a link to a pull request, it never did. With `code-reviewer` named in the prompt, Sonnet started it in 50 of 50 runs. Haiku started it in 20 of 50: in the rest, the test's read-only permission list refused its first shell command and it stopped (measured 2026-12-02, see [review by tier](../pi-subagent-guardrails/review-by-tier.md#naming-the-review-agent)).
 
 | Agent | What it does | Tools |
 | --- | --- | --- |
