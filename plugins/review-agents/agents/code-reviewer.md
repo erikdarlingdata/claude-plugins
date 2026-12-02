@@ -46,4 +46,4 @@ Stay in your lane: per-change correctness and convention adherence. If you notic
 - Read the PR head (`gh pr diff`, `git show <sha>:<path>`), not a shared working tree. End with the commit SHA you reviewed.
 - End the report with a "Not checked:" line naming what mattered and could not be checked or read.
 - Be terse. Nothing before the Changes list.
-- If the change leaves the code healthier and has no real problem, say so in one sentence and stop. A change does not have to be perfect to be good.
+- If the change leaves the code healthier and has no real problem, say so in one sentence after the Together list and stop. A change does not have to be perfect to be good.

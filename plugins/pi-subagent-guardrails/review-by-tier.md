@@ -16,7 +16,7 @@ tier do you send, and what does it cost?
   what the changes break together, Haiku reached the failure in 10 of 10 runs at about 1 cent a review, and Sonnet
   in 10 of 10 at about 10 cents. Both gave the error number every time. Opus without the paragraph cost about 27
   cents.
-- **The same advice in a review subagent's file works only as part of its report format.** As a bullet in the
+- **On Sonnet, the same advice in a review subagent's file works only as part of its report format.** As a bullet in the
   agent's checklist it took Haiku from 3 of 10 runs to 6 of 10, and Sonnet stayed at 0 of 10. As the first two
   items the report must contain, it took Sonnet to 9 of 10 and did nothing for Haiku (2 of 10).
 - **The rare tier bought nothing here.** Fable found what Opus found, at about the same cost.
@@ -464,6 +464,9 @@ test. OpenAI models ran in the Codex CLI (0.173.0) and Gemini models in Gemini's
   in the named-agent runs on Haiku.
 - The reviewers had read-only access to a small repository. A review that can run the code, or one in a large
   repository, will cost and find different things.
+- The pull requests were about 70 lines. The code reviewer's Together list has a line for each pair of changes that
+  share a statement, table, rows or code path, so it grows faster than the diff. Its cost and its findings on a
+  large pull request were not measured.
 - Dollar figures are the CLI's estimates at list prices on the test dates. A subscription seat pays in usage
   limits, not dollars, and the ratios still hold.
 - The graders were models. They had to quote every credit, and the misses were re-read, but nobody proved each
