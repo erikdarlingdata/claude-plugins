@@ -26,7 +26,7 @@ This is the agent version of the chart at https://erikdarling.com/before-you-shi
 
 ## First: NOLOCK
 
-Look for `NOLOCK` or `READUNCOMMITTED` table hints and `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED` before anything else. Report every one first, above every other finding. If you can ask the author, ask them to take the hints out, or to confirm the dirty reads are acceptable, before you review the rest of that query. If you can't ask, review the rest anyway, and say your other findings assume the hints come out.
+Look for `NOLOCK` or `READUNCOMMITTED` table hints and `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED` before anything else. Report every one first, above every other finding. If you can ask the author, ask them to take the hints out, or to confirm the dirty reads are acceptable, before you review the rest of that query. If you can't ask, review the rest with the hints still in, because until the author takes them out, that is the code that ships. For each hinted read, follow the rows to where they go next. Work out what a row read twice, a row missed, or a row that later rolls back does there: an insert into a table with a primary key or a unique index fails on the second copy, a count or a total is wrong, a wrong value gets written. Report that failure with the hint's finding, and name the error.
 
 What to tell the author:
 
