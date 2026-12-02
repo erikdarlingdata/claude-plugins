@@ -83,8 +83,10 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   session's own system prompt that says to work out what the changes break together: Haiku reached that failure in
   10 of 10 runs at about 1 cent a review, and Sonnet in 10 of 10 at about 10 cents. Opus without the paragraph cost
   about 27 cents. Put the line where the session that does the review reads it. The same advice as one more bullet
-  in a review subagent's file reached the failure in 6 of 20 runs. The paragraph was written after the failure was
-  known, so write your own and test it on a planted pull request and a clean one.
+  in a review subagent's file reached the failure in 6 of 20 runs. As the first two items of that agent's report
+  format, it reached it in 9 of 10 runs on Sonnet and 2 of 10 on Haiku: a subagent follows its report format before
+  its method section, so a step that has to happen goes in the report format. The paragraph was written after the
+  failure was known, so write your own and test it on a planted pull request and a clean one.
 - **The small tier is a first pass, never the only reviewer.** Same test, diff only: Haiku 5.5 asked for changes on
   the clean pull requests in 10 of 10 runs, and GPT Luna called valid T-SQL invalid in 4 of 5.
 - **One reviewer's "request changes" is a claim.** Same test: Opus held the clean pull requests in 7 of 10 runs

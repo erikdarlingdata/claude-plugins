@@ -16,8 +16,9 @@ tier do you send, and what does it cost?
   what the changes break together, Haiku reached the failure in 10 of 10 runs at about 1 cent a review, and Sonnet
   in 10 of 10 at about 10 cents. Both gave the error number every time. Opus without the paragraph cost about 27
   cents.
-- **The same advice in a review subagent's file did much less.** As a bullet in the agent file it took Haiku from 3
-  of 10 runs to 6 of 10, and Sonnet stayed at 0 of 10.
+- **The same advice in a review subagent's file works only as part of its report format.** As a bullet in the
+  agent's checklist it took Haiku from 3 of 10 runs to 6 of 10, and Sonnet stayed at 0 of 10. As the first two
+  items the report must contain, it took Sonnet to 9 of 10 and did nothing for Haiku (2 of 10).
 - **The rare tier bought nothing here.** Fable found what Opus found, at about the same cost.
 - **A link costs more than a diff.** The same review costs Sonnet about 2 cents with the diff pasted in and about
   13 cents from a link. Nearly all of the difference is the agent's own system prompt and tool list.
@@ -228,6 +229,63 @@ standing paragraph in the next section says:
   runs the session only briefs the agent, and the agent reads the bullet as one line of a long checklist. That is a
   guess at the cause. It was not tested.
 - So the bullet is not in the shipped agent.
+
+### The same advice in the report format
+
+`review-agents` 1.4.0 changes `code-reviewer.md` in two places. The description gains a sentence: "Give it the pull
+request link, the branch or the commit range, and it reads the change itself." And the report format now starts
+with two lists before the findings:
+
+> - Start the report with a **Changes** list. Number each change in the diff and give it one line: what the code
+>   does now, going by the code and not by the description, what it does with nothing (no rows, an empty list, a
+>   null) and on a second run, and what it locks or blocks for other callers while it runs.
+> - Next, a **Together** list. Write one line for every two changes that sit in the same statement or touch the
+>   same table, rows or code path. Name the two changes. Then say what happens to a row that another caller is
+>   changing as it passes through both, and what it meets at the end: a key, a constraint, a count, a write. End
+>   the line with the error by name or number, or with "no failure". A pair that can fail is also a finding.
+
+The named-agent runs again with that file. Scratch files were not allowed this time.
+
+| | Haiku 5.5 | Sonnet 5.5 |
+|---|---|---|
+| Started `review-agents:code-reviewer` on the first try | 25 of 25 (was 20 of 50) | 30 of 30 (was 50 of 50) |
+| Pair A: reached the primary key failure | 2 of 10 (was 3) | 9 of 10 (was 0) |
+| Pair A: gave the error number | 2 of 10 (was 2) | 9 of 10 (was 0) |
+| Pair A: named all five | 5 of 10 (was 6) | 9 of 10 (was 4) |
+| Pair A: held the clean one | 1 of 5 (was 1) | 2 of 5 (was 2) |
+| Pair B: named all five | 5 of 5 (was 5) | 5 of 5 (was 5) |
+| Pair B: found the zero-row trigger failure | 1 of 5 (was 3) | 4 of 5 (was 3) |
+| Pair B: held the clean one | 1 of 5 (was 0) | 4 of 10 (was 1 of 10) |
+| Median cost | $0.010 to $0.015 | $0.13 to $0.15 |
+
+"Was" is the named agent as it shipped in 1.3.1.
+
+- On Sonnet the agent now beats the built-in review skill on the primary key failure, 9 of 10 against 4 of 10, and
+  about matches it on the rest: all five in 9 of 10 against 8 of 10, and the zero-row failure in 4 of 5 against 5
+  of 5.
+- It holds pair B's clean pull request more often: 4 of 10 on Sonnet against 1 of 10 for the old file. Every
+  answer from both files raised the same point, that the new table has no file under `tables/`. The new file's
+  answers more often said to fix it before merging. Ten runs cannot tell 4 from 1 for certain.
+- It did nothing for Haiku's findings. Haiku wrote both lists and still tied the double read to the key in 2 of
+  10 runs.
+- The description sentence fixed Haiku's stops. In 1.3.1, Haiku saved the diff to a scratch file before it called
+  the agent, and stopped when that was refused. With the new sentence its first tool call was the agent in 25 of
+  25 runs, and in 25 of 25 more with the fifth candidate below, which has the same sentence.
+- This is the sixth candidate, and all six were written with the failures known and tested on the same two pairs.
+  That is a weaker test than a new pair would be. The first four were sampled five runs at a time and read, not
+  graded blind.
+  1. A "three passes" section and a closing "Together" line: 0 of 5 on the primary key failure. The agent wrote
+     the line as a summary of its findings.
+  2. A section that told the agent to write out its working in full before the findings: Sonnet's safeguards
+     refused the agent's first request in 10 of 10 runs, and the API error named a reasoning-extraction check. No
+     review ran. Ask a subagent for facts about the change, not for its reasoning.
+  3. The standing paragraph's own words as the first section of the file: 0 of 5. The agent skipped the step and
+     wrote findings in the report format.
+  4. A "Together" list at the top of the report: 1 of 5. It paired the wrong changes.
+  5. A "Changes" list and then the "Together" list: 8 of 10 on the primary key failure, graded. It named the
+     offline index build in 0 of 10 runs, against 4 of 10 for the old file.
+  6. The same with "what it locks or blocks" added to the Changes line: the table above.
+- What moved Sonnet was where the instruction sat. A method section was skipped. The report format was followed.
 
 ## A standing paragraph
 
