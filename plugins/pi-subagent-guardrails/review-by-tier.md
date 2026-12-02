@@ -215,7 +215,7 @@ result and how it is wrong. The planted pull request again, ten runs a cell:
 | Median cost | $0.016 | $0.017 | $0.20 | $0.20 |
 
 - Sonnet lost nothing. Four of its runs tied the second read to the row moving in the new index, three of them
-  plainly and one loosely. No 1.1.2 run did.
+  plainly and one loosely. No Sonnet run on 1.1.2 did.
 - Haiku gave the error number less often. Its other two hits named the error by its message text. Ten runs cannot
   tell 2 of 10 from 5 of 10 for certain.
 - The clean pull request was not run again with 1.1.3.
