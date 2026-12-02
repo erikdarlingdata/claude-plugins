@@ -10,7 +10,7 @@ Claude Code runs them as `review-agents:code-reviewer`, `review-agents:code-simp
 
 | Agent | What it does | Tools |
 | --- | --- | --- |
-| `code-reviewer` | Reviews a change for correctness, boundary edge cases, naming and dead code. Also checks it against the spec and for a helper that already exists. Its report starts with what each change does and what each pair of changes does together. | Read, Grep, Glob, Bash |
+| `code-reviewer` | Reviews a change for correctness, boundary edge cases, naming and dead code. Also checks it against the spec and for a helper that already exists. Its report starts with what each change does and what each pair of changes does together. Measured on SQL pull requests, this helped Sonnet find failures that take several changes at once and showed no clear gain on Haiku. | Read, Grep, Glob, Bash |
 | `code-simplifier` | Finds dead code, one-caller helpers, defensive bloat and shims. Reports only until you say "apply these". | Read, Grep, Glob, Edit |
 | `security-reviewer` | Looks for secrets, untrusted input reaching a dangerous sink, auth gaps, weak crypto and fail-open catches. Has sections for T-SQL, web and agent tools. | Read, Grep, Glob, Bash |
 | `ux-reviewer` | Reviews a UI change from the user's side: flows, error messages, empty states, keyboard use, accessibility, discoverability and friction. Leaves color, spacing and typography to a visual design review. | Read, Grep, Glob, Bash |
