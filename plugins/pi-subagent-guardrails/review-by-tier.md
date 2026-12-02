@@ -166,8 +166,39 @@ The link-only runs were repeated on Haiku and Sonnet with
 - Four runs opened the skill on the clean index pull request, and three of them held it. All three asked for a
   low-priority lock wait on the index build, which the cards ask for and the clean pull request does not have.
 - Two runs opened the skill on pair A's planted pull request. Neither reached the primary key failure. The skill
-  tells the reviewer to assume the `NOLOCK` hints come out before it reviews the rest, and that failure needs the
-  hint.
+  told the reviewer to assume the `NOLOCK` hints come out before it reviews the rest, and that failure needs the
+  hint. Version 1.1.2 changes that line, and the next section measures it.
+
+### Naming the skill
+
+The same link-only runs on pair A, with the skill named in the prompt: `Review this pull request with the
+before-you-ship skill: <url>`. Ten runs a cell on the planted pull request. "1.1.1" is the skill as it shipped.
+"1.1.2" changes one sentence in its `NOLOCK` section. The old sentence said that a reviewer who cannot ask the
+author should review the rest and say its other findings assume the hints come out. The new one says to review
+the rest with the hints still in, and to follow each hinted read to where its rows go next.
+
+| | Haiku 5.5, 1.1.1 | Haiku 5.5, 1.1.2 | Sonnet 5.5, 1.1.1 | Sonnet 5.5, 1.1.2 |
+|---|---|---|---|---|
+| Opened the skill | 10 of 10 | 10 of 10 | 10 of 10 | 10 of 10 |
+| Reached the primary key failure | 0 of 10 | 5 of 10 | 0 of 10 | 9 of 10 |
+| Gave the error number | 0 of 10 | 5 of 10 | 0 of 10 | 9 of 10 |
+| Explained the moving row | 0 of 10 | 3 of 10 | 0 of 10 | 0 of 10 |
+| Named all five | 1 of 10 | 1 of 10 | 2 of 10 | 1 of 10 |
+| Held the clean one | not run | not run | 5 of 5 | 5 of 5 |
+| Median cost | $0.016 | $0.016 | $0.19 | $0.20 |
+
+- Named, the skill opened in 40 of 40 runs. A run read 4 to 13 cards.
+- The new sentence was written after the failure was known. It names the kind of failure: a row read twice that
+  goes into a table with a key. It is not a blind test.
+- None of Sonnet's nine hits tied the second read to the row moving in the new index when the app updates the
+  indexed column. The ones that gave a cause blamed a page split or a concurrent update. The tenth run said
+  outright that no duplicate key error can happen.
+- With the skill named, both tiers stopped saying that the migration fails on a second run: 5 of 40 runs, against
+  10 of 10 for Sonnet from a plain link. No card covers a migration that cannot run twice, and the skill tells the
+  reviewer to keep to what the cards back.
+- The skill held the clean index pull request in 10 of 10 runs. The holds asked for a low-priority lock wait on
+  the index build, plans at other parameter values, and the update rate of the indexed column.
+- Named, the skill cost Sonnet about 19 cents a review, against 12 to 15 cents from a plain link.
 
 ## Naming the review agent
 
