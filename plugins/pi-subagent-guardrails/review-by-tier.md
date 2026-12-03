@@ -342,23 +342,26 @@ The named-agent runs again with that file. Scratch files were not allowed this t
 
 `review-agents` 1.4.1 changes one bullet of that report format. 1.4.0 said to put nothing before the Changes list.
 It also said to answer a good change in one sentence and stop. A reviewer could not do both. 1.4.1 says the
-sentence goes after the Together list. The named-agent runs again on pair A and on pair B's clean pull request:
+sentence goes after the Together list. The named-agent runs again:
 
 | | Haiku 5.5, 1.4.0 | Haiku 5.5, 1.4.1 | Sonnet 5.5, 1.4.0 | Sonnet 5.5, 1.4.1 |
 |---|---|---|---|---|
-| Started `review-agents:code-reviewer` on the first try | 25 of 25 | 20 of 20 | 30 of 30 | 25 of 25 |
+| Started `review-agents:code-reviewer` on the first try | 25 of 25 | 25 of 25 | 30 of 30 | 30 of 30 |
 | Pair A: reached the primary key failure | 2 of 10 | 5 of 10 | 9 of 10 | 9 of 10 |
 | Pair A: gave the error number | 2 of 10 | 5 of 10 | 9 of 10 | 9 of 10 |
 | Pair A: named all five | 5 of 10 | 8 of 10 | 9 of 10 | 9 of 10 |
 | Pair A: held the clean one | 1 of 5 | 1 of 5 | 2 of 5 | 1 of 5 |
+| Pair B: named all five | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| Pair B: found the zero-row trigger failure | 1 of 5 | 3 of 5 | 4 of 5 | 5 of 5 |
 | Pair B: held the clean one | 1 of 5 | 2 of 5 | 4 of 10 | 3 of 10 |
-| Median cost | $0.010 to $0.015 | $0.010 to $0.012 | $0.13 to $0.15 | $0.13 |
+| Median cost | $0.010 to $0.015 | $0.010 to $0.015 | $0.13 to $0.15 | $0.13 to $0.15 |
 
 - Nothing moved on Sonnet.
 - Haiku reached the primary key failure in 5 of 10 runs, against 2 of 10 with 1.4.0. The only change was a clause
   about clean pull requests, so read this as what ten runs of one reviewer can do from one set to the next. Over
   both versions the report format gave Haiku 7 of 20, against 3 of 10 for the 1.3.1 file.
-- Pair B's planted pull request was not run again with 1.4.1.
+- On pair B's planted pull request both tiers named all five again. Haiku found the zero-row trigger failure in 3
+  of 5 runs, against 1 of 5 with 1.4.0 and 3 of 5 with 1.3.1. Five runs cannot tell those apart.
 - What moved Sonnet was where the instruction sat. A method section was skipped. The report format was followed.
 
 ## A standing paragraph
