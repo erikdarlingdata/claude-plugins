@@ -84,7 +84,10 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   four of those pull requests the default tier listed a real blocker as checked and clean (the effort rule below).
   The top tier holds clean work more often (7 of 10 against Sonnet's 5 of 10 in the same test), and a severity floor
   (section 3) handles that. A missed blocker has no such fix. The default or small tier can take a first pass for
-  known patterns, never the only one.
+  known patterns, never the only one. One review pass is not the gate at any tier. On one real 3,400-line pull
+  request, read-only reviews found 7 to 9 of the 30 chances at six problems that were fixed later, with no gain for
+  the top tier, and 10 of 15 reviews called one of the six checked and correct
+  ([`review-by-tier.md`](review-by-tier.md#a-real-pull-request)).
 - **A standing line helps, but it does not replace the bigger model.** The paragraph in this test was written after
   the failure was known, and tested on the same pull request. It shows that a line can steer a model to a known
   failure, not that it finds the next one. Same test, link-only prompt, with one paragraph in the reviewing

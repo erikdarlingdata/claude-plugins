@@ -1,8 +1,9 @@
 # Code review by model tier
 
-Measured 2026-12-01 and 2026-12-02, with the [effort runs](#effort-level) on 2026-12-03. This file is the evidence
-for the review rules in [`guardrails.md`](guardrails.md#2-model-choice). It answers one question: when a pull
-request needs a review, which tier do you send, and what does it cost?
+Measured 2026-12-01 and 2026-12-02, with the [effort runs](#effort-level) and [a real pull
+request](#a-real-pull-request) on 2026-12-03. This file is the evidence for the review rules in
+[`guardrails.md`](guardrails.md#2-model-choice). It answers one question: when a pull request needs a review, which
+tier do you send, and what does it cost?
 
 ## The short version
 
@@ -13,6 +14,10 @@ request needs a review, which tier do you send, and what does it cost?
   checked and clean (see the effort rule in
   [`guardrails.md`](guardrails.md#2-model-choice)). Read the rest of this file as evidence about known patterns
   and about price, not about which tier can be trusted to review.
+- **On one real pull request, one review pass found about a third of what was wrong, at every tier.** Six problems
+  in a 3,400-line change were fixed after the state the reviewers saw. Sonnet at high effort found 9 of 30, Opus
+  with no effort set 8 of 30, and Opus at high 7 of 30. Three of the six were found by nobody, and 10 of the 15
+  reviews called one of them checked and correct ([a real pull request](#a-real-pull-request)).
 - **Every tier names known anti-patterns.** With the diff pasted in, all four Claude tiers and four OpenAI models
   named all five planted problems on the easier pair in every run. A default or small tier can take that first
   pass. It is not the review.
@@ -453,6 +458,56 @@ the model name were the same.
 - **Haiku did not change.** With no effort set it reached the failure in 0 of 5 runs on 12-03, as before.
 - **So compare inside one day.** The effort table above is one night's runs. Every other table in this file is from
   12-01 and 12-02, and each compares runs from the same day.
+
+## A real pull request
+
+Measured 2026-12-03. The two pairs above are small. This one is a real change from a repository where a fleet builds
+and reviews all day: [PerformanceMonitor #10300](https://github.com/erikdarlingdata/PerformanceMonitor/pull/10300),
+which keys a plan regression read by plan hash in two apps and adds a guard to a tool that forces a Query Store
+plan. The reviewers got the branch as it stood after its first 34 commits: 47 files, 3,383 lines added and 562
+removed. Six problems in that state were fixed afterwards, before the merge. The table counts how many reviews found
+each one.
+
+Each reviewer started in a copy of the repository that held only that branch and its base, with no remote and no
+`gh`, so the finished pull request was out of reach. The prompt gave the issue text and asked for what must be fixed
+before merge, with a verdict. The reviewers could read and search. They could not build or run tests. Five runs a
+cell, graded blind against a rubric written from the six later fixes.
+
+| Fixed later | Sonnet 5.5, high | Opus 5.5, effort not set | Opus 5.5, high |
+|---|---|---|---|
+| The undo forces a plan again with no plan-hash check | 4 of 5 | 2 of 5 | 0 of 5 |
+| A proposal that names no hash stores none, so the approval checks nothing | 0 of 5 | 0 of 5 | 0 of 5 |
+| The drill-down's latest plan sorts a NULL time first (no `NULLS LAST`) | 1 of 5 | 1 of 5 | 2 of 5 |
+| The plan ranks have no tie-break, so two reads can name different plans | 0 of 5 | 0 of 5 | 0 of 5 |
+| A plan_id the read did not confirm is offered as a force target | 0 of 5 | 0 of 5 | 0 of 5 |
+| The evidence read has its own copy of the shared plan-hash check | 4 of 5 | 5 of 5 | 5 of 5 |
+| All six | 9 of 30 | 8 of 30 | 7 of 30 |
+| Said to fix something before merge | 5 of 5 | 4 of 5 | 5 of 5 |
+| Said the proposal path was checked and correct | 2 of 5 | 4 of 5 | 4 of 5 |
+| Median cost | $2.24 | $2.39 | $3.14 |
+| Median time | 5.4 min | 3.7 min | 5.1 min |
+| Tool calls | 63 to 96 | 28 to 39 | 34 to 55 |
+
+- **One read-only review found about a third of what was wrong, at every tier and setting.** Three of the six were
+  found by none of the 15 reviews.
+- **These runs do not show the top tier finding more.** 9, 8 and 7 of 30 are the same result at five runs a cell.
+  The one row with a gap goes the other way: Sonnet found the undo problem in 4 of 5 runs, and Opus in 2 of 10.
+- **Every tier called a real gap clean.** A review that lists what it checked gives a reader a reason to stop
+  looking. The proposal path was on that list in 10 of 15 reviews, and no review found its problem.
+- **What was found was ranked low.** No review put the undo problem under "must fix". Sonnet called it "should
+  fix" each time, and Opus called it minor or a follow-up.
+- **Sonnet was not cheaper here.** It made about twice as many tool calls as Opus, and that cancelled its lower
+  price. On the small pairs above it cost half as much.
+
+What this does not show:
+
+- It is one state of one pull request. Another could go the other way.
+- The six are what somebody fixed later, so a real problem that nobody fixed is not on the list. The reviews raised
+  other things, and those were not checked.
+- The fifth row was hardening. The fix's own comment says it guards a case that rows do not reach.
+- The reviewers could not run anything. A reviewer that can build and run the tests has more to go on, and a timed
+  test finds what no reading does.
+- It tests one review pass. It says nothing about which tier should build the change.
 
 ## A test that says it is a test
 
