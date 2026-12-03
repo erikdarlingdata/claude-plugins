@@ -18,6 +18,10 @@ tier do you send, and what does it cost?
   in a 3,400-line change were fixed after the state the reviewers saw. Sonnet at high effort found 9 of 30, Opus
   with no effort set 8 of 30, and Opus at high 7 of 30. Three of the six were found by nobody, and 10 of the 15
   reviews called one of them checked and correct ([a real pull request](#a-real-pull-request)).
+- **A second vendor found what a higher tier did not.** On the same pull request, the two problems no Claude
+  review found were found by GPT-6.2 Sol and Astra in about a minute a review, and one of them by Gemini 4 Neon.
+  None of those found the one Sonnet found most. Five of the six were found by some model, and no review found
+  more than three.
 - **Every tier names known anti-patterns.** With the diff pasted in, all four Claude tiers and four OpenAI models
   named all five planted problems on the easier pair in every run. A default or small tier can take that first
   pass. It is not the review.
@@ -499,6 +503,38 @@ cell, graded blind against a rubric written from the six later fixes.
 - **Sonnet was not cheaper here.** It made about twice as many tool calls as Opus, and that cancelled its lower
   price. On the small pairs above it cost half as much.
 
+### Other vendors on the same pull request
+
+The same state, prompt and rubric, through OpenAI's Codex CLI (read-only sandbox, web search off) and Google's
+Antigravity CLI (a hook that allows read-only git, search and file reads). Neither could reach GitHub. Gemini 4
+Hydrogen has two runs, because the account's quota ran out.
+
+| Fixed later | GPT-6.2 Sol | GPT-6.2 Astra | Gemini 4 Neon (High) | Gemini 4 Hydrogen (High) |
+|---|---|---|---|---|
+| The undo forces a plan again with no plan-hash check | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 2 |
+| A proposal that names no hash stores none, so the approval checks nothing | 2 of 5 | 1 of 5 | 2 of 5 | 0 of 2 |
+| The drill-down's latest plan sorts a NULL time first (no `NULLS LAST`) | 0 of 5 | 0 of 5 | 1 of 5 | 0 of 2 |
+| The plan ranks have no tie-break, so two reads can name different plans | 2 of 5 | 4 of 5 | 0 of 5 | 0 of 2 |
+| A plan_id the read did not confirm is offered as a force target | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 2 |
+| The evidence read has its own copy of the shared plan-hash check | 0 of 5 | 1 of 5 | 5 of 5 | 2 of 2 |
+| All six | 4 of 30 | 6 of 30 | 8 of 30 | 2 of 12 |
+| Said to fix something before merge | 5 of 5 | 5 of 5 | 5 of 5 | 0 of 2 |
+| Said the proposal path was checked and correct | 0 of 5 | 0 of 5 | 0 of 5 | 1 of 2 |
+| Median time | 68 s | 82 s | 17 min | 11 min |
+| Tool calls | 8 to 13 | 8 to 15 | 91 to 101 | 122 and 123 |
+| Output tokens | about 2,000 | about 2,800 | about 61,000 | about 53,000 |
+
+- **Each vendor found different problems.** The two that no Claude review found, the proposal with no stored hash
+  and the missing tie-break, were found by the OpenAI models, and Gemini 4 Neon found the first one too. No other
+  vendor found the undo problem, which Sonnet found in 4 of 5 runs.
+- **A second vendor added more than a higher tier did.** Opus found nothing that Sonnet did not. Across the 32
+  reviews from three vendors, five of the six were found by somebody. The hardening one was found by nobody.
+- **No single review found more than three of the six.**
+- **The OpenAI passes were short.** About a minute, a dozen commands and 1,800 to 3,400 output tokens, against 3 to
+  7 minutes for Claude and 12 to 19 for Gemini 4 Neon. They found fewer of the six in total, and the two they
+  found were the ones the longer passes missed.
+- **Both Gemini 4 Hydrogen runs said to merge.**
+
 What this does not show:
 
 - It is one state of one pull request. Another could go the other way.
@@ -508,6 +544,9 @@ What this does not show:
 - The reviewers could not run anything. A reviewer that can build and run the tests has more to go on, and a timed
   test finds what no reading does.
 - It tests one review pass. It says nothing about which tier should build the change.
+- The harnesses differ between vendors. The hook on the Gemini runs also refused 21 of the 722 calls in the seven
+  finished runs that it should have allowed: commands joined with `&&`, and reads of the tool's own saved copy of
+  a long command output.
 
 ## A test that says it is a test
 
