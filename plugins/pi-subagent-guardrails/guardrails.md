@@ -57,8 +57,8 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 
 | Tier | pi (OpenRouter) | Claude Code | Use for |
 |---|---|---|---|
-| **default** | `openrouter/~anthropic/claude-sonnet-latest` | `sonnet` | Mechanical or narrow work: a one-file fix, a grep-driven audit, a flake investigation, recon, verification. |
-| **top** | `openrouter/~anthropic/claude-opus-latest` | `opus` | Design, security review, or hard debugging only. Name which one in the brief. |
+| **default** | `openrouter/~anthropic/claude-sonnet-latest` | `sonnet` | Building from a clear brief: a one-file fix, a grep-driven audit, a flake investigation, recon. The top tier or a real test checks its work. |
+| **top** | `openrouter/~anthropic/claude-opus-latest` | `opus` | Review and verification of any change before it merges, design, security review, and hard debugging. Name which one in the brief. |
 | small | `openrouter/~openai/gpt-luna-latest` | `haiku` | Pure lookups, and text-only edits such as docs (never a build or a test run). (GPT Luna is about 20× cheaper than the default. Use Haiku instead if your provider allows it.) |
 | rare | `openrouter/~anthropic/claude-fable-latest`, or Opus if your provider blocks it | `fable` (Fable 5) | Only these three, named in the brief: a tie-break on a tier-1 security or design PR when Opus review rounds conflict; the validator in a design crew; a short, high-judgment coordinator session. Never a worker, a routine reviewer, or a long-running coordinator. About 2.5× the top tier and 5× the default per token. |
 
@@ -67,27 +67,33 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   planner and reviewer are top; scout and worker are default.
 - On pi, a child on any model outside the watchdog's `models.allowed` list (the tiers you use) is **hard-stopped** as
   soon as it starts.
-- A worker escalates to top only for one of the three top-tier reasons, named in its brief.
+- A worker escalates to top only for one of the top-tier reasons, named in its brief.
 - **The small tier never builds or runs tests.** Measured 2026-11-28 on one fleet: text-only Haiku 5.5 lanes cost about a thirtieth of a
   default-tier lane. All 4 landed. Two others also built and ran a test. Both came close to or went
   past the 100k-token price step. One failed and needed a default-tier redo and a second review round. A brief that
   builds or tests goes to the default tier.
-- **Review is default-tier work until the changes have to be reasoned about together.** Measured 2026-12-02 on two
-  planted SQL pull requests with clean controls, five or ten runs a cell
-  ([`review-by-tier.md`](review-by-tier.md)). Every tier named the planted anti-patterns, the small tier included.
-  Without help, only the top tier found a failure that takes three of the changes at once every time: Opus in 10 of
-  10 runs, Sonnet in 4 of 15, Haiku in 0 of 15. The rare tier found what the top tier found, at about the same
-  cost. A brief that sends the top tier to a review names what has to be reasoned about together: a migration and
-  the code that depends on it, a hint and a constraint, two writers.
-- **Try a standing line before a bigger model.** Same test, link-only prompt, with one paragraph in the reviewing
+- **Review is top-tier work.** A review exists to find what nobody listed, and you cannot know before the review
+  whether the changes have to be reasoned about together. Measured 2026-12-02 on two planted SQL pull requests with
+  clean controls, five or ten runs a cell ([`review-by-tier.md`](review-by-tier.md)). Every tier named the planted
+  anti-patterns, the small tier included. Without help, only the top tier found a failure that takes three of the
+  changes at once every time: Opus in 10 of 10 runs, Sonnet in 4 of 15, Haiku in 0 of 15. The rare tier found what
+  the top tier found, at about the same cost. That test is one easy pull request, and the one thing that set the
+  tiers apart was the failure nobody planted. On real work the same day, default-tier reviews ran for 10 hours, and
+  in a blind comparison on four of those pull requests the default tier listed a real blocker as checked and clean
+  (the effort rule below). The top tier holds clean work more
+  often (7 of 10 against Sonnet's 5 of 10 in the same test), and a severity floor (section 3) handles that. A missed
+  blocker has no such fix. The default or small tier can take a first pass for known patterns, never the only one.
+- **A standing line helps, but it does not replace the bigger model.** The paragraph in this test was written after
+  the failure was known, and tested on the same pull request. It shows that a line can steer a model to a known
+  failure, not that it finds the next one. Same test, link-only prompt, with one paragraph in the reviewing
   session's own system prompt that says to work out what the changes break together: Haiku reached that failure in
   10 of 10 runs at about 1 cent a review, and Sonnet in 10 of 10 at about 10 cents. Opus without the paragraph cost
   about 27 cents. Put the line where the session that does the review reads it. The same advice as one more bullet
   in a review subagent's file reached the failure in 6 of 20 runs. As the first two items of that agent's report
   format, it reached it in 18 of 20 runs on Sonnet and 7 of 20 on Haiku: on Sonnet a subagent followed its report
   format and skipped its method section, so a step that has to happen goes in the report format. Haiku had 3 of 10
-  before, so it showed no clear gain. The paragraph was written after the failure was known, so write your own and
-  test it on a planted pull request and a clean one.
+  before, so it showed no clear gain. Write your own line, and test it on a planted failure it was not written for and
+  on a clean pull request.
 - **The small tier is a first pass, never the only reviewer.** Same test, diff only: Haiku 5.5 asked for changes on
   the clean pull requests in 10 of 10 runs, and GPT Luna called valid T-SQL invalid in 4 of 5.
 - **One reviewer's "request changes" is a claim.** Same test: Opus held the clean pull requests in 7 of 10 runs

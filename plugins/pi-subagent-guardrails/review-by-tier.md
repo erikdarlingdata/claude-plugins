@@ -6,16 +6,24 @@ tier do you send, and what does it cost?
 
 ## The short version
 
+- **This test is too easy to pick a reviewer.** Its planted problems are ones every tier names, so on those the
+  only difference it can show is price. The one thing it found that nobody planted is the one thing that set the
+  tiers apart, and only the top tier found it every time. On real work, one fleet ran its reviews on the default
+  tier for a day. In a blind comparison on four of its pull requests, the default tier listed a real blocker as
+  checked and clean (see the effort rule in
+  [`guardrails.md`](guardrails.md#2-model-choice)). Read the rest of this file as evidence about known patterns
+  and about price, not about which tier can be trusted to review.
 - **Every tier names known anti-patterns.** With the diff pasted in, all four Claude tiers and four OpenAI models
-  named all five planted problems on the easier pair in every run. That is default-tier work, and the small tier
-  can do it too.
+  named all five planted problems on the easier pair in every run. A default or small tier can take that first
+  pass. It is not the review.
 - **Without help, only the top tier found the failure that takes several changes at once every time.** Opus reached
   it in 10 of 10 runs. Sonnet reached it in 4 of 15 and never gave the error or the cause. Haiku reached it in 0 of
-  15. That is the case for the top tier, and it is the only one this test found.
-- **One standing paragraph closed that gap.** With a paragraph in the session's system prompt that says to work out
-  what the changes break together, Haiku reached the failure in 10 of 10 runs at about 1 cent a review, and Sonnet
-  in 10 of 10 at about 10 cents. Both gave the error number every time. Opus without the paragraph cost about 27
-  cents.
+  15. That is the case for the top tier, and finding what nobody listed is what a review is for.
+- **One standing paragraph closed that gap on this pull request.** With a paragraph in the session's system prompt
+  that says to work out what the changes break together, Haiku reached the failure in 10 of 10 runs at about 1
+  cent a review, and Sonnet in 10 of 10 at about 10 cents. Both gave the error number every time. Opus without the
+  paragraph cost about 27 cents. The paragraph was written after the failure was known, so this shows a line can
+  steer a model to a known failure. It does not show the line finds the next one.
 - **On Sonnet, the same advice in a review subagent's file works only as part of its report format.** As a bullet
   in the agent's checklist it left Sonnet at 0 of 10. Haiku went from 3 of 10 runs to 6 of 10, which ten runs
   cannot tell apart for certain. As the first two items the report must contain, it took Sonnet to 9 of 10 in two
