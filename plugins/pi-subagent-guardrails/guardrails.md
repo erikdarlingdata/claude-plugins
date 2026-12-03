@@ -104,6 +104,18 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   tests with clean controls, Opus approved the clean ones in 9 of 10 runs. In a repository that said nothing, it
   approved 0 of 10. Before you test a reviewer, read what it can read: the repository name, the README, commit
   messages and folder names.
+- **Set the effort level on each dispatch, and never use max effort for a lane or a routine review.** Use `low`
+  for recon and lookups, `medium` for a normal code lane, and `high` for a hard debug or a routine review. Measured
+  2026-12-02 on one fleet (Claude Code, one coordinator, about 10 hours): the coordinator ran about 106 build lanes
+  and 73 reviews on the default tier at effort max. Each review agent wrote 164k output tokens and cost $4.40 at
+  list price, on average. A top-tier review at default effort on the same day averaged 41k and $2.60. Of
+  the 16 issues in that batch, 2 merged or closed. In a blind comparison on the same four pull request states, with
+  the same briefs, default-tier max reviews cost less than top-tier reviews ($6.83 against $10.12 for the four) but
+  found 5 of 8 known findings to the top tier's 6, and listed a real blocker as checked and clean. More effort made
+  the default tier write more. It did not make it find what the top tier found.
+- **Count subagent spend at list price, with closed issues per day.** A plan or credit that does not count one model
+  hides that model's spend. On the day above, about $1,180 of default-tier subagent spend at list showed as zero
+  against the credit. Check list dollars and closures before you call a model "free".
 - Interactive coordinator sessions choose their own model. The policy governs the children they spawn.
 - Price context (OpenRouter, 2026-09-23, per M tokens in/out): Opus 5.5 $4/$20; Sonnet 5 $2/$10; GPT Sol $2/$10;
   GPT Luna $0.10/$0.50; Fable and GPT Astra $10/$50; Haiku 5.5 $0.10/$0.50 ($0.50/$2.50 when a
@@ -142,6 +154,18 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   appending forever.
 - **At most 2 adversarial review rounds per PR.** Reviewer agents and multi-model validation calls (`fusion_validate`)
   both count. A third-round finding lands only if it is High, and then as a follow-up issue, not a third round.
+- **A review gate needs a severity floor, not "clean".** A blind reviewer at high effort finds something in every
+  state. On the fleet above, a gate that reviewed after every fix, with no limit on rounds, took six pull requests
+  to 6 to 28 rounds each, and none merged in 12 hours. The operator then set this rule: with no blocker and no
+  should-fix that a user can reach, the pull request is ready, and test and doc findings go in with the push. The
+  first pull request under that rule merged 7 minutes later.
+- **After 3 fix rounds with no merge, review the design before round 4.** Same fleet: one issue took 10 rounds of
+  key and shape changes before a design review named the structural cause.
+- **For a performance fix, run the first timed test before round 2.** Same fleet: one lane ran 8 rounds on
+  correctness before its first timed test showed the change made the write slower (1.36x the time).
+- **"Checked and clean" counts only with the test run that shows it.** Same fleet: a reviewer listed a guard-test
+  failure under checked and clean, and CI caught it. Running every test that reads the touched files would have
+  caught it with no review.
 - **A review that returns nothing, or errors, counts as not run, never as clean.** A finding already settled (fixed, or contested and ruled on) stays settled in later rounds unless new code changes it.
 
 ## 4. Session length
