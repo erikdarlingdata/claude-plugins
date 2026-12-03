@@ -89,7 +89,9 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   the top tier, and 10 of 15 reviews called one of the six checked and correct
   ([`review-by-tier.md`](review-by-tier.md#a-real-pull-request)). On that pull request a second vendor added more
   than a higher tier: OpenAI models found the two problems that no Claude review found, in about a minute a review,
-  and missed the one Sonnet found most.
+  and missed the one Sonnet found most. Tell the reviewer to find the code the diff does not touch that does the
+  same job as the code the change guards, and to check whether each place needs the same fix: with that sentence
+  Opus found a problem in untouched code in 8 of 10 runs, up from 2 of 10.
 - **A standing line helps, but it does not replace the bigger model.** The paragraph in this test was written after
   the failure was known, and tested on the same pull request. It shows that a line can steer a model to a known
   failure, not that it finds the next one. Same test, link-only prompt, with one paragraph in the reviewing

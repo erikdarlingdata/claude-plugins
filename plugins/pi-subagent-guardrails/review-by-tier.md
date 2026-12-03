@@ -22,6 +22,10 @@ tier do you send, and what does it cost?
   review found were found by GPT-6.2 Sol and Astra in about a minute a review, and one of them by Gemini 4 Neon.
   None of those found the one Sonnet found most. Five of the six were found by some model, and no review found
   more than three.
+- **One sentence closed the gap between Sonnet and Opus on that pull request.** The problem Sonnet found and Opus
+  missed was in code the diff did not touch. Told to find the untouched code that does the same job as the code
+  the change guards, Opus found it in 8 of 10 runs, up from 2 of 10
+  ([one more sentence](#one-more-sentence-in-the-prompt)).
 - **Every tier names known anti-patterns.** With the diff pasted in, all four Claude tiers and four OpenAI models
   named all five planted problems on the easier pair in every run. A default or small tier can take that first
   pass. It is not the review.
@@ -507,33 +511,65 @@ cell, graded blind against a rubric written from the six later fixes.
 
 The same state, prompt and rubric, through OpenAI's Codex CLI (read-only sandbox, web search off) and Google's
 Antigravity CLI (a hook that allows read-only git, search and file reads). Neither could reach GitHub. Gemini 4
-Hydrogen has two runs, because the account's quota ran out.
+Hydrogen's last three runs were made later the same day, after the account's quota ran out.
 
 | Fixed later | GPT-6.2 Sol | GPT-6.2 Astra | Gemini 4 Neon (High) | Gemini 4 Hydrogen (High) |
 |---|---|---|---|---|
-| The undo forces a plan again with no plan-hash check | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 2 |
-| A proposal that names no hash stores none, so the approval checks nothing | 2 of 5 | 1 of 5 | 2 of 5 | 0 of 2 |
-| The drill-down's latest plan sorts a NULL time first (no `NULLS LAST`) | 0 of 5 | 0 of 5 | 1 of 5 | 0 of 2 |
-| The plan ranks have no tie-break, so two reads can name different plans | 2 of 5 | 4 of 5 | 0 of 5 | 0 of 2 |
-| A plan_id the read did not confirm is offered as a force target | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 2 |
-| The evidence read has its own copy of the shared plan-hash check | 0 of 5 | 1 of 5 | 5 of 5 | 2 of 2 |
-| All six | 4 of 30 | 6 of 30 | 8 of 30 | 2 of 12 |
-| Said to fix something before merge | 5 of 5 | 5 of 5 | 5 of 5 | 0 of 2 |
-| Said the proposal path was checked and correct | 0 of 5 | 0 of 5 | 0 of 5 | 1 of 2 |
-| Median time | 68 s | 82 s | 17 min | 11 min |
-| Tool calls | 8 to 13 | 8 to 15 | 91 to 101 | 122 and 123 |
-| Output tokens | about 2,000 | about 2,800 | about 61,000 | about 53,000 |
+| The undo forces a plan again with no plan-hash check | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| A proposal that names no hash stores none, so the approval checks nothing | 2 of 5 | 1 of 5 | 2 of 5 | 0 of 5 |
+| The drill-down's latest plan sorts a NULL time first (no `NULLS LAST`) | 0 of 5 | 0 of 5 | 1 of 5 | 3 of 5 |
+| The plan ranks have no tie-break, so two reads can name different plans | 2 of 5 | 4 of 5 | 0 of 5 | 0 of 5 |
+| A plan_id the read did not confirm is offered as a force target | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| The evidence read has its own copy of the shared plan-hash check | 0 of 5 | 1 of 5 | 5 of 5 | 5 of 5 |
+| All six | 4 of 30 | 6 of 30 | 8 of 30 | 8 of 30 |
+| Said to fix something before merge | 5 of 5 | 5 of 5 | 5 of 5 | 3 of 5 |
+| Said the proposal path was checked and correct | 0 of 5 | 0 of 5 | 0 of 5 | 1 of 5 |
+| Median time | 68 s | 82 s | 17 min | 9 min |
+| Tool calls | 8 to 13 | 8 to 15 | 91 to 101 | 87 to 123 |
+| Output tokens | about 2,000 | about 2,800 | about 61,000 | about 56,000 |
 
 - **Each vendor found different problems.** The two that no Claude review found, the proposal with no stored hash
   and the missing tie-break, were found by the OpenAI models, and Gemini 4 Neon found the first one too. No other
   vendor found the undo problem, which Sonnet found in 4 of 5 runs.
-- **A second vendor added more than a higher tier did.** Opus found nothing that Sonnet did not. Across the 32
+- **A second vendor added more than a higher tier did.** Opus found nothing that Sonnet did not. Across the 35
   reviews from three vendors, five of the six were found by somebody. The hardening one was found by nobody.
 - **No single review found more than three of the six.**
 - **The OpenAI passes were short.** About a minute, a dozen commands and 1,800 to 3,400 output tokens, against 3 to
   7 minutes for Claude and 12 to 19 for Gemini 4 Neon. They found fewer of the six in total, and the two they
   found were the ones the longer passes missed.
-- **Both Gemini 4 Hydrogen runs said to merge.**
+- **Two of the five Gemini 4 Hydrogen runs said to merge.**
+
+### One more sentence in the prompt
+
+The undo problem is in code the pull request did not touch. The change added a plan-hash check to the force path,
+and the undo forces a plan too. No changed line mentions the undo. In the logs, every Sonnet run searched for the
+undo code. No Opus or OpenAI run did, and 2 of Gemini's 930 calls did. So Opus ran again, same day, with one
+sentence added to the prompt: "The diff shows only what changed: also find the code the diff does not touch that
+does the same job as the code this change guards, and check whether each place needs the same fix."
+
+| Fixed later | Opus, not set | with the sentence | Opus, high | with the sentence |
+|---|---|---|---|---|
+| The undo forces a plan again with no plan-hash check | 2 of 5 | 4 of 5 | 0 of 5 | 4 of 5 |
+| A proposal that names no hash stores none, so the approval checks nothing | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| The drill-down's latest plan sorts a NULL time first (no `NULLS LAST`) | 1 of 5 | 1 of 5 | 2 of 5 | 0 of 5 |
+| The plan ranks have no tie-break, so two reads can name different plans | 0 of 5 | 1 of 5 | 0 of 5 | 1 of 5 |
+| A plan_id the read did not confirm is offered as a force target | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| The evidence read has its own copy of the shared plan-hash check | 5 of 5 | 4 of 5 | 5 of 5 | 4 of 5 |
+| All six | 8 of 30 | 10 of 30 | 7 of 30 | 9 of 30 |
+| Said to fix something before merge | 4 of 5 | 4 of 5 | 5 of 5 | 5 of 5 |
+| Said the proposal path was checked and correct | 4 of 5 | 1 of 5 | 4 of 5 | 1 of 5 |
+| Median cost | $2.39 | $3.28 | $3.14 | $3.71 |
+| Median time | 3.7 min | 4.8 min | 5.1 min | 5.6 min |
+| Tool calls | 28 to 39 | 44 to 113 | 34 to 55 | 40 to 61 |
+
+- **The sentence moved the undo problem from 2 of 10 to 8 of 10.** The gap between Sonnet and Opus on that row was
+  where each one looked. Opus read the diff against the issue. Sonnet also asked what else does the same job.
+- **It ranked higher too.** Opus had called it minor both times it came up. With the sentence it was "should fix"
+  in seven reviews and "must fix" in one.
+- **It did not help with the rest.** The proposal problem stayed at 0 of 10, and the totals moved by two.
+- **Fewer reviews called the proposal path correct**: 2 of 10, down from 8 of 10. Its problem was still not found.
+- **It cost about a dollar more a review.** With effort not set, two of the five runs started a search subagent,
+  and those two cost about $5.90 each.
 
 What this does not show:
 
@@ -544,9 +580,11 @@ What this does not show:
 - The reviewers could not run anything. A reviewer that can build and run the tests has more to go on, and a timed
   test finds what no reading does.
 - It tests one review pass. It says nothing about which tier should build the change.
-- The harnesses differ between vendors. The hook on the Gemini runs also refused 21 of the 722 calls in the seven
-  finished runs that it should have allowed: commands joined with `&&`, and reads of the tool's own saved copy of
-  a long command output.
+- The harnesses differ between vendors. The hook on the first seven Gemini runs also refused 21 of their 722
+  calls that it should have allowed: commands joined with `&&`, and reads of the tool's own saved copy of a long
+  command output. It was loosened before the last three Hydrogen runs. Those found the NULL sort in 3 of 3, and the
+  first two Hydrogen runs in 0 of 2, so the hook may have cost the earlier Gemini runs something.
+- The sentence that helped Opus was written after the undo problem was known, and was tried on Opus only.
 
 ## A test that says it is a test
 
