@@ -78,11 +78,13 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   anti-patterns, the small tier included. Without help, only the top tier found a failure that takes three of the
   changes at once every time: Opus in 10 of 10 runs, Sonnet in 4 of 15, Haiku in 0 of 15. The rare tier found what
   the top tier found, at about the same cost. That test is one easy pull request, and the one thing that set the
-  tiers apart was the failure nobody planted. On real work the same day, default-tier reviews ran for 10 hours, and
-  in a blind comparison on four of those pull requests the default tier listed a real blocker as checked and clean
-  (the effort rule below). The top tier holds clean work more
-  often (7 of 10 against Sonnet's 5 of 10 in the same test), and a severity floor (section 3) handles that. A missed
-  blocker has no such fix. The default or small tier can take a first pass for known patterns, never the only one.
+  tiers apart was the failure nobody planted. That one result is also one day's: on 2026-12-03 Sonnet stopped
+  handing the review to the built-in skill and reached the failure in 10 of 10 runs at its default effort, and Haiku
+  stayed at 0 of 5. On real work the same day, default-tier reviews ran for 10 hours, and in a blind comparison on
+  four of those pull requests the default tier listed a real blocker as checked and clean (the effort rule below).
+  The top tier holds clean work more often (7 of 10 against Sonnet's 5 of 10 in the same test), and a severity floor
+  (section 3) handles that. A missed blocker has no such fix. The default or small tier can take a first pass for
+  known patterns, never the only one.
 - **A standing line helps, but it does not replace the bigger model.** The paragraph in this test was written after
   the failure was known, and tested on the same pull request. It shows that a line can steer a model to a known
   failure, not that it finds the next one. Same test, link-only prompt, with one paragraph in the reviewing
@@ -110,20 +112,26 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   tests with clean controls, Opus approved the clean ones in 9 of 10 runs. In a repository that said nothing, it
   approved 0 of 10. Before you test a reviewer, read what it can read: the repository name, the README, commit
   messages and folder names.
-- **Set the effort level on each dispatch, and never use max effort for a lane or a routine review.** Use `low`
-  for recon and lookups, `medium` for a normal code lane, and `high` for a routine review. A hard debug goes to the
-  top tier (see the table) at `high`. Measured 2026-12-02 on one fleet (Claude Code, one coordinator, about 10
-  hours): the coordinator ran about 106 build lanes and 73 reviews on the default tier at effort max. Each review
-  agent wrote 164k output tokens and cost $4.40 at list price, on average. A top-tier review at default effort on
-  the same day averaged 41k and $2.60. These field averages are over whatever each tier reviewed that day, not the
-  same jobs, and the roles were sorted from agent descriptions, so they do not compare the tiers' prices. Of the 16
-  issues in that batch, 2 merged or closed. A top-tier session then took about 2 hours to bring the day's work to a
-  mergeable state. In a blind comparison on the same four pull request states, with the
+- **Set the effort level on each dispatch, and never use max effort for a lane or a routine review.** Use `low` for
+  recon and lookups, `medium` for a normal code lane, and `high` for a routine review. A hard debug goes to the top
+  tier (see the table) at `high`. In Claude Code, a child with no effort of its own takes the session's level when
+  it runs on the session's model, so a coordinator at max makes every such child max. Set `effort` in the agent file
+  or on the `Agent` call, or set `CLAUDE_CODE_SUBAGENT_EFFORT`. Measured 2026-12-02 on one fleet (Claude Code, one
+  coordinator, about 10 hours): the coordinator ran about 106 build lanes and 73 reviews on the default tier at
+  effort max. Each review agent wrote 164k output tokens and cost $4.40 at list price, on average. A top-tier review
+  at default effort on the same day averaged 41k and $2.60. These field averages are over whatever each tier
+  reviewed that day, not the same jobs, and the roles were sorted from agent descriptions, so they do not compare
+  the tiers' prices. Of the 16 issues in that batch, 2 merged or closed. A top-tier session then took about 2 hours
+  to bring the day's work to a mergeable state. In a blind comparison on the same four pull request states, with the
   same briefs, default-tier max reviews cost less than top-tier reviews ($6.83 against $10.12 for the four) but
   found 5 of 8 known findings to the top tier's 6, and listed a real blocker as checked and clean. Four states is a
   small test, and the checklist was written by someone who already knew the findings. The two arms differ in effort
   as well as model, so the test does not show what effort alone does. It shows that the default tier at max effort
-  did not find what the top tier found at default effort.
+  did not find what the top tier found at default effort. Effort alone was measured on 2026-12-03, on one 67-line
+  pull request ([`review-by-tier.md`](review-by-tier.md#effort-level)): a Sonnet review from a link cost $0.12 at
+  medium, $0.15 at high and $0.20 at xhigh, and reached the same failure at every level. At max it cost $4.39 to
+  $5.04 in 4 of 5 runs, because the built-in review skill started 15 to 18 subagents, and it found nothing more.
+  Output grew from about 3,500 tokens at medium to 5,600 at high, 11,000 at xhigh and over 300,000 at max.
 - **Count subagent spend at list price, with closed issues per day.** A plan or credit that does not count one model
   hides that model's spend. On the day above, about $1,180 of default-tier subagent spend at list showed as zero
   against the credit. Check list dollars and closures before you call a model "free".
@@ -165,11 +173,12 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   appending forever.
 - **At most 2 adversarial review rounds per PR.** Reviewer agents and multi-model validation calls (`fusion_validate`)
   both count. A third-round finding lands only if it is High, and then as a follow-up issue, not a third round.
-- **A review gate needs a severity floor, not "clean".** A blind reviewer at high effort finds something in every
-  state. On the fleet above, a gate that reviewed after every fix, with no limit on rounds, took six pull requests
-  to 6 to 28 rounds each, and none merged in the 10 hours. That gate ran without the 2 round cap above. The operator
-  then set this rule: with no blocker and no should-fix that a user can reach, the pull request is ready, and test
-  and doc findings go in with the push. The first pull request under that rule merged 7 minutes later.
+- **A review gate needs a severity floor, not "clean".** A blind reviewer often finds something in clean work: in
+  [`review-by-tier.md`](review-by-tier.md), Opus held the clean pull requests in 7 of 10 runs. On the fleet above, a
+  gate that reviewed after every fix, with no limit on rounds, took six pull requests to 6 to 28 rounds each, and
+  none merged in the 10 hours. That gate ran without the 2 round cap above. The operator then set this rule: with no
+  blocker and no should-fix that a user can reach, the pull request is ready, and test and doc findings go in with
+  the push. The first pull request under that rule merged 7 minutes later.
 - **After 3 fix rounds with no merge, review the design before round 4.** A fix round is any push that answers a
   failure: a review finding, a CI failure or a failed test. The 2 round cap limits adversarial reviews, not fixes,
   and this design review does not count against it. Same fleet: one issue took 10 rounds of key and shape changes

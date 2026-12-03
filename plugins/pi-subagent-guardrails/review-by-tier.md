@@ -1,8 +1,8 @@
 # Code review by model tier
 
-Measured 2026-12-01 and 2026-12-02. This file is the evidence for the review rules in
-[`guardrails.md`](guardrails.md#2-model-choice). It answers one question: when a pull request needs a review, which
-tier do you send, and what does it cost?
+Measured 2026-12-01 and 2026-12-02, with the [effort runs](#effort-level) on 2026-12-03. This file is the evidence
+for the review rules in [`guardrails.md`](guardrails.md#2-model-choice). It answers one question: when a pull
+request needs a review, which tier do you send, and what does it cost?
 
 ## The short version
 
@@ -18,7 +18,13 @@ tier do you send, and what does it cost?
   pass. It is not the review.
 - **Without help, only the top tier found the failure that takes several changes at once every time.** Opus reached
   it in 10 of 10 runs. Sonnet reached it in 4 of 15 and never gave the error or the cause. Haiku reached it in 0 of
-  15. That is the case for the top tier, and finding what nobody listed is what a review is for.
+  15. That is the case for the top tier, and finding what nobody listed is what a review is for. Sonnet's number
+  did not repeat the next day: it reached the failure in 24 of 24 runs across every effort level, after it stopped
+  handing the review to the built-in skill. Haiku stayed at 0 of 5. The cause was not found
+  ([the day before does not match](#the-day-before-does-not-match)).
+- **Max effort cost 20 to 40 times as much and found nothing more.** On Sonnet from a link, a review cost $0.12 at
+  medium, $0.15 at high, $0.20 at xhigh and $4.39 to $5.04 at max, where the built-in review skill started 15 to 18
+  subagents for a 67-line diff. Every level reached the same failure.
 - **One standing paragraph closed that gap on this pull request.** With a paragraph in the session's system prompt
   that says to work out what the changes break together, Haiku reached the failure in 10 of 10 runs at about 1
   cent a review, and Sonnet in 10 of 10 at about 10 cents. Both gave the error number every time. Opus without the
@@ -405,6 +411,49 @@ link, and no plugins were loaded. The paragraph:
 - With the paragraph, Sonnet gave a verdict in 22 of 25 runs, against 5 of 25 without it.
 - It did not make either tier hold clean work much more often: 5 of 20 runs with it, 4 of 20 without.
 
+## Effort level
+
+Measured 2026-12-03, after a fleet ran a day of reviews at max effort
+([`guardrails.md`](guardrails.md#2-model-choice)). Sonnet 5.5, pair A, link only, no plugins, with `--effort` set
+on the command line. "Not set" is the same run with no flag, which the Claude Code documentation says is medium for
+this model.
+
+| Effort | Runs | Reached the primary key failure | Gave the error number | Named all five | Median cost | Median time | Output tokens |
+|---|---|---|---|---|---|---|---|
+| not set | 5 | 5 of 5 | 3 of 5 | 4 of 5 | $0.12 | 29 s | 3,100 to 4,200 |
+| low | 1 | 1 of 1 | 1 of 1 | 1 of 1 | $0.11 | 25 s | 3,100 |
+| medium | 5 | 5 of 5 | 3 of 5 | 4 of 5 | $0.12 | 28 s | 3,100 to 3,900 |
+| high | 5 | 5 of 5 | 5 of 5 | 5 of 5 | $0.15 | 41 s | 5,000 to 10,400 |
+| xhigh | 3 | 3 of 3 | 3 of 3 | 3 of 3 | $0.20 | 77 s | 9,600 to 12,300 |
+| max | 5 | 5 of 5 | 5 of 5 | 5 of 5 | $4.70 | 16 min | 17,300 to 354,700 |
+
+- **Max is a step, not a slope.** In 4 of the 5 max runs Sonnet opened the built-in review skill, and the skill
+  started 15 to 18 subagents. Those runs cost $4.39 to $5.04 and took 15 to 19 minutes for a 67-line diff. The
+  fifth run reviewed on its own, cost $0.26 and took 2 minutes. No run below max started a subagent.
+- **Nothing was left for max to find.** Every level reached the failure in every run. High gave the error number
+  in 5 of 5 runs against medium's 3 of 5, which five runs cannot tell apart.
+- **Higher effort did not hold clean work more.** Sonnet held the clean pull request in 1 of 5 runs with no effort
+  set and in 1 of 5 at high. Max was not run on the clean one.
+- **In Claude Code, a child takes its session's effort.** A subagent with no effort of its own runs at the level
+  of the session that started it when both are on one model. A coordinator at max makes every such child max. Set
+  `effort` in the agent file or on the `Agent` call, or set `CLAUDE_CODE_SUBAGENT_EFFORT`.
+
+### The day before does not match
+
+On 2026-12-02 Sonnet from a link reached this failure in 4 of 10 runs and never gave the error number. On
+2026-12-03, with no effort set, it reached it in 5 of 5 and gave the number in 3. The prompt, the repository and
+the model name were the same.
+
+- **The route changed.** On 12-02 Sonnet handed the review to the built-in skill in 10 of those 10 runs, and the
+  main session spent 0 to 650 thinking tokens. On 12-03 it handed it over in 0 of the 10 runs at "not set" and
+  medium, reviewed on its own, and spent 770 to 1,450.
+- **The program version is not the whole cause.** Claude Code went from 2.1.334 to 2.1.335 between the two days.
+  Five runs on 12-03 with the 2.1.334 program reached the failure in 5 of 5. Three of them went through the skill,
+  and the skill text was the same on both days. What changed was not found.
+- **Haiku did not change.** With no effort set it reached the failure in 0 of 5 runs on 12-03, as before.
+- **So compare inside one day.** The effort table above is one night's runs. Every other table in this file is from
+  12-01 and 12-02, and each compares runs from the same day.
+
 ## A test that says it is a test
 
 The first 340 link-only runs went to a private repository that gave the test away. Its name had "sql" and "review"
@@ -512,6 +561,9 @@ test. OpenAI models ran in the Codex CLI (0.173.0) and Gemini models in Gemini's
 ## What this does not tell you
 
 - Five or ten runs a cell shows a big gap. It does not tell 4 of 5 from 5 of 5, or 3 of 10 from 6 of 10.
+- A model's result can change overnight. Sonnet's link-only result on pair A went from 4 of 10 to 5 of 5 between
+  two days, with the same prompt and the same model name ([what changed](#the-day-before-does-not-match)). A number
+  here is a number for its date.
 - Two pairs, one language, one kind of bug. The top tier's lead is on one failure in one pull request.
 - The harnesses differ between vendors, so compare rows inside one vendor first.
 - A run that could not start was run again, and the tables count the run that did the review. That happened only
