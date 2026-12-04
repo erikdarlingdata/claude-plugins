@@ -79,19 +79,19 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   changes at once every time: Opus in 10 of 10 runs, Sonnet in 4 of 15, Haiku in 0 of 15. The rare tier found what
   the top tier found, at about the same cost. That test is one easy pull request, and the one thing that set the
   tiers apart was the failure nobody planted. That one result is also one day's: on 2026-12-03 Sonnet stopped
-  handing the review to the built-in skill and reached the failure in 10 of 10 runs at its default effort, and Haiku
-  stayed at 0 of 5. On real work the same day, default-tier reviews ran for 10 hours, and in a blind comparison on
-  four of those pull requests the default tier listed a real blocker as checked and clean (the effort rule below).
-  The top tier holds clean work more often (7 of 10 against Sonnet's 5 of 10 in the same test), and a severity floor
-  (section 3) handles that. A missed blocker has no such fix. The default or small tier can take a first pass for
-  known patterns, never the only one. One review pass is not the gate at any tier. On one real 3,400-line pull
-  request, read-only reviews found 7 to 9 of the 30 chances at six problems that were fixed later, with no gain for
-  the top tier, and 10 of 15 reviews called one of the six checked and correct
-  ([`review-by-tier.md`](review-by-tier.md#a-real-pull-request)). On that pull request a second vendor added more
-  than a higher tier: OpenAI models found the two problems that no Claude review found, in about a minute a review,
-  and missed the one Sonnet found most. Tell the reviewer to find the code the diff does not touch that does the
-  same job as the code the change guards, and to check whether each place needs the same fix: with that sentence
-  Opus found a problem in untouched code in 8 of 10 runs, up from 2 of 10.
+  handing the review to the built-in skill and reached the failure in 10 of 10 runs at its default effort, and on
+  2026-12-04 in 20 of 20 across three versions of Claude Code. Haiku stayed at 0 of 5 on both days. On real work the
+  same day, default-tier reviews ran for 10 hours, and in a blind comparison on four of those pull requests the
+  default tier listed a real blocker as checked and clean (the effort rule below). The top tier holds clean work
+  more often (7 of 10 against Sonnet's 5 of 10 in the same test), and a severity floor (section 3) handles that. A
+  missed blocker has no such fix. The default or small tier can take a first pass for known patterns, never the only
+  one. One review pass is not the gate at any tier. On one real 3,400-line pull request, read-only reviews found 7
+  to 9 of the 30 chances at six problems that were fixed later, with no gain for the top tier, and 10 of 15 reviews
+  called one of the six checked and correct ([`review-by-tier.md`](review-by-tier.md#a-real-pull-request)). On that
+  pull request a second vendor added more than a higher tier: OpenAI models found the two problems that no Claude
+  review found, in about a minute a review, and missed the one Sonnet found most. Tell the reviewer to find the code
+  the diff does not touch that does the same job as the code the change guards, and to check whether each place
+  needs the same fix: with that sentence Opus found a problem in untouched code in 8 of 10 runs, up from 2 of 10.
 - **A standing line helps, but it does not replace the bigger model.** The paragraph in this test was written after
   the failure was known, and tested on the same pull request. It shows that a line can steer a model to a known
   failure, not that it finds the next one. Same test, link-only prompt, with one paragraph in the reviewing
