@@ -1,0 +1,18 @@
+{
+  "description": "Sets the tab's ring when a turn ends while the tab is not focused, and clears it when the tab gets the focus back",
+  "hooks": {
+    "Notification": [
+      {
+        "matcher": "plugin_notification",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/tab-unread-notify.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "modules": ["./register.ts"]
+}
