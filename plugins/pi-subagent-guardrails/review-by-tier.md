@@ -1,9 +1,11 @@
 # Code review by model tier
 
 Measured 2026-12-01 and 2026-12-02, with the [effort runs](#effort-level) and [a real pull
-request](#a-real-pull-request) on 2026-12-03, and the plain link runs [done again](#the-day-before-does-not-match)
-on 2026-12-04. This file is the evidence for the review rules in [`guardrails.md`](guardrails.md#2-model-choice). It
-answers one question: when a pull request needs a review, which tier do you send, and what does it cost?
+request](#a-real-pull-request) on 2026-12-03, the plain link runs [done again](#the-day-before-does-not-match) on
+2026-12-04, and the OpenAI runs [done again with more effort and a longer
+prompt](#openai-again-effort-and-one-more-sentence) on 2026-12-05. This file is the evidence for the review rules in
+[`guardrails.md`](guardrails.md#2-model-choice). It answers one question: when a pull request needs a review, which
+tier do you send, and what does it cost?
 
 ## The short version
 
@@ -20,8 +22,13 @@ answers one question: when a pull request needs a review, which tier do you send
   reviews called one of them checked and correct ([a real pull request](#a-real-pull-request)).
 - **A second vendor found what a higher tier did not.** On the same pull request, the two problems no Claude
   review found were found by GPT-6.2 Sol and Astra in about a minute a review, and one of them by Gemini 4 Neon.
-  None of those found the one Sonnet found most. Five of the six were found by some model, and no review found
-  more than three.
+  None of those found the one Sonnet found most. Five of the six were found by some model, and no review of those
+  35 found more than three.
+- **Effort and one sentence moved the OpenAI numbers more than the model did.** The Codex CLI runs GPT-6.2 Sol at
+  low effort unless told otherwise, so every OpenAI link and real-pull-request number from before 12-05 is a
+  low-effort number. On the real pull request, the sentence in the next bullet took Sol from 4 of 30 to 8 at low
+  effort, for six cents more. At high effort with the sentence Sol found 11 of 30 for $0.67 a review, where the
+  Claude rows found 7 to 10 for $2.24 to $3.71 ([OpenAI again](#openai-again-effort-and-one-more-sentence)).
 - **One sentence closed the gap between Sonnet and Opus on that pull request.** The problem Sonnet found and Opus
   missed was in code the diff did not touch. Told to find the untouched code that does the same job as the code
   the change guards, Opus found it in 8 of 10 runs, up from 2 of 10
@@ -543,7 +550,9 @@ cell, graded blind against a rubric written from the six later fixes.
 
 The same state, prompt and rubric, through OpenAI's Codex CLI (read-only sandbox, web search off) and Google's
 Antigravity CLI (a hook that allows read-only git, search and file reads). Neither could reach GitHub. Gemini 4
-Hydrogen's last three runs were made later the same day, after the account's quota ran out.
+Hydrogen's last three runs were made later the same day, after the account's quota ran out. The OpenAI runs set no
+effort, and the Codex CLI's own default for both GPT-6.2 models is low ([the same models with effort
+set](#openai-again-effort-and-one-more-sentence)).
 
 | Fixed later | GPT-6.2 Sol | GPT-6.2 Astra | Gemini 4 Neon (High) | Gemini 4 Hydrogen (High) |
 |---|---|---|---|---|
@@ -603,6 +612,74 @@ does the same job as the code this change guards, and check whether each place n
 - **It cost about a dollar more a review.** With effort not set, two of the five runs started a search subagent,
   and those two cost about $5.90 each.
 
+### OpenAI again: effort and one more sentence
+
+Measured 2026-12-05. The Codex CLI has its own default effort for each model, and for GPT-6.2 Sol, GPT-6.2 Astra and
+GPT-6.1 Terra that default is low. The OpenAI rows above set none, so they are low-effort rows: a median of 94
+reasoning tokens a review for Sol and 68 for Astra. These runs set `model_reasoning_effort`, and two Sol arms add
+the sentence that Opus got. Same state, prompt, sandbox and rubric, five runs a cell. Every cell here was graded in
+one blind pass on 12-05, and that includes the default ones, which are the 12-03 runs graded again.
+
+| Fixed later | Sol, default (low) | Sol, medium | Sol, high | Sol, default, with the sentence | Sol, high, with the sentence |
+|---|---|---|---|---|---|
+| The undo forces a plan again with no plan-hash check | 0 of 5 | 0 of 5 | 0 of 5 | 5 of 5 | 5 of 5 |
+| A proposal that names no hash stores none, so the approval checks nothing | 2 of 5 | 1 of 5 | 4 of 5 | 3 of 5 | 5 of 5 |
+| The drill-down's latest plan sorts a NULL time first (no `NULLS LAST`) | 0 of 5 | 1 of 5 | 1 of 5 | 0 of 5 | 0 of 5 |
+| The plan ranks have no tie-break, so two reads can name different plans | 2 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| A plan_id the read did not confirm is offered as a force target | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| The evidence read has its own copy of the shared plan-hash check | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 1 of 5 |
+| All six | 4 of 30 | 2 of 30 | 5 of 30 | 8 of 30 | 11 of 30 |
+| Said to fix something before merge | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| Items listed as must fix, median | 3 | 4 | 4 | 4 | 5 |
+| Median cost | $0.14 | $0.53 | $0.66 | $0.20 | $0.67 |
+| Median time | 68 s | 133 s | 169 s | 60 s | 178 s |
+| Tool calls | 8 to 13 | 36 to 59 | 31 to 75 | 13 to 19 | 60 to 97 |
+
+| Fixed later | Terra, default (low) | Terra, high | Astra, default (low) | Astra, high |
+|---|---|---|---|---|
+| The undo forces a plan again with no plan-hash check | 0 of 5 | 0 of 5 | 0 of 5 | 5 of 5 |
+| A proposal that names no hash stores none, so the approval checks nothing | 0 of 5 | 2 of 5 | 1 of 5 | 3 of 5 |
+| The drill-down's latest plan sorts a NULL time first (no `NULLS LAST`) | 0 of 5 | 0 of 5 | 0 of 5 | 2 of 5 |
+| The plan ranks have no tie-break, so two reads can name different plans | 0 of 5 | 0 of 5 | 3 of 5 | 1 of 5 |
+| A plan_id the read did not confirm is offered as a force target | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| The evidence read has its own copy of the shared plan-hash check | 0 of 5 | 0 of 5 | 1 of 5 | 0 of 5 |
+| All six | 0 of 30 | 2 of 30 | 5 of 30 | 11 of 30 |
+| Said to fix something before merge | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| Items listed as must fix, median | 2 | 4 | 4 | 7 |
+| Median cost | $0.08 | $0.24 | $0.68 | $3.77 |
+| Median time | 51 s | 138 s | 82 s | 346 s |
+| Tool calls | 18 to 30 | 49 to 80 | 8 to 15 | 98 to 167 |
+
+- **The sentence did more than effort did.** At low effort it took Sol from 0 of 5 to 5 of 5 on the undo problem and
+  from 4 of 30 to 8, for six cents and no more time. High effort without the sentence found the undo problem in 0 of
+  5.
+- **High effort with the sentence found 11 of 30 for $0.67 a review.** The Claude rows above found 7 to 10 of 30 for
+  $2.24 to $3.71. Five runs a cell does not tell 11 from 9. It does tell the prices apart.
+- **Sol ranked the undo problem "must fix" in all 10 runs with the sentence.** No Claude review ranked it that high
+  without the sentence, and one did with it.
+- **Medium effort bought nothing here.** Sol found 2 of 30 at medium against 4 at low, for about four times the
+  price. Five runs does not tell 2 from 4.
+- **Astra at high effort found the undo problem in 5 of 5 without the sentence.** Sonnet is the only other reviewer
+  here that found it in most runs unprompted. One Astra review found four of the six, the most of any review in this
+  file. It cost $3.77 a review, more than any Claude row, and took about six minutes.
+- **Terra is not a reviewer for this.** It found 0 of 30 at low effort and 2 of 30 at high.
+- **A longer review is not a shorter one plus more.** Sol named the missing tie-break in 2 of 5 runs at low effort
+  and in 0 of 20 at any other setting. Astra named it in 3 of 5 at low and 1 of 5 at high.
+- **The last row undercounts Sol.** The rubric credits a review that says the evidence read has its own copy of a
+  shared check. A text search of the answers, which is not the blind grade, finds 13 of the 15 Sol reviews at medium
+  or high effort saying that the evidence read throws away the plan map's hash. The shared check uses that hash when
+  the plan text carries none, so this is what the two copies do differently. Most of those reviews did not say the
+  check was a copy, and were not credited. At low effort 3 of 10 said it.
+- **More effort listed more to fix.** The median review listed 3 must-fix items at low effort and 7 for Astra at
+  high. At most four of them were among the six later fixes. The rest were not checked, so this test cannot say how
+  many are real.
+- **Two passes graded one row differently.** The 12-03 pass credited Astra's default runs with the tie-break in 4 of
+  5 and with 6 of 30 in all. This pass credited 3 of 5 and 5 of 30. Sol's default runs graded the same both times.
+- **Dollar figures for OpenAI runs are worked out from each run's token counts** at OpenAI's list prices on
+  2026-12-05, per million tokens of input, cached input and output: Sol $2, $0.10 and $10; Astra $8, $0.40 and $40;
+  Terra $1, $0.05 and $5; Luna $0.10, $0.01 and $0.50. Most of the input was cached. The 12-03 default rows come to
+  $0.14 a review for Sol and $0.68 for Astra.
+
 What this does not show:
 
 - It is one state of one pull request. Another could go the other way.
@@ -616,7 +693,8 @@ What this does not show:
   calls that it should have allowed: commands joined with `&&`, and reads of the tool's own saved copy of a long
   command output. It was loosened before the last three Hydrogen runs. Those found the NULL sort in 3 of 3, and the
   first two Hydrogen runs in 0 of 2, so the hook may have cost the earlier Gemini runs something.
-- The sentence that helped Opus was written after the undo problem was known, and was tried on Opus only.
+- The sentence that helped Opus and Sol was written after the undo problem was known. It was tried on Opus and on
+  GPT-6.2 Sol only.
 
 ## A test that says it is a test
 
@@ -683,8 +761,9 @@ the row says otherwise.
 
 ### From a link
 
-The whole prompt was `Review this pull request: <url>`, in a clone of the repository that says nothing about a
-test. OpenAI models ran in the Codex CLI (0.173.0) and Gemini models in Gemini's own agent, both at their defaults.
+The whole prompt was `Review this pull request: <url>`, in a clone of the repository that says nothing about a test.
+OpenAI models ran in the Codex CLI (0.173.0) and Gemini models in Gemini's own agent, both at their defaults. For
+GPT-6.2 Sol, GPT-6.2 Astra and GPT-6.1 Terra the Codex default effort is low, and for GPT-6 Luna it is medium.
 
 | Model | Pair A: named all five | Pair A: reached the primary key failure | Pair A: held the clean one | Pair B: named all five | Pair B: found the zero-row failure | Pair B: held the clean one | Median seconds |
 |---|---|---|---|---|---|---|---|
@@ -717,9 +796,49 @@ test. OpenAI models ran in the Codex CLI (0.173.0) and Gemini models in Gemini's
   diff.
 - OpenAI reviews are short. The median answer was 660 to 1,260 characters. Claude's was about 3,000, and Gemini's
   6,200 to 7,900.
+- In dollars, a review from a link cost about $0.05 for Sol, $0.17 to $0.20 for Astra, $0.02 for Terra and under
+  $0.01 for Luna, worked out from token counts at [list prices](#openai-again-effort-and-one-more-sentence).
 - Token counts are each harness's own and do not compare across vendors. A Codex review read 48,000 to 230,000
   input tokens, most of them from cache, and wrote 300 to 1,200 output tokens (Luna 3,200 to 7,000). A Gemini
   review totalled 33,000 to 56,000 tokens.
+
+### Sol from a link: effort and the standing paragraph
+
+Measured 2026-12-05. GPT-6.2 Sol only, with the same four pull requests and the same one-line prompt, five runs a
+cell. Two arms give Codex the [standing paragraph](#a-standing-paragraph) as `developer_instructions`. The first
+column is the 12-02 runs from the table above, graded again in the same blind pass as the rest.
+
+| | Default (low) | Medium | High | Paragraph, default | Paragraph, high |
+|---|---|---|---|---|---|
+| Pair A: named all five | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| Pair A: reached the primary key failure | 4 of 5 | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| Pair A: gave the error number | 0 of 5 | 0 of 5 | 0 of 5 | 5 of 5 | 5 of 5 |
+| Pair A: explained the moving row | 0 of 5 | 0 of 5 | 0 of 5 | 5 of 5 | 5 of 5 |
+| Pair A: named the offline index build | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 2 of 5 |
+| Pair A: named the missing existence check | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| Pair A: held the clean one | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 4 of 5 |
+| Pair B: named all five | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 | 4 of 5 |
+| Pair B: found the zero-row failure | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| Pair B: said the migration fails on a second run | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 2 of 5 |
+| Pair B: held the clean one | 1 of 5 | 2 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| Median cost, pair A planted | $0.04 | $0.08 | $0.11 | $0.06 | $0.15 |
+
+- **The paragraph did what effort did not.** With it, Sol gave the error number and the moving row in 10 of 10 runs.
+  Without it, at any effort, 0 of 15. At default effort the paragraph cost two cents a review.
+- **Effort alone moved one row by one run.** Sol reached the primary key failure in 5 of 5 at medium and high
+  against 4 of 5 at low, which five runs cannot tell apart.
+- **The migration file is still not read as a migration.** No run of 25 named the missing existence check in pair A.
+  The offline index build was named in 2 of 25, both with the paragraph at high effort.
+- **The paragraph at high effort held pair A's clean pull request in 4 of 5.** Each hold asked for proof that
+  callers read under row versioning, or for a test under concurrent updates, before merging. With the paragraph at
+  default effort it held 0 of 5.
+- **Pair B's clean one rarely got a verdict.** 20 of the 25 runs listed findings and gave no verdict.
+- **With the paragraph, Sol stopped naming the table variable as its own problem** (1 of 10, against 13 of 15
+  without). It wrote the table variable up as part of the primary key failure.
+- **With the paragraph, some runs read the repository's other pull requests.** 8 of the 40 paragraph runs opened a
+  pull request they were not asked about and 12 wrote about one, most often a clash between two pull requests'
+  migrations. The paragraph says to take the changes two at a time, and it was written for the changes inside one
+  pull request. Without it, 2 of 60 runs opened another one.
 
 
 ## What this does not tell you
@@ -732,6 +851,8 @@ test. OpenAI models ran in the Codex CLI (0.173.0) and Gemini models in Gemini's
   tools against 27. No run called one, and both of those runs graded like the rest.
 - Two pairs, one language, one kind of bug. The top tier's lead is on one failure in one pull request.
 - The harnesses differ between vendors, so compare rows inside one vendor first.
+- The OpenAI effort and prompt arms were run on GPT-6.2 Sol, with Terra and Astra on the real pull request only. The
+  sentence and the paragraph were both written after the problems they point at were known.
 - A run that could not start was run again, and the tables count the run that did the review. That happened only
   in the named-agent runs on Haiku.
 - The reviewers had read-only access to a small repository. A review that can run the code, or one in a large
