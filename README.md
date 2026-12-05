@@ -489,6 +489,35 @@ but no edited file to stop exploring and make the change. The main session is ne
 | `noEditNudgeK` | 100 | Thousands of context tokens before the no-edit nudge. 0 turns it off. |
 | `codeAgentTypes` | `general-purpose` | Comma-separated subagent types that get the no-edit nudge. |
 
+### `tab-unread`
+
+Shows which Windows Terminal tabs have an agent waiting on you. When a turn ends while you are on
+another tab, the tab gets a ring and the bell icon. When you come back to the tab, or type a prompt
+in it, the ring goes away, and Windows Terminal clears the bell icon by itself. A turn that ends
+while you are on the tab sets nothing, and so do subagent turns and turns you stop.
+
+A turn that Claude starts by itself, such as a task notification or a scheduled task, sets the ring
+too, and a prompt you did not type does not clear it.
+
+```
+/plugin install tab-unread@erikdarling
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `bell` | true | Also rings the bell when the ring is set. Windows Terminal's `bellStyle` profile setting decides whether that beeps, flashes the taskbar, or only shows the tab icon. |
+
+How it works: the plugin's hooks module watches the window's focus and raises a notification with a
+marker text. The plugin's `Notification` hook answers it with a `terminalSequence`: the progress
+ring (`OSC 9;4`) and BEL. Claude Code writes that to the terminal. Windows Terminal draws the ring as
+a small blue circle on the tab, apart from Claude Code's own animated title glyph.
+
+It is made for Windows Terminal, where Claude Code's own notification channel sends nothing. Where a
+channel shows notifications (iTerm2, kitty, Ghostty, the desktop app), the markers would show as
+notifications too. So the first time one does, the plugin clears its ring once more, says so in a
+toast, and stops for the rest of the session. It works only in interactive sessions, not in `-p`
+or SDK runs.
+
 ## Claude Code agents
 
 ### `subagent-lane`
