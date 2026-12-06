@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Seat dashboard</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1c2127;--mut:#68727d;--card:#fff;--bd:#d9dde2;--acc:#2563eb;--ok:#16794a;--bad:#b42318;--warn:#b54708}
+@media (prefers-color-scheme:dark){:root{--bg:#14171a;--fg:#e6e8ea;--mut:#98a2ac;--card:#1d2125;--bd:#343a40;--acc:#6ea0ff;--ok:#4cc38a;--bad:#ff7b72;--warn:#e3a008}}
+body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--bd);position:sticky;top:0;background:var(--bg);z-index:2}
+header h1{font-size:16px;margin:0;flex:1}
+main{padding:12px 16px;max-width:1800px;margin:auto}
+#seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:0 12px}
+h2{font-size:15px;margin:22px 0 8px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;margin:8px 0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mut{color:var(--mut);font-size:12px}
+.badge{font-size:11px;border:1px solid var(--bd);border-radius:10px;padding:0 7px}
+.badge.busy{color:var(--warn)}.badge.idle{color:var(--ok)}.badge.err{color:var(--bad);border-color:var(--bad)}
+.q{white-space:pre-wrap;margin:6px 0}.rec{white-space:pre-wrap;color:var(--mut);margin:4px 0}
+.upd{white-space:pre-wrap;margin:6px 0;max-height:9em;overflow:auto}
+textarea{width:100%;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:6px;font:inherit}
+button{font:inherit;border:1px solid var(--bd);background:var(--card);color:var(--fg);border-radius:6px;padding:3px 12px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button.ok{border-color:var(--ok);color:var(--ok)}button.no{border-color:var(--bad);color:var(--bad)}
+.res{font-size:12px}.res.bad{color:var(--bad)}.res.good{color:var(--ok)}
+#stale{display:none;color:var(--bad);font-weight:600}
+a{color:var(--acc)}
+nav a{margin-right:10px}
+.item{padding:3px 0;border-top:1px solid var(--bd)}.item:first-child{border-top:0}
+</style></head><body>
+<header><h1>Seat dashboard</h1><span id="stale"></span><nav id="pages"></nav><span class="mut" id="when">not refreshed yet</span></header>
+<main>
+<h2>Waiting on you <span class="mut" id="nAsks"></span></h2><div id="asks"></div>
+<h2>Seats <span class="mut" id="nSeats"></span></h2><div id="seats"></div>
+<h2>Waiting on</h2><div id="waiting"></div>
+<div id="prsec" hidden><h2>Pull requests</h2><div id="prs"></div></div>
+</main>
+<script>
+"use strict";
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+const $ = id => document.getElementById(id);
+function el(tag, cls, text){const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e;}
+function ts(v){ if(v==null) return null; if(typeof v==="number") return v>1e11?v/1000:v;
+  const n=Number(v); if(!isNaN(n)) return ts(n); const d=Date.parse(v); return isNaN(d)?null:d/1000; }
+function age(v){ const t=ts(v); if(t==null) return "?"; let s=Math.max(0,Date.now()/1000-t);
+  if(s<90) return Math.round(s)+"s"; s/=60; if(s<90) return Math.round(s)+"m"; s/=60; if(s<48) return Math.round(s)+"h"; return Math.round(s/24)+"d"; }
+function clock(v){ const t=ts(v); return t==null?"":new Date(t*1000).toLocaleTimeString(); }
+
+// Keep one DOM node per key. Update text in place. Reorder only when the order changed,
+// so a focused reply box keeps its text, focus and scroll.
+function sync(box, items, keyOf, make, update){
+  const have = new Map(); for(const c of Array.from(box.children)) have.set(c.dataset.key, c);
+  const want = items.map(keyOf); const keep = new Set(want);
+  for(const [k,c] of have) if(!keep.has(k)) c.remove();
+  let prev = null;
+  items.forEach((it,i)=>{ const k=want[i]; let c=have.get(k);
+    if(!c){ c=make(it); c.dataset.key=k; }
+    update(c,it);
+    const expected = prev ? prev.nextSibling : box.firstChild;
+    if(c!==expected) box.insertBefore(c, expected);
+    prev=c; });
+}
+function setText(node, v){ if(node.textContent!==v) node.textContent=v; }
+function link(parent, text, url){ parent.textContent=""; if(url && /^https?:\/\//.test(url)){const a=el("a",null,text); a.href=url; a.target="_blank"; a.rel="noopener noreferrer"; parent.append(a);} else parent.textContent=text; }
+
+async function api(path, body){
+  const r = await fetch(path, {method: body?"POST":"GET", headers: Object.assign({"X-Dashboard-Token":TOKEN}, body?{"Content-Type":"application/json"}:{}), body: body?JSON.stringify(body):undefined});
+  const j = await r.json().catch(()=>({error:"bad response"})); j._status=r.status; return j;
+}
+function sender(btns, res, build, verdictBtn){
+  return async function(force){
+    btns.forEach(b=>b.disabled=true); res.className="res"; res.textContent="sending…";
+    try{ const j = await build(force);
+      if(j.delivered){ res.className="res good"; res.textContent="delivered"; }
+      else { res.className="res bad"; res.textContent=(j.error||"failed")+(j._status===409?" (press the button again to force)":""); if(j._status===409) btns.forceNext=true; }
+    }catch(e){ res.className="res bad"; res.textContent="request failed: "+e; }
+    btns.forEach(b=>b.disabled=false); poll();
+  };
+}
+
+function makeAsk(){
+  const c=el("div","card"); const h=el("div","row"); h.append(el("b",null,""),el("span","badge",""),el("span","mut",""),el("span","mut",""));
+  const q=el("div","q"), rec=el("div","rec"), box=el("textarea"); box.rows=2; box.placeholder="Reply text (needed for Reply, optional for Approve / Deny)";
+  const bar=el("div","row"); const a=el("button","ok","Approve"), d=el("button","no","Deny"), r=el("button",null,"Reply"), res=el("span","res"), st=el("span","mut");
+  bar.append(a,d,r,res,st); c.append(h,q,rec,box,bar);
+  const btns=[a,d,r];
+  c._p={h,q,rec,box,a,d,r,st,btns};
+  const go=(verdict)=>sender(btns,res,force=>api("/api/answer",{seat_id:c._ask.seat_id,runtime:c._ask.runtime,ask_id:c._ask.id,verdict,text:box.value,force:!!btns.forceNext}))().then(()=>{ if(res.classList.contains("good")){box.value=""; btns.forceNext=false;} });
+  a.onclick=()=>go("approve"); d.onclick=()=>go("deny"); r.onclick=()=>go("reply");
+  return c;
+}
+function updAsk(c,a){ c._ask=a; const p=c._p;
+  setText(p.h.children[0],a.seat); setText(p.h.children[1],a.runtime); setText(p.h.children[2],"ask ["+a.id+"]"); setText(p.h.children[3],"waiting "+age(a.addedAt)+(a.from?" · from "+a.from:""));
+  setText(p.q,a.text); setText(p.rec,a.recommendation?"Recommendation: "+a.recommendation:""); p.rec.hidden=!a.recommendation;
+  p.a.hidden=p.d.hidden=!!a.in_session;
+  setText(p.st,(a.in_session?"confirm in session with "+a.seat+" · ":"")+(a.answered?"answered ("+(a.answered.verdict)+"), waiting for the seat":""));
+}
+
+function makeSeat(){
+  const c=el("div","card"); const h=el("div","row"); h.append(el("b"),el("span","badge"),el("span","badge"),el("span","mut"),el("span","mut"),el("span","badge err"));
+  const cwd=el("div","mut"), upd=el("div","upd"), uat=el("div","mut"), box=el("textarea"); box.rows=1; box.placeholder="Message this seat";
+  const bar=el("div","row"); const send=el("button",null,"Send"), res=el("span","res"); bar.append(send,res);
+  const items=el("div"); c.append(h,cwd,upd,uat,box,bar,items); c._p={h,cwd,upd,uat,items};
+  send.onclick=()=>sender([send],res,()=>api("/api/message",{seat_id:c._seat.id,runtime:c._seat.runtime,text:box.value}))().then(()=>{ if(res.classList.contains("good")) box.value=""; });
+  return c;
+}
+function updSeat(c,s){ c._seat=s; const p=c._p, h=p.h;
+  setText(h.children[0],s.name); setText(h.children[1],s.runtime); setText(h.children[2],s.status); h.children[2].className="badge "+s.status;
+  setText(h.children[3],s.model||""); setText(h.children[4],(s.asks.length?s.asks.length+" open ask(s)":"")); setText(h.children[5],s.board_error?"board error":""); h.children[5].hidden=!s.board_error; h.children[5].title=s.board_error||"";
+  setText(p.cwd,s.cwd||""); setText(p.upd,s.update?s.update.text:"(no update found)"); setText(p.uat,s.update?"latest update "+clock(s.update.at)+" ("+age(s.update.at)+" ago)":"");
+  sync(p.items, (s.board?s.board.items:[]).map((x,n)=>Object.assign({_k:n+"|"+x.title},x)), i=>i._k, ()=>{const d=el("div","item"); d._t=el("span"); d._m=el("span","mut"); d.append(d._t," ",d._m); return d;},
+    (d,i)=>{ link(d._t,i.title,i.link); setText(d._m,"· "+i.state+" · waiting on "+i.waiting_on+" · "+age(i.since)); });
+}
+
+function render(st){
+  sync($("pages"), (st.extra_pages||[]).map(n=>({n})), x=>x.n, ()=>{const a=el("a"); a.target="_blank"; a.rel="noopener noreferrer"; return a;},
+    (a,x)=>{ setText(a,x.n); const h="/page/"+encodeURIComponent(x.n); if(a.getAttribute("href")!==h) a.setAttribute("href",h); });
+  $("nAsks").textContent="("+st.asks.length+")"; $("nSeats").textContent="("+st.seats.length+")";
+  sync($("asks"), st.asks, a=>a.runtime+"|"+a.seat_id+"|"+a.id, makeAsk, updAsk);
+  if(!st.asks.length && !$("asks").children.length){} 
+  sync($("seats"), st.seats, s=>s.runtime+"|"+s.id, makeSeat, updSeat);
+  const groups=Object.keys(st.waiting_on).sort().map(k=>({k, items:st.waiting_on[k]}));
+  const errs=Object.entries(st.board_errors||{}).map(([k,v])=>({k:"!"+k, err:k+": "+v, items:[]}));
+  sync($("waiting"), groups.concat(errs), g=>g.k, ()=>{const c=el("div","card"); c._h=el("b"); c._b=el("div"); c.append(c._h,c._b); return c;},
+    (c,g)=>{ setText(c._h, g.err?"Board error":"Waiting on "+g.k);
+      if(g.err){ setText(c._b,g.err); return; }
+      sync(c._b, g.items.slice().sort((a,b)=>(ts(a.since)||1e12)-(ts(b.since)||1e12)), (i,n)=>i.seat+"|"+i.title+"|"+(i.since||""), ()=>{const d=el("div","item"); d._t=el("span"); d._m=el("span","mut"); d.append(d._t," ",d._m); return d;},
+        (d,i)=>{ link(d._t,i.title,i.link); setText(d._m,"· "+i.seat+(i.repo?" · "+i.repo:"")+" · "+i.state+" · "+age(i.since)); }); });
+  const pr=st.pr_panel; $("prsec").hidden=!pr;
+  if(pr){ sync($("prs"), pr.error?[{url:"err",err:pr.error}]:pr.prs, p=>p.url, ()=>{const c=el("div","card"); c._t=el("span"); c._m=el("span","mut"); c.append(c._t," ",c._m); return c;},
+    (c,p)=>{ if(p.err){ setText(c._t,"PR query failed: "+p.err); return; } link(c._t,(p.repo||"")+"#"+p.number+" "+p.title,p.url);
+      setText(c._m,"· "+(p.decision||"no decision")+" · "+p.approvals+" approval(s) · asked: "+(p.requested.join(", ")||"nobody")+" · "+age(p.created)); }); }
+}
+
+let lastOk=0;
+async function poll(){
+  try{ const st=await api("/api/state"); if(st.error) throw new Error(st.error); render(st); lastOk=Date.now(); $("when").textContent="last refreshed "+new Date().toLocaleTimeString(); $("stale").style.display="none"; }
+  catch(e){ $("stale").style.display="inline"; $("stale").textContent="STALE: refresh failed ("+e.message+")"; }
+}
+poll(); setInterval(poll,10000);
+</script></body></html>
