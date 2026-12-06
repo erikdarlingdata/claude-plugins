@@ -216,6 +216,26 @@ function configStamp(cwd: string, projectTrusted: boolean): string {
     .join("|");
 }
 
+/** Config files that exist but do not parse as JSON (a half-written save, a typo). Empty when all are good. */
+function unparsableConfigFiles(cwd: string, projectTrusted: boolean): string[] {
+  const paths = [join(agentDir(), "subagent-watchdog.json")];
+  if (projectTrusted) paths.push(join(cwd, CONFIG_DIR_NAME, "subagent-watchdog.json"));
+  return paths.filter((p) => {
+    let text: string;
+    try {
+      text = readFileSync(p, "utf8");
+    } catch {
+      return false; // missing: defaults apply, as at session start
+    }
+    try {
+      JSON.parse(text);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+}
+
 function loadConfig(cwd: string, projectTrusted: boolean): WatchdogConfig {
   const global = readJson(join(agentDir(), "subagent-watchdog.json"));
   const project = projectTrusted
@@ -871,6 +891,7 @@ export default function (pi: ExtensionAPI) {
   let cfg: WatchdogConfig = { ...DEFAULTS };
   let ctx: ExtensionContext | undefined;
   let loadedStamp: string | undefined; // configStamp() at the last load; see reloadIfChanged()
+  let badStamp: string | undefined; // the stamp of a config edit that did not parse, so it is reported once
   const roster = new Map<string, Watched>();
   const pendingCheckIns = new Map<string, PendingCheckIn>();
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -967,7 +988,9 @@ export default function (pi: ExtensionAPI) {
   };
 
   const track = (id: unknown, type: unknown, description: unknown) => {
-    if (!isOwner || !cfg.enabled) return;
+    if (!isOwner) return;
+    reloadIfChanged(); // a file edit that re-enables the watchdog is seen here: no poll runs while it is disabled
+    if (!cfg.enabled) return;
     if (typeof id !== "string" || id.length === 0) return;
     if (!roster.has(id)) {
       roster.set(
@@ -1469,8 +1492,8 @@ export default function (pi: ExtensionAPI) {
     isOwner = g[OWNER_KEY] === instanceId;
     if (!isOwner) return;
     ctx = c;
+    loadedStamp = configStamp(c.cwd, c.isProjectTrusted()); // before the read, so a write during it is seen next poll
     cfg = loadConfig(c.cwd, c.isProjectTrusted());
-    loadedStamp = configStamp(c.cwd, c.isProjectTrusted());
     if (cfg.models.configurationError) {
       notify(`watchdog: ${cfg.models.configurationError}`, "error");
       appendAudit("configuration-error", { message: cfg.models.configurationError });
@@ -1612,8 +1635,8 @@ export default function (pi: ExtensionAPI) {
   }
 
   const applyConfig = (c: { cwd: string; isProjectTrusted: () => boolean }) => {
+    loadedStamp = configStamp(c.cwd, c.isProjectTrusted()); // before the read, so a write during it is seen next poll
     cfg = loadConfig(c.cwd, c.isProjectTrusted());
-    loadedStamp = configStamp(c.cwd, c.isProjectTrusted());
     if (cfg.models.configurationError) {
       notify(`watchdog: ${cfg.models.configurationError}`, "error");
       appendAudit("configuration-error", { message: cfg.models.configurationError });
@@ -1622,8 +1645,8 @@ export default function (pi: ExtensionAPI) {
     if (timer) {
       clearInterval(timer);
       timer = undefined;
-      ensureTimer();
     }
+    if (roster.size > 0) ensureTimer(); // also restarts the poll when a reload re-enables the watchdog
     if (batchTimer) {
       clearTimeout(batchTimer);
       batchTimer = undefined;
@@ -1636,7 +1659,20 @@ export default function (pi: ExtensionAPI) {
   /** Apply a config file edit at the next poll. One stat per config file per poll; no-op until session_start ran. */
   function reloadIfChanged() {
     if (!ctx || loadedStamp === undefined) return;
-    if (configStamp(ctx.cwd, ctx.isProjectTrusted()) === loadedStamp) return;
+    const stamp = configStamp(ctx.cwd, ctx.isProjectTrusted());
+    if (stamp === loadedStamp) return;
+    // A file that exists but does not parse would load as defaults and drop the allow list. Keep the current
+    // config and do not advance the stamp, so the next good save is applied. Tell the user once per bad stamp.
+    const bad = unparsableConfigFiles(ctx.cwd, ctx.isProjectTrusted());
+    if (bad.length > 0) {
+      if (badStamp !== stamp) {
+        badStamp = stamp;
+        notify(`watchdog: config not reloaded, invalid JSON in ${bad.join(", ")}; keeping the current settings`, "error");
+        appendAudit("configuration-error", { message: `invalid JSON in ${bad.join(", ")}; not reloaded` });
+      }
+      return;
+    }
+    badStamp = undefined;
     applyConfig(ctx);
     appendAudit("configuration-reloaded", { reason: "config file changed" });
   }
