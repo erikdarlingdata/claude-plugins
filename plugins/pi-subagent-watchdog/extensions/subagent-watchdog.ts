@@ -196,6 +196,26 @@ function ledgerDirOf(v: unknown): string {
   return raw;
 }
 
+/**
+ * The modified times of the config files that loadConfig reads, as one string. A missing file counts as "-".
+ * The watchdog compares this at each poll and reloads when it changes, so a hand edit of the JSON applies
+ * without `/watchdog reload` in every session (2026-12-06: an allow-list edit did not reach a seat that
+ * started two days earlier, and the watchdog stopped an allowed model).
+ */
+function configStamp(cwd: string, projectTrusted: boolean): string {
+  const paths = [join(agentDir(), "subagent-watchdog.json")];
+  if (projectTrusted) paths.push(join(cwd, CONFIG_DIR_NAME, "subagent-watchdog.json"));
+  return paths
+    .map((p) => {
+      try {
+        return String(statSync(p).mtimeMs);
+      } catch {
+        return "-";
+      }
+    })
+    .join("|");
+}
+
 function loadConfig(cwd: string, projectTrusted: boolean): WatchdogConfig {
   const global = readJson(join(agentDir(), "subagent-watchdog.json"));
   const project = projectTrusted
@@ -850,6 +870,7 @@ export function checkInMessage(
 export default function (pi: ExtensionAPI) {
   let cfg: WatchdogConfig = { ...DEFAULTS };
   let ctx: ExtensionContext | undefined;
+  let loadedStamp: string | undefined; // configStamp() at the last load; see reloadIfChanged()
   const roster = new Map<string, Watched>();
   const pendingCheckIns = new Map<string, PendingCheckIn>();
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -1179,7 +1200,9 @@ export default function (pi: ExtensionAPI) {
   }
 
   function tick() {
-    if (!isOwner || !cfg.enabled) return;
+    if (!isOwner) return;
+    reloadIfChanged();
+    if (!cfg.enabled) return;
     const registry = getRegistry();
     if (!registry) return; // pi-subagents not active in this session
     for (const [id, w] of roster) {
@@ -1447,6 +1470,7 @@ export default function (pi: ExtensionAPI) {
     if (!isOwner) return;
     ctx = c;
     cfg = loadConfig(c.cwd, c.isProjectTrusted());
+    loadedStamp = configStamp(c.cwd, c.isProjectTrusted());
     if (cfg.models.configurationError) {
       notify(`watchdog: ${cfg.models.configurationError}`, "error");
       appendAudit("configuration-error", { message: cfg.models.configurationError });
@@ -1589,6 +1613,7 @@ export default function (pi: ExtensionAPI) {
 
   const applyConfig = (c: { cwd: string; isProjectTrusted: () => boolean }) => {
     cfg = loadConfig(c.cwd, c.isProjectTrusted());
+    loadedStamp = configStamp(c.cwd, c.isProjectTrusted());
     if (cfg.models.configurationError) {
       notify(`watchdog: ${cfg.models.configurationError}`, "error");
       appendAudit("configuration-error", { message: cfg.models.configurationError });
@@ -1607,6 +1632,14 @@ export default function (pi: ExtensionAPI) {
     else if (cfg.action !== "wake") clearPendingCheckIns("action changed to notify by configuration reload", true);
     else scheduleBatchFlush();
   };
+
+  /** Apply a config file edit at the next poll. One stat per config file per poll; no-op until session_start ran. */
+  function reloadIfChanged() {
+    if (!ctx || loadedStamp === undefined) return;
+    if (configStamp(ctx.cwd, ctx.isProjectTrusted()) === loadedStamp) return;
+    applyConfig(ctx);
+    appendAudit("configuration-reloaded", { reason: "config file changed" });
+  }
 
   const helpText = () =>
     [
