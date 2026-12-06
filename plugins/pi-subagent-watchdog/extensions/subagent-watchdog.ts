@@ -1738,6 +1738,11 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       if (sub === "reload") {
+        const bad = unparsableConfigFiles(c.cwd, c.isProjectTrusted());
+        if (bad.length > 0) {
+          c.ui.notify(`watchdog: not reloaded, invalid JSON in ${bad.join(", ")}; keeping the current settings`, "error");
+          return;
+        }
         applyConfig(c);
         c.ui.notify(`watchdog config reloaded\n${statusLines().slice(0, 3).join("\n")}`, "info");
         return;
