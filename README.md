@@ -583,6 +583,14 @@ The wall is deliberately **not** auto-loaded, because it would wall off your int
 [`plugins/pi-subagent-guardrails/README.md`](plugins/pi-subagent-guardrails/README.md) for install and the
 recommended watchdog and pi-subagents settings.
 
+### `seat-dashboard` (local web page, not a plugin)
+
+One local page for every running agent seat, pi and native Claude Code. It shows
+each seat's open asks, latest update, and what it owns and waits on. You answer an
+ask with Approve, Deny or Reply. Python standard library only; it has no plugin
+manifest. The page needs a secret token, and it refuses foreign Origin and Host
+headers. See [`plugins/seat-dashboard/README.md`](plugins/seat-dashboard/README.md).
+
 ## Not a plugin: the pi setup guide
 
 [`pi-setup-guide.md`](pi-setup-guide.md) — a distilled ~15-minute setup for

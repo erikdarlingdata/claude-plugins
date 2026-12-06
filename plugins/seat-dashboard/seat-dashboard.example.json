@@ -1,0 +1,18 @@
+{
+  "port": 8787,
+  "person": "Erik",
+  "state_dir": "~/.seat-dashboard",
+  "boards_dir": "~/.seat-dashboard/boards",
+  "pi_sessions_dir": "~/.pi/agent/sessions",
+  "intercom_cmd": ["npx", "--yes", "tsx", "~/.pi/agent/npm/node_modules/pi-intercom/cli.ts"],
+  "claude_dirs": ["~/.claude"],
+  "claude_delivery": {
+    "mode": "dropfile",
+    "dir": "~/seat-notes",
+    "name_pattern": "{stamp}-seat-dashboard-NOTE-to-{seat}-ask-{askId}.md"
+  },
+  "pr_panel": {
+    "enabled": false,
+    "query": "is:open is:pr author:@me"
+  }
+}
