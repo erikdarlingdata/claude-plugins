@@ -24,9 +24,10 @@ button.ok{border-color:var(--ok);color:var(--ok)}button.no{border-color:var(--ba
 .res{font-size:12px}.res.bad{color:var(--bad)}.res.good{color:var(--ok)}
 #stale{display:none;color:var(--bad);font-weight:600}
 a{color:var(--acc)}
+nav a{margin-right:10px}
 .item{padding:3px 0;border-top:1px solid var(--bd)}.item:first-child{border-top:0}
 </style></head><body>
-<header><h1>Seat dashboard</h1><span id="stale"></span><span class="mut" id="when">not refreshed yet</span></header>
+<header><h1>Seat dashboard</h1><span id="stale"></span><nav id="pages"></nav><span class="mut" id="when">not refreshed yet</span></header>
 <main>
 <h2>Waiting on you <span class="mut" id="nAsks"></span></h2><div id="asks"></div>
 <h2>Seats <span class="mut" id="nSeats"></span></h2><div id="seats"></div>
@@ -110,6 +111,8 @@ function updSeat(c,s){ c._seat=s; const p=c._p, h=p.h;
 }
 
 function render(st){
+  sync($("pages"), (st.extra_pages||[]).map(n=>({n})), x=>x.n, ()=>{const a=el("a"); a.target="_blank"; a.rel="noopener"; return a;},
+    (a,x)=>{ setText(a,x.n); const h="/page/"+encodeURIComponent(x.n)+"?t="+encodeURIComponent(TOKEN); if(a.getAttribute("href")!==h) a.setAttribute("href",h); });
   $("nAsks").textContent="("+st.asks.length+")"; $("nSeats").textContent="("+st.seats.length+")";
   sync($("asks"), st.asks, a=>a.runtime+"|"+a.seat_id+"|"+a.id, makeAsk, updAsk);
   if(!st.asks.length && !$("asks").children.length){} 

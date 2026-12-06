@@ -41,6 +41,7 @@ All paths accept `~`. Every key is optional.
 | `intercom_cmd` | `npx --yes tsx ~/.pi/agent/npm/node_modules/pi-intercom/cli.ts` | Command (list of arguments) that runs the pi-intercom CLI |
 | `claude_dirs` | `["~/.claude"]` | Claude Code config folders to watch |
 | `claude_delivery` | dropfile | How answers reach Claude Code seats (see below) |
+| `extra_pages` | none | List of `{"name": "Work", "path": "~/some/dashboard.html"}`. See below |
 | `pr_panel` | off | `{"enabled": true, "query": "is:open is:pr author:@me"}` |
 
 ## Where the data comes from
@@ -138,6 +139,13 @@ This wakes the seat.
   ```
 
   You can use `{seat}`, `{seat_id}`, `{text}`, `{ask_id}` and `{cwd}`.
+
+## Extra pages (optional)
+
+`extra_pages` adds your own HTML files to the dashboard. Each file is served read-only at
+`/page/<name>` and the main page shows a link for each. The URL needs the same `?t=<token>` as the main page.
+The server serves only the paths in the config. A request cannot choose a path. If a file has no
+`<meta http-equiv="refresh">` tag, the server adds one with `content="60"`, so an open tab stays fresh.
 
 ## PR approvals panel (optional)
 

@@ -300,6 +300,30 @@ class Http(Base):
         self.assertEqual(self.req("GET", "/api/state", dict(t, Origin="http://localhost:%d" % self.port),
                                   host="localhost:%d" % self.port)[0], 200)
 
+    def test_extra_pages(self):
+        f = self.root / "w.html"
+        f.write_text("<html><head><title>w</title></head><body>hi</body></html>")
+        g = self.root / "r.html"
+        g.write_text('<meta http-equiv="refresh" content="5">x')
+        self.srv.app.cfg["extra_pages"] = [{"name": "Work", "path": str(f)}, {"name": "R", "path": str(g)}]
+        t = self.tok
+
+        def body(path):
+            c = http.client.HTTPConnection("127.0.0.1", self.port)
+            c.request("GET", path)
+            r = c.getresponse()
+            return r.status, r.read().decode()
+        self.assertEqual(body("/page/Work")[0], 401)
+        self.assertEqual(body("/page/Work?t=bad")[0], 401)
+        self.assertEqual(body("/page/Nope?t=" + t)[0], 404)
+        self.assertEqual(body("/page/..%2Fetc%2Fpasswd?t=" + t)[0], 404)
+        st, html = body("/page/Work?t=" + t)
+        self.assertEqual(st, 200)
+        self.assertIn('<head><meta http-equiv="refresh" content="60">', html)
+        self.assertIn('content="5">x', body("/page/R?t=" + t)[1])
+        self.assertNotIn('content="60"', body("/page/R?t=" + t)[1])
+        self.assertEqual(self.srv.app.state()["extra_pages"], ["Work", "R"])
+
     def test_post_validates(self):
         t = {"X-Dashboard-Token": self.tok}
         self.assertEqual(self.req("POST", "/api/message", t, body={"seat_id": "x", "runtime": "pi", "text": "hi"})[0], 404)

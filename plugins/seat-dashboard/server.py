@@ -17,7 +17,7 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 MAX_TEXT = 4000
 MAX_BODY = 65536
@@ -36,6 +36,7 @@ DEFAULTS = {
     "claude_dirs": ["~/.claude"],
     "claude_delivery": {"mode": "dropfile", "dir": "~/seat-notes",
                         "name_pattern": "{stamp}-seat-dashboard-NOTE-to-{seat}-ask-{askId}.md"},
+    "extra_pages": [],
     "pr_panel": {"enabled": False, "query": "is:open is:pr author:@me"},
 }
 
@@ -341,6 +342,20 @@ def fetch_prs(cfg):
     return {"error": None, "prs": prs}
 
 
+_REFRESH = re.compile(r"http-equiv\s*=\s*[\"']?refresh", re.I)
+_META = b'<meta http-equiv="refresh" content="60">'
+
+
+def render_extra_page(raw):
+    """Add a 60 s refresh tag when the page has none."""
+    if _REFRESH.search(raw.decode("utf-8", "replace")):
+        return raw
+    m = re.search(rb"<head[^>]*>", raw, re.I)
+    if m:
+        return raw[:m.end()] + _META + raw[m.end():]
+    return _META + raw
+
+
 # ---------------------------------------------------------------- app
 class App:
     def __init__(self, cfg):
@@ -410,7 +425,8 @@ class App:
             pr = self.pr_cache
         return {"now": time.time(), "person": self.cfg["person"], "seats": seats, "asks": asks,
                 "waiting_on": groups, "board_errors": board_errors, "pr_panel": pr,
-                "intercom_error": self.intercom_err, "answered": recs[-50:]}
+                "intercom_error": self.intercom_err,
+                "extra_pages": [p["name"] for p in self.cfg.get("extra_pages", []) if p.get("name")], "answered": recs[-50:]}
 
     # ---- delivery
     def deliver(self, seat, text, ask_id):
@@ -553,6 +569,19 @@ def make_handler(app):
                 if not self._token_ok((parse_qs(u.query).get("t") or [""])[0]):
                     return self._send(401, {"error": "token required"})
                 return self._send(200, (HERE / "static" / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if u.path.startswith("/page/"):
+                if not self._token_ok((parse_qs(u.query).get("t") or [""])[0]):
+                    return self._send(401, {"error": "token required"})
+                name = unquote(u.path[len("/page/"):])
+                # only configured paths are served; nothing from the request becomes a path
+                cfgd = next((p for p in app.cfg.get("extra_pages", []) if p.get("name") == name and p.get("path")), None)
+                if not cfgd:
+                    return self._send(404, {"error": "not found"})
+                try:
+                    raw = Path(_x(cfgd["path"])).read_bytes()
+                except OSError:
+                    return self._send(404, {"error": "page file cannot be read"})
+                return self._send(200, render_extra_page(raw), "text/html; charset=utf-8")
             if u.path == "/api/state":
                 if not self._token_ok(self.headers.get("X-Dashboard-Token")):
                     return self._send(401, {"error": "token required"})
