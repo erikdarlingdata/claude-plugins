@@ -87,8 +87,10 @@ orchestrator to justify leaving the agent alone instead of naming a missing tool
 
 `~/.pi/agent/subagent-watchdog.json`, overridden per-project by
 `.pi/subagent-watchdog.json` (trusted projects only). Edit via
-`/watchdog config`, or by hand followed by `/watchdog reload` — no session
-restart either way.
+`/watchdog config`, or by hand. A hand edit applies at the next poll while a
+subagent is running: the watchdog checks the modified time of each config file
+at each poll and reloads when it changes. `/watchdog reload` applies an edit at
+once. You do not need to restart the session.
 
 ```json
 {
