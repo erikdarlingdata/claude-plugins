@@ -146,7 +146,8 @@ This wakes the seat.
                       "name_pattern": "{stamp}-seat-dashboard-NOTE-to-{seat}-ask-{askId}.md"}
   ```
 
-  `{stamp}` is the UTC time as `%Y%m%dT%H%M%SZ`. **The seat must watch that folder** (for example
+  `{stamp}` is the UTC time as `%Y%m%dT%H%M%SZ`. You can also use `{seat}`, `{seat_id}` and `{askId}`.
+  A second note to the same name in the same second gets `-2`, `-3` before the extension. **The seat must watch that folder** (for example
   with a loop or a hook that reads new files). Without a watcher, nobody reads the note.
   The dashboard refuses to write inside a folder in `claude_dirs`.
 - `"mode": "command"`: the dashboard runs your command. No shell is used.
@@ -160,7 +161,10 @@ This wakes the seat.
 ## Extra pages (optional)
 
 `extra_pages` adds your own HTML files to the dashboard. Each file is served read-only at
-`/page/<name>` and the main page shows a link for each. The URL needs the same `?t=<token>` as the main page.
+`/page/<name>` and the main page shows a link for each. An extra page runs its own scripts on the
+dashboard's origin, so it never gets the token. Opening the main page sets an `HttpOnly` cookie that only
+`/page/` receives. A `/page/<name>?t=<token>` bookmark also works: it sets the cookie and redirects to the
+URL without the token.
 The server serves only the paths in the config. A request cannot choose a path. If a file has no
 `<meta http-equiv="refresh">` tag, the server adds one with `content="60"`, so an open tab stays fresh.
 

@@ -92,16 +92,22 @@ def reverse_lines(path, chunk=1 << 20):
     with open(path, "rb") as f:
         f.seek(0, os.SEEK_END)
         pos = f.tell()
-        tail = b""
+        pieces = []  # the start of a line that runs past the chunk just read, newest piece last; joined once
         while pos > 0:
             n = min(chunk, pos)
             pos -= n
             f.seek(pos)
-            parts = (f.read(n) + tail).split(b"\n")
-            tail = parts[0]
-            for line in reversed(parts[1:]):
+            buf = f.read(n)
+            if b"\n" not in buf:
+                pieces.append(buf)  # no copy per chunk, so a line of many MB stays linear
+                continue
+            parts = buf.split(b"\n")
+            last = parts[-1] + b"".join(reversed(pieces))
+            pieces = [parts[0]]
+            for line in [last] + list(reversed(parts[1:-1])):
                 if line.strip():
                     yield line
+        tail = b"".join(reversed(pieces))
         if tail.strip():
             yield tail
 
@@ -124,6 +130,28 @@ def assistant_text(obj):
 
 _ASK_MARK = re.compile(rb'"customType"\s*:\s*"open-asks"')
 _ASST_MARK = re.compile(rb'"role"\s*:\s*"assistant"')
+
+
+def _apply_line(line, line_type, want_asks, res):
+    """Forward pass: a later line replaces what an earlier one set."""
+    if _ASST_MARK.search(line):
+        try:
+            o = json.loads(line)
+        except ValueError:
+            o = None
+        if isinstance(o, dict) and o.get("type") == line_type:
+            t = assistant_text(o)
+            if t:
+                res["update"] = {"text": t, "at": o.get("timestamp") or o["message"].get("timestamp")}
+                res["model"] = o["message"].get("model")
+    if want_asks and _ASK_MARK.search(line):
+        try:
+            o = json.loads(line)
+        except ValueError:
+            o = None
+        if isinstance(o, dict) and o.get("type") == "custom" and o.get("customType") == "open-asks":
+            data = o.get("data")
+            res["asks"] = normalize_asks(data.get("asks") if isinstance(data, dict) else None)
 
 
 def scan_transcript(path, line_type, want_asks):
@@ -176,15 +204,36 @@ def cached_scan(path, line_type, want_asks):
         st = os.stat(path)
     except OSError:
         return None
-    sig = (st.st_size, st.st_mtime_ns, line_type, want_asks)
+    kind = (line_type, want_asks)
     hit = _scan_cache.get(path)
-    if hit and hit[0] == sig:
-        return hit[1]
+    if hit and hit["kind"] == kind and hit["mtime"] == st.st_mtime_ns and hit["size"] == st.st_size:
+        return hit["res"]
     try:
-        res = scan_transcript(path, line_type, want_asks)
+        if hit and hit["kind"] == kind and st.st_size >= hit["offset"]:
+            # The file grew (session files are append-only): read only the new complete lines, not the whole file.
+            res = dict(hit["res"])
+            with open(path, "rb") as f:
+                f.seek(hit["offset"])
+                new = f.read(st.st_size - hit["offset"])
+            end = new.rfind(b"\n") + 1  # a half-written last line waits for the next poll
+            for line in new[:end].split(b"\n"):
+                if line.strip():
+                    _apply_line(line, line_type, want_asks, res)
+            offset = hit["offset"] + end
+        else:
+            res = scan_transcript(path, line_type, want_asks)
+            offset = st.st_size
+            with open(path, "rb") as f:  # stop before a half-written last line, so the next poll reads it whole
+                if st.st_size:
+                    f.seek(max(0, st.st_size - 1))
+                    if f.read(1) != b"\n":
+                        f.seek(max(0, st.st_size - (1 << 20)))
+                        chunk = f.read()
+                        cut = chunk.rfind(b"\n")
+                        offset = st.st_size - len(chunk) + cut + 1 if cut >= 0 else st.st_size - len(chunk)
     except OSError:
         return None
-    _scan_cache[path] = (sig, res)
+    _scan_cache[path] = {"kind": kind, "mtime": st.st_mtime_ns, "size": st.st_size, "offset": offset, "res": res}
     return res
 
 
@@ -256,9 +305,14 @@ def pi_seats(cfg, app):
         sid = str(s["id"])
         info = None
         if re.fullmatch(r"[A-Za-z0-9_-]+", sid) and root.is_dir():
-            files = sorted(root.glob("*/*%s*.jsonl" % sid), key=lambda p: p.stat().st_mtime, reverse=True)
-            if files:
-                info = cached_scan(str(files[0]), "message", True)
+            # A session's file keeps its path, so find it once: a glob walks every file of every session.
+            path = app.session_paths.get(sid)
+            if not path or not os.path.exists(path):
+                files = sorted(root.glob("*/*%s*.jsonl" % sid), key=lambda p: p.stat().st_mtime, reverse=True)
+                path = str(files[0]) if files else None
+                app.session_paths[sid] = path
+            if path:
+                info = cached_scan(path, "message", True)
         seats.append({"runtime": "pi", "name": s.get("name") or sid[:8], "id": sid,
                       "status": s.get("status") or "unknown",
                       "model": s.get("model") or (info or {}).get("model"), "cwd": s.get("cwd"),
@@ -273,7 +327,7 @@ def pid_alive(pid):
         return False
     except PermissionError:
         return True
-    except (OSError, ValueError, OverflowError):
+    except (OSError, ValueError, OverflowError, TypeError):
         return False
     return True
 
@@ -302,6 +356,8 @@ def claude_seats(cfg):
             if not isinstance(j, dict) or not j.get("sessionId") or not pid_alive(j.get("pid")):
                 continue
             sid, cwd = str(j["sessionId"]), str(j.get("cwd") or "")
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
+                continue
             tp = base / "projects" / cwd.replace("/", "-") / (sid + ".jsonl")
             if not tp.is_file():
                 alt = list((base / "projects").glob("*/%s.jsonl" % safe_name(sid)))
@@ -369,6 +425,7 @@ class App:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.token = self._token()
         self.answers_path = self.state_dir / "answers.jsonl"
+        self.session_paths = {}  # pi session id -> its .jsonl path, see pi_seats()
         self.lock = threading.Lock()
         self.intercom_at, self.intercom_cache, self.intercom_err = 0.0, [], None
         self.pr_at, self.pr_cache = 0.0, None
@@ -457,6 +514,8 @@ class App:
             if cd.get("mode") == "command":
                 sub = {"seat": seat["name"], "seat_id": seat["id"], "text": text,
                        "ask_id": str(ask_id), "cwd": seat.get("cwd") or ""}
+                if any(str(sub[k]).startswith("-") for k in ("seat", "seat_id", "cwd")):
+                    return False, "a seat name, id or cwd that starts with '-' could become an option of the command"
                 argv = [str(a).format(**sub) for a in cd.get("argv", [])]
                 if not argv:
                     return False, "claude_delivery.argv is empty"
@@ -472,12 +531,19 @@ class App:
                         return False, "dropfile dir must not be inside a Claude config folder"
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                 name = cd.get("name_pattern", DEFAULTS["claude_delivery"]["name_pattern"]).format(
-                    stamp=stamp, seat=safe_name(seat["name"]), askId=safe_name(ask_id))
+                    stamp=stamp, seat=safe_name(seat["name"]), seat_id=safe_name(seat["id"]), askId=safe_name(ask_id))
                 name = safe_name(name)
                 d.mkdir(parents=True, exist_ok=True)
-                with open(d / name, "x", encoding="utf-8") as f:
-                    f.write("# Note to %s from the seat dashboard\n\n%s\n" % (seat["name"], text))
-                return True, None
+                stem, dot, ext = name.rpartition(".") if "." in name else (name, "", "")
+                for n in range(1, 10):  # two sends to one seat in the same second get -2, -3, ...
+                    try_name = name if n == 1 else "%s-%d%s%s" % (stem, n, dot, ext)
+                    try:
+                        with open(d / try_name, "x", encoding="utf-8") as f:
+                            f.write("# Note to %s from the seat dashboard\n\nAsk: %s\n\n%s\n" % (seat["name"], ask_id, text))
+                        return True, None
+                    except FileExistsError:
+                        continue
+                return False, "dropfile names for this second are all taken"
             return False, "unknown claude_delivery mode"
         except (OSError, KeyError, IndexError, ValueError, subprocess.SubprocessError) as e:
             return False, "%s: %s" % (type(e).__name__, str(e)[:250])
@@ -496,7 +562,8 @@ class App:
 
     def record(self, **r):
         r["at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        with open(self.answers_path, "a", encoding="utf-8") as f:
+        fd = os.open(self.answers_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)  # holds reply text
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps(r) + "\n")
 
     def answer(self, body):
@@ -545,6 +612,17 @@ class App:
         return (200 if ok else 502), {"delivered": ok, "error": err}
 
 
+PAGE_COOKIE = "sd_page=%s; Path=/page/; HttpOnly; SameSite=Strict"
+
+
+def _cookie(header, name):
+    for part in (header or "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == name:
+            return v
+    return ""
+
+
 def make_handler(app):
     class H(BaseHTTPRequestHandler):
         server_version = "seat-dashboard"
@@ -552,9 +630,11 @@ def make_handler(app):
         def log_message(self, fmt, *a):
             pass
 
-        def _send(self, code, body, ctype="application/json"):
+        def _send(self, code, body, ctype="application/json", headers=()):
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(code)
+            for k, v in headers:
+                self.send_header(k, v)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
@@ -575,7 +655,7 @@ def make_handler(app):
             return True
 
         def _token_ok(self, given):
-            return bool(given) and hmac.compare_digest(str(given), app.token)
+            return bool(given) and hmac.compare_digest(str(given).encode("utf-8", "replace"), app.token.encode())
 
         def do_GET(self):
             if not self._guard():
@@ -584,9 +664,18 @@ def make_handler(app):
             if u.path == "/":
                 if not self._token_ok((parse_qs(u.query).get("t") or [""])[0]):
                     return self._send(401, {"error": "token required"})
-                return self._send(200, (HERE / "static" / "index.html").read_bytes(), "text/html; charset=utf-8")
+                return self._send(200, (HERE / "static" / "index.html").read_bytes(), "text/html; charset=utf-8",
+                                  [("Set-Cookie", PAGE_COOKIE % app.token)])
             if u.path.startswith("/page/"):
-                if not self._token_ok((parse_qs(u.query).get("t") or [""])[0]):
+                # Extra pages run their own scripts on this origin, so they must never see the token: it travels in
+                # an HttpOnly cookie that only /page/ receives. A ?t= link sets the cookie and redirects without it.
+                qt = (parse_qs(u.query).get("t") or [""])[0]
+                if qt:
+                    if not self._token_ok(qt):
+                        return self._send(401, {"error": "token required"})
+                    return self._send(303, b"", "text/plain", [("Set-Cookie", PAGE_COOKIE % app.token),
+                                                                ("Location", u.path)])
+                if not self._token_ok(_cookie(self.headers.get("Cookie"), "sd_page")):
                     return self._send(401, {"error": "token required"})
                 name = unquote(u.path[len("/page/"):])
                 # only configured paths are served; nothing from the request becomes a path

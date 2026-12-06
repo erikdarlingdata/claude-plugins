@@ -8,7 +8,8 @@
 body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
 header{display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--bd);position:sticky;top:0;background:var(--bg);z-index:2}
 header h1{font-size:16px;margin:0;flex:1}
-main{padding:12px 16px;max-width:1100px;margin:auto}
+main{padding:12px 16px;max-width:1800px;margin:auto}
+#seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:0 12px}
 h2{font-size:15px;margin:22px 0 8px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;margin:8px 0}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -107,13 +108,13 @@ function updSeat(c,s){ c._seat=s; const p=c._p, h=p.h;
   setText(h.children[0],s.name); setText(h.children[1],s.runtime); setText(h.children[2],s.status); h.children[2].className="badge "+s.status;
   setText(h.children[3],s.model||""); setText(h.children[4],(s.asks.length?s.asks.length+" open ask(s)":"")); setText(h.children[5],s.board_error?"board error":""); h.children[5].hidden=!s.board_error; h.children[5].title=s.board_error||"";
   setText(p.cwd,s.cwd||""); setText(p.upd,s.update?s.update.text:"(no update found)"); setText(p.uat,s.update?"latest update "+clock(s.update.at)+" ("+age(s.update.at)+" ago)":"");
-  sync(p.items, s.board?s.board.items:[], i=>i.title, ()=>{const d=el("div","item"); d._t=el("span"); d._m=el("span","mut"); d.append(d._t," ",d._m); return d;},
+  sync(p.items, (s.board?s.board.items:[]).map((x,n)=>Object.assign({_k:n+"|"+x.title},x)), i=>i._k, ()=>{const d=el("div","item"); d._t=el("span"); d._m=el("span","mut"); d.append(d._t," ",d._m); return d;},
     (d,i)=>{ link(d._t,i.title,i.link); setText(d._m,"· "+i.state+" · waiting on "+i.waiting_on+" · "+age(i.since)); });
 }
 
 function render(st){
-  sync($("pages"), (st.extra_pages||[]).map(n=>({n})), x=>x.n, ()=>{const a=el("a"); a.target="_blank"; a.rel="noopener"; return a;},
-    (a,x)=>{ setText(a,x.n); const h="/page/"+encodeURIComponent(x.n)+"?t="+encodeURIComponent(TOKEN); if(a.getAttribute("href")!==h) a.setAttribute("href",h); });
+  sync($("pages"), (st.extra_pages||[]).map(n=>({n})), x=>x.n, ()=>{const a=el("a"); a.target="_blank"; a.rel="noopener noreferrer"; return a;},
+    (a,x)=>{ setText(a,x.n); const h="/page/"+encodeURIComponent(x.n); if(a.getAttribute("href")!==h) a.setAttribute("href",h); });
   $("nAsks").textContent="("+st.asks.length+")"; $("nSeats").textContent="("+st.seats.length+")";
   sync($("asks"), st.asks, a=>a.runtime+"|"+a.seat_id+"|"+a.id, makeAsk, updAsk);
   if(!st.asks.length && !$("asks").children.length){} 
@@ -123,7 +124,7 @@ function render(st){
   sync($("waiting"), groups.concat(errs), g=>g.k, ()=>{const c=el("div","card"); c._h=el("b"); c._b=el("div"); c.append(c._h,c._b); return c;},
     (c,g)=>{ setText(c._h, g.err?"Board error":"Waiting on "+g.k);
       if(g.err){ setText(c._b,g.err); return; }
-      sync(c._b, g.items.slice().sort((a,b)=>(ts(a.since)||1e12)-(ts(b.since)||1e12)), i=>i.seat+"|"+i.title, ()=>{const d=el("div","item"); d._t=el("span"); d._m=el("span","mut"); d.append(d._t," ",d._m); return d;},
+      sync(c._b, g.items.slice().sort((a,b)=>(ts(a.since)||1e12)-(ts(b.since)||1e12)), (i,n)=>i.seat+"|"+i.title+"|"+(i.since||""), ()=>{const d=el("div","item"); d._t=el("span"); d._m=el("span","mut"); d.append(d._t," ",d._m); return d;},
         (d,i)=>{ link(d._t,i.title,i.link); setText(d._m,"· "+i.seat+(i.repo?" · "+i.repo:"")+" · "+i.state+" · "+age(i.since)); }); });
   const pr=st.pr_panel; $("prsec").hidden=!pr;
   if(pr){ sync($("prs"), pr.error?[{url:"err",err:pr.error}]:pr.prs, p=>p.url, ()=>{const c=el("div","card"); c._t=el("span"); c._m=el("span","mut"); c.append(c._t," ",c._m); return c;},

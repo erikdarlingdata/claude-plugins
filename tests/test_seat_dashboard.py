@@ -270,6 +270,50 @@ class SeatFilters(Base):
             self.assertEqual(self.app.answer(dict(body, ask_id=2, verdict="approve"))[0], 200)
 
 
+class Review(Base):
+    def test_incremental_scan_reads_only_new_lines(self):
+        p = self.root / "s.jsonl"
+        def asst(t):
+            return json.dumps({"type": "message", "timestamp": "2026-01-01T00:00:00Z",
+                               "message": {"role": "assistant", "content": [{"type": "text", "text": t}]}}) + "\n"
+        def asks(n):
+            return json.dumps({"type": "custom", "customType": "open-asks",
+                               "data": {"asks": [ask(i) for i in range(1, n + 1)], "nextId": n + 1}}) + "\n"
+        p.write_text(asks(1) + asst("one"))
+        r = server.cached_scan(str(p), "message", True)
+        self.assertEqual((len(r["asks"]), r["update"]["text"]), (1, "one"))
+        with open(p, "a") as f:
+            f.write(asks(2) + asst("two") + asst("half")[:20])  # a half-written last line
+        with mock.patch.object(server, "scan_transcript", side_effect=AssertionError("full rescan")):
+            r = server.cached_scan(str(p), "message", True)
+        self.assertEqual((len(r["asks"]), r["update"]["text"]), (2, "two"))
+        with open(p, "a") as f:
+            f.write(asst("half")[20:])
+        with mock.patch.object(server, "scan_transcript", side_effect=AssertionError("full rescan")):
+            r = server.cached_scan(str(p), "message", True)
+        self.assertEqual(r["update"]["text"], "half")
+
+    def test_long_line_across_chunks(self):
+        p = self.root / "l.jsonl"
+        p.write_bytes(b"a\n" + b"x" * 5000 + b"\nb\n")
+        self.assertEqual([len(l) for l in server.reverse_lines(str(p), chunk=64)], [1, 5000, 1])
+
+    def test_pid_none_is_dead(self):
+        self.assertFalse(server.pid_alive(None))
+
+    def test_dropfile_same_second_and_dash_command(self):
+        app = server.App(self.cfg())
+        drop = self.root / "drop"
+        app.cfg["claude_delivery"] = {"mode": "dropfile", "dir": str(drop), "name_pattern": "fixed-{seat}.md"}
+        seat = {"runtime": "claude", "name": "beta", "id": "c1", "cwd": "/w"}
+        self.assertEqual(app.deliver(seat, "one", 1), (True, None))
+        self.assertEqual(app.deliver(seat, "two", 2), (True, None))
+        self.assertEqual(sorted(x.name for x in drop.iterdir()), ["fixed-beta-2.md", "fixed-beta.md"])
+        app.cfg["claude_delivery"] = {"mode": "command", "argv": ["notify", "{seat}"]}
+        ok, err = app.deliver(dict(seat, name="-rf"), "x", 1)
+        self.assertFalse(ok)
+
+
 class Http(Base):
     def setUp(self):
         super().setUp()
@@ -334,21 +378,36 @@ class Http(Base):
         self.srv.app.cfg["extra_pages"] = [{"name": "Work", "path": str(f)}, {"name": "R", "path": str(g)}]
         t = self.tok
 
-        def body(path):
+        def get(path, cookie=None):
             c = http.client.HTTPConnection("127.0.0.1", self.port)
-            c.request("GET", path)
+            c.request("GET", path, headers={"Cookie": cookie} if cookie else {})
             r = c.getresponse()
-            return r.status, r.read().decode()
-        self.assertEqual(body("/page/Work")[0], 401)
-        self.assertEqual(body("/page/Work?t=bad")[0], 401)
-        self.assertEqual(body("/page/Nope?t=" + t)[0], 404)
-        self.assertEqual(body("/page/..%2Fetc%2Fpasswd?t=" + t)[0], 404)
-        st, html = body("/page/Work?t=" + t)
+            return r.status, r.read().decode(), r.getheader("Set-Cookie"), r.getheader("Location")
+        self.assertEqual(get("/page/Work")[0], 401)
+        self.assertEqual(get("/page/Work?t=bad")[0], 401)
+        self.assertEqual(get("/page/Work", "sd_page=bad")[0], 401)
+        # a ?t= link sets an HttpOnly cookie for /page/ and redirects to a URL without the token
+        st, _, ck, loc = get("/page/Work?t=" + t)
+        self.assertEqual((st, loc), (303, "/page/Work"))
+        self.assertIn("HttpOnly", ck)
+        self.assertIn("Path=/page/", ck)
+        cookie = ck.split(";")[0]
+        self.assertEqual(get("/page/Nope", cookie)[0], 404)
+        self.assertEqual(get("/page/..%2Fetc%2Fpasswd", cookie)[0], 404)
+        st, html, _, _ = get("/page/Work", cookie)
         self.assertEqual(st, 200)
+        self.assertNotIn(t, html)
         self.assertIn('<head><meta http-equiv="refresh" content="60">', html)
-        self.assertIn('content="5">x', body("/page/R?t=" + t)[1])
-        self.assertNotIn('content="60"', body("/page/R?t=" + t)[1])
+        self.assertIn('content="5">x', get("/page/R", cookie)[1])
+        self.assertNotIn('content="60"', get("/page/R", cookie)[1])
+        # the main page also sets the cookie
+        self.assertIn("sd_page=", get("/?t=" + t)[2])
         self.assertEqual(self.srv.app.state()["extra_pages"], ["Work", "R"])
+
+    def test_non_ascii_token_is_refused_not_crashed(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port)
+        c.request("GET", "/?t=%C3%A9")
+        self.assertEqual(c.getresponse().status, 401)
 
     def test_post_validates(self):
         t = {"X-Dashboard-Token": self.tok}
