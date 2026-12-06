@@ -209,7 +209,7 @@ def cached_scan(path, line_type, want_asks):
     if hit and hit["kind"] == kind and hit["mtime"] == st.st_mtime_ns and hit["size"] == st.st_size:
         return hit["res"]
     try:
-        if hit and hit["kind"] == kind and st.st_size >= hit["offset"]:
+        if hit and hit["kind"] == kind and hit["ino"] == st.st_ino and st.st_size >= hit["offset"] >= 0:
             # The file grew (session files are append-only): read only the new complete lines, not the whole file.
             res = dict(hit["res"])
             with open(path, "rb") as f:
@@ -230,10 +230,10 @@ def cached_scan(path, line_type, want_asks):
                         f.seek(max(0, st.st_size - (1 << 20)))
                         chunk = f.read()
                         cut = chunk.rfind(b"\n")
-                        offset = st.st_size - len(chunk) + cut + 1 if cut >= 0 else st.st_size - len(chunk)
+                        offset = st.st_size - len(chunk) + cut + 1 if cut >= 0 else -1  # -1: rescan in full next time
     except OSError:
         return None
-    _scan_cache[path] = {"kind": kind, "mtime": st.st_mtime_ns, "size": st.st_size, "offset": offset, "res": res}
+    _scan_cache[path] = {"kind": kind, "ino": st.st_ino, "mtime": st.st_mtime_ns, "size": st.st_size, "offset": offset, "res": res}
     return res
 
 
@@ -424,6 +424,9 @@ class App:
         self.state_dir = Path(_x(cfg["state_dir"]))
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.token = self._token()
+        # The /page/ cookie gets its own value: browsers send cookies to every port on a host, so the API token
+        # must not be in one. A restart makes a new value; opening the main page sets it again.
+        self.page_secret = secrets.token_urlsafe(32)
         self.answers_path = self.state_dir / "answers.jsonl"
         self.session_paths = {}  # pi session id -> its .jsonl path, see pi_seats()
         self.lock = threading.Lock()
@@ -514,7 +517,7 @@ class App:
             if cd.get("mode") == "command":
                 sub = {"seat": seat["name"], "seat_id": seat["id"], "text": text,
                        "ask_id": str(ask_id), "cwd": seat.get("cwd") or ""}
-                if any(str(sub[k]).startswith("-") for k in ("seat", "seat_id", "cwd")):
+                if any(str(sub[k]).startswith("-") for k in ("seat", "seat_id", "cwd", "ask_id")):
                     return False, "a seat name, id or cwd that starts with '-' could become an option of the command"
                 argv = [str(a).format(**sub) for a in cd.get("argv", [])]
                 if not argv:
@@ -665,7 +668,7 @@ def make_handler(app):
                 if not self._token_ok((parse_qs(u.query).get("t") or [""])[0]):
                     return self._send(401, {"error": "token required"})
                 return self._send(200, (HERE / "static" / "index.html").read_bytes(), "text/html; charset=utf-8",
-                                  [("Set-Cookie", PAGE_COOKIE % app.token)])
+                                  [("Set-Cookie", PAGE_COOKIE % app.page_secret)])
             if u.path.startswith("/page/"):
                 # Extra pages run their own scripts on this origin, so they must never see the token: it travels in
                 # an HttpOnly cookie that only /page/ receives. A ?t= link sets the cookie and redirects without it.
@@ -673,9 +676,10 @@ def make_handler(app):
                 if qt:
                     if not self._token_ok(qt):
                         return self._send(401, {"error": "token required"})
-                    return self._send(303, b"", "text/plain", [("Set-Cookie", PAGE_COOKIE % app.token),
+                    return self._send(303, b"", "text/plain", [("Set-Cookie", PAGE_COOKIE % app.page_secret),
                                                                 ("Location", u.path)])
-                if not self._token_ok(_cookie(self.headers.get("Cookie"), "sd_page")):
+                given = _cookie(self.headers.get("Cookie"), "sd_page")
+                if not given or not hmac.compare_digest(given.encode("utf-8", "replace"), app.page_secret.encode()):
                     return self._send(401, {"error": "token required"})
                 name = unquote(u.path[len("/page/"):])
                 # only configured paths are served; nothing from the request becomes a path

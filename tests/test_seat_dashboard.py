@@ -293,6 +293,17 @@ class Review(Base):
             r = server.cached_scan(str(p), "message", True)
         self.assertEqual(r["update"]["text"], "half")
 
+    def test_replaced_file_is_rescanned(self):
+        p = self.root / "r.jsonl"
+        line = lambda t: json.dumps({"type": "message", "message": {"role": "assistant",
+                                     "content": [{"type": "text", "text": t}]}}) + "\n"
+        p.write_text(line("old"))
+        self.assertEqual(server.cached_scan(str(p), "message", False)["update"]["text"], "old")
+        q = self.root / "r2.jsonl"
+        q.write_text(line("new one") + line("newest"))
+        os.replace(q, p)  # same path, new inode, larger file
+        self.assertEqual(server.cached_scan(str(p), "message", False)["update"]["text"], "newest")
+
     def test_long_line_across_chunks(self):
         p = self.root / "l.jsonl"
         p.write_bytes(b"a\n" + b"x" * 5000 + b"\nb\n")
@@ -397,6 +408,7 @@ class Http(Base):
         st, html, _, _ = get("/page/Work", cookie)
         self.assertEqual(st, 200)
         self.assertNotIn(t, html)
+        self.assertNotIn(t, cookie)
         self.assertIn('<head><meta http-equiv="refresh" content="60">', html)
         self.assertIn('content="5">x', get("/page/R", cookie)[1])
         self.assertNotIn('content="60"', get("/page/R", cookie)[1])
