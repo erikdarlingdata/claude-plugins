@@ -91,7 +91,8 @@ function makeAsk(){
 function updAsk(c,a){ c._ask=a; const p=c._p;
   setText(p.h.children[0],a.seat); setText(p.h.children[1],a.runtime); setText(p.h.children[2],"ask ["+a.id+"]"); setText(p.h.children[3],"waiting "+age(a.addedAt)+(a.from?" · from "+a.from:""));
   setText(p.q,a.text); setText(p.rec,a.recommendation?"Recommendation: "+a.recommendation:""); p.rec.hidden=!a.recommendation;
-  setText(p.st,a.answered?"answered ("+(a.answered.verdict)+"), waiting for the seat":"");
+  p.a.hidden=p.d.hidden=!!a.in_session;
+  setText(p.st,(a.in_session?"confirm in session with "+a.seat+" · ":"")+(a.answered?"answered ("+(a.answered.verdict)+"), waiting for the seat":""));
 }
 
 function makeSeat(){

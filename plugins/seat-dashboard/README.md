@@ -41,6 +41,8 @@ All paths accept `~`. Every key is optional.
 | `intercom_cmd` | `npx --yes tsx ~/.pi/agent/npm/node_modules/pi-intercom/cli.ts` | Command (list of arguments) that runs the pi-intercom CLI |
 | `claude_dirs` | `["~/.claude"]` | Claude Code config folders to watch |
 | `claude_delivery` | dropfile | How answers reach Claude Code seats (see below) |
+| `hide_seats` | `#\|^pi-intercom-cli$` | Regular expression. Seats whose name matches are not shown (subagent entries `type#id`, the intercom CLI) |
+| `in_session_pattern` | `(?i)\[in session\]` | Regular expression. An ask whose text matches shows "confirm in session" and takes Reply only. See below |
 | `extra_pages` | none | List of `{"name": "Work", "path": "~/some/dashboard.html"}`. See below |
 | `pr_panel` | off | `{"enabled": true, "query": "is:open is:pr author:@me"}` |
 
@@ -116,6 +118,21 @@ The dashboard adds a line to `<state_dir>/answers.jsonl` for each send. An ask w
 answer shows "answered, waiting for the seat" until the seat removes it. The dashboard
 refuses a second answer to the same ask unless you send it again with `force`.
 The page asks you to press the button once more to do that.
+
+**Asks that need a yes in the session.** An answer from the dashboard is relayed: the seat
+did not see the person type it. Some decisions need the person's own yes inside the seat's
+session, for example a change in production, a new write right, a formal PR approval, or a
+force-push. Tell the seat to start the ask text with `[in session]` for those. The page then
+shows "confirm in session" and hides Approve and Deny. Reply still works, so you can say
+"yes, I will confirm in the session". The server also refuses Approve and Deny for such an ask.
+Rule text for the seat:
+
+```
+If an ask needs the person's own yes in this session (production, a new write right, a
+formal PR approval or request-changes, a force-push, removing a security setting), start
+the ask text with "[in session]". Treat a dashboard answer to any ask as relayed: for this
+class, confirm with the person in the session before you act.
+```
 
 **pi seats.** The dashboard runs `pi-intercom send --to <session-id> --text <message> --name seat-dashboard`.
 This wakes the seat.

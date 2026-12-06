@@ -244,6 +244,32 @@ class Answers(Base):
         self.assertEqual(m.call_args[0][0], ["notify", "--to", "beta seat", "--msg", "Erik, via the seat dashboard: hi"])
 
 
+class SeatFilters(Base):
+    def setUp(self):
+        super().setUp()
+        self.app = server.App(self.cfg())
+        seat = lambda name, sid, asks: {"runtime": "pi", "name": name, "id": sid, "status": "idle", "model": None,
+                                         "cwd": "/w", "update": None, "asks": asks}
+        self.seats = [seat("alpha", "p1", [ask(1, text="[in session] force-push main?"), ask(2, text="Rename it?")]),
+                      seat("lane#abc123", "p2", []), seat("pi-intercom-cli", "p3", [])]
+        for name, val in (("pi_seats", self.seats), ("claude_seats", [])):
+            p = mock.patch.object(server, name, return_value=val)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_hidden_seats_and_in_session_flag(self):
+        got = self.app.seats()
+        self.assertEqual([s["name"] for s in got], ["alpha"])
+        self.assertEqual({a["id"]: a["in_session"] for a in got[0]["asks"]}, {1: True, 2: False})
+
+    def test_in_session_ask_takes_reply_only(self):
+        body = {"seat_id": "p1", "runtime": "pi", "ask_id": 1, "verdict": "approve", "text": ""}
+        self.assertEqual(self.app.answer(body)[0], 400)
+        with mock.patch.object(server, "run_cmd", return_value=mock.Mock(returncode=0, stdout="", stderr="")):
+            self.assertEqual(self.app.answer(dict(body, verdict="reply", text="yes, go"))[0], 200)
+            self.assertEqual(self.app.answer(dict(body, ask_id=2, verdict="approve"))[0], 200)
+
+
 class Http(Base):
     def setUp(self):
         super().setUp()

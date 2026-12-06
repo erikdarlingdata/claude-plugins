@@ -37,6 +37,11 @@ DEFAULTS = {
     "claude_delivery": {"mode": "dropfile", "dir": "~/seat-notes",
                         "name_pattern": "{stamp}-seat-dashboard-NOTE-to-{seat}-ask-{askId}.md"},
     "extra_pages": [],
+    # Seats whose name matches are not shown: intercom CLI bridges and subagent entries ("type#id").
+    "hide_seats": "#|^pi-intercom-cli$",
+    # An ask whose text matches needs the person's yes inside the seat's own session (production, write rights,
+    # formal PR approvals, force-pushes). The page shows "confirm in session" and offers Reply only.
+    "in_session_pattern": "(?i)\\[in session\\]",
     "pr_panel": {"enabled": False, "query": "is:open is:pr author:@me"},
 }
 
@@ -392,7 +397,16 @@ class App:
         return out
 
     def seats(self):
-        return pi_seats(self.cfg, self) + claude_seats(self.cfg)
+        hide = self.cfg.get("hide_seats") or ""
+        pat = self.cfg.get("in_session_pattern") or ""
+        out = []
+        for s in pi_seats(self.cfg, self) + claude_seats(self.cfg):
+            if hide and re.search(hide, s["name"] or ""):
+                continue
+            for a in s["asks"]:
+                a["in_session"] = bool(pat and re.search(pat, a.get("text") or ""))
+            out.append(s)
+        return out
 
     def state(self):
         seats = self.seats()
@@ -501,6 +515,8 @@ class App:
         ask = next((a for a in seat["asks"] if str(a["id"]) == str(body.get("ask_id"))), None)
         if not ask:
             return 404, {"error": "ask not found (it may have been closed)"}
+        if ask.get("in_session") and verdict != "reply":
+            return 400, {"error": "this ask needs a yes in the seat's own session; use Reply here, or answer in the session"}
         msg = self.build_answer(ask, verdict, text.strip())
         with self.lock:
             if not body.get("force") and any(
