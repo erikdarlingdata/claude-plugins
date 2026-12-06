@@ -203,12 +203,19 @@ macOS, `~/Library/LaunchAgents/com.example.seat-dashboard.plist`:
     <string>/Users/you/claude-plugins/plugins/seat-dashboard/server.py</string>
     <string>--config</string><string>/Users/you/seat-dashboard.json</string>
   </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>/tmp/seat-dashboard.log</string>
   <key>StandardErrorPath</key><string>/tmp/seat-dashboard.log</string>
 </dict></plist>
 ```
+
+launchd starts jobs with a short PATH (`/usr/bin:/bin:/usr/sbin:/sbin`). Set `PATH` to include the folder
+that has `npx` and `node`, or use the full path to `npx` in `intercom_cmd`. If you do not, `/api/state`
+shows an `intercom_error` and no pi seats.
 
 Load it with `launchctl load ~/Library/LaunchAgents/com.example.seat-dashboard.plist`.
 The URL with the token is in the log file.
