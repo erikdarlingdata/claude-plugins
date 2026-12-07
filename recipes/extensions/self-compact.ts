@@ -136,8 +136,8 @@ export default function (pi: ExtensionAPI) {
 	};
 	const tokensOf = (ctx: ExtensionContext) => ctx.getContextUsage?.()?.tokens ?? null;
 
-	// ---- part 3: stop the file lists from growing forever ----
-	// ---- part 4: summary call that reuses the cached conversation ----
+	// ---- part 4: stop the file lists from growing forever ----
+	// ---- part 5: summary call that reuses the cached conversation ----
 	const pruneLists = process.env.PI_SELF_COMPACT_FILE_LISTS !== "all";
 	// On when PI_SELF_COMPACT_CACHED_SUMMARY=1, or when this session id's first 13 characters
 	// (or "*") is a line in ~/.pi/agent/self-compact-cached-summary. The file is read at each
