@@ -165,14 +165,6 @@ function agentDir(): string {
   return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 }
 
-function readJson(path: string): Partial<WatchdogConfig> | undefined {
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return undefined;
-  }
-}
-
 /** Coerce a required numeric setting: strings parsed, NaN/negatives → fallback, floored at min. */
 function num(v: unknown, fallback: number, min: number): number {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
@@ -197,7 +189,7 @@ function ledgerDirOf(v: unknown): string {
 }
 
 /**
- * The modified times of the config files that loadConfig reads, as one string. A missing file counts as "-".
+ * The modified and change times of the config files that readConfig reads, as one string. A missing file counts as "-".
  * The watchdog compares this at each poll and reloads when it changes, so a hand edit of the JSON applies
  * without `/watchdog reload` in every session (2026-12-06: an allow-list edit did not reach a seat that
  * started two days earlier, and the watchdog stopped an allowed model).
@@ -208,7 +200,9 @@ function configStamp(cwd: string, projectTrusted: boolean): string {
   return paths
     .map((p) => {
       try {
-        return String(statSync(p).mtimeMs);
+        const st = statSync(p);
+        // ctime: a chmod that fixes an unreadable file is seen. size: a rewrite within one coarse timestamp tick is seen.
+        return `${st.mtimeMs}:${st.ctimeMs}:${st.size}`;
       } catch {
         return "-";
       }
@@ -216,31 +210,44 @@ function configStamp(cwd: string, projectTrusted: boolean): string {
     .join("|");
 }
 
-/** Config files that exist but do not parse as JSON (a half-written save, a typo). Empty when all are good. */
-function unparsableConfigFiles(cwd: string, projectTrusted: boolean): string[] {
-  const paths = [join(agentDir(), "subagent-watchdog.json")];
-  if (projectTrusted) paths.push(join(cwd, CONFIG_DIR_NAME, "subagent-watchdog.json"));
-  return paths.filter((p) => {
-    let text: string;
-    try {
-      text = readFileSync(p, "utf8");
-    } catch {
-      return false; // missing: defaults apply, as at session start
+type ConfigFile = Partial<WatchdogConfig> | undefined;
+
+/** Read one config file once. Missing is fine (defaults apply). A read error, a JSON error or a value that is not
+ *  an object is "bad": using it would load defaults and drop the allow list. */
+function readConfigFile(path: string): { value: ConfigFile; bad: boolean } {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    // ENOTDIR: <cwd>/.pi is a file, so there is no project config. Other errors (EACCES, EISDIR) are bad.
+    return { value: undefined, bad: code !== "ENOENT" && code !== "ENOTDIR" };
+  }
+  try {
+    const v = JSON.parse(text);
+    const isObj = (x: unknown) => x !== null && typeof x === "object" && !Array.isArray(x);
+    if (!isObj(v)) return { value: undefined, bad: true };
+    for (const k of ["signals", "models", "budget", "hardStop"]) {
+      if (v[k] !== undefined && !isObj(v[k])) return { value: undefined, bad: true };
     }
-    try {
-      JSON.parse(text);
-      return false;
-    } catch {
-      return true;
-    }
-  });
+    return { value: v as Partial<WatchdogConfig>, bad: false };
+  } catch {
+    return { value: undefined, bad: true };
+  }
 }
 
-function loadConfig(cwd: string, projectTrusted: boolean): WatchdogConfig {
-  const global = readJson(join(agentDir(), "subagent-watchdog.json"));
-  const project = projectTrusted
-    ? readJson(join(cwd, CONFIG_DIR_NAME, "subagent-watchdog.json"))
-    : undefined;
+/** Read every config file once and build the config from those same bytes. `bad` lists files that exist but
+ *  cannot be used (see readConfigFile). */
+function readConfig(cwd: string, projectTrusted: boolean): { cfg: WatchdogConfig; bad: string[] } {
+  const gp = join(agentDir(), "subagent-watchdog.json");
+  const pp = join(cwd, CONFIG_DIR_NAME, "subagent-watchdog.json");
+  const g = readConfigFile(gp);
+  const pr = projectTrusted ? readConfigFile(pp) : { value: undefined, bad: false };
+  const bad = [...(g.bad ? [gp] : []), ...(pr.bad ? [pp] : [])];
+  return { cfg: buildConfig(g.value, pr.value), bad };
+}
+
+function buildConfig(global: ConfigFile, project: ConfigFile): WatchdogConfig {
   const m = {
     ...DEFAULTS,
     ...global,
@@ -968,15 +975,17 @@ export default function (pi: ExtensionAPI) {
   const setStatus = () => {
     if (!ctx?.hasUI) return;
     const n = roster.size;
+    const text = n === 0 ? undefined : cfg.enabled ? `🐕 ${n}` : `🐕 off (${n})`; // off: tracked, not enforced
     // undefined clears the slot; "" can leave a stale footer entry (review #5).
     // SAFETY: pi's setStatus accepts undefined to clear a status slot
     // (extensions.md "setStatus" — clearing), but the published param type is
     // string; the cast only widens what the runtime already supports.
-    ctx.ui.setStatus("watchdog", n > 0 ? `🐕 ${n}` : (undefined as unknown as string));
+    ctx.ui.setStatus("watchdog", text as string);
   };
 
   const ensureTimer = () => {
-    if (timer || !cfg.enabled) return;
+    // Runs while disabled too, so a file edit that re-enables the watchdog reaches agents already running.
+    if (timer) return;
     timer = setInterval(tick, cfg.pollIntervalMs);
   };
 
@@ -989,9 +998,9 @@ export default function (pi: ExtensionAPI) {
 
   const track = (id: unknown, type: unknown, description: unknown) => {
     if (!isOwner) return;
-    reloadIfChanged(); // a file edit that re-enables the watchdog is seen here: no poll runs while it is disabled
-    if (!cfg.enabled) return;
+    reloadIfChanged();
     if (typeof id !== "string" || id.length === 0) return;
+    // Tracked even while disabled: tick() only prunes then, and a re-enable starts checking this agent.
     if (!roster.has(id)) {
       roster.set(
         id,
@@ -1225,9 +1234,22 @@ export default function (pi: ExtensionAPI) {
   function tick() {
     if (!isOwner) return;
     reloadIfChanged();
-    if (!cfg.enabled) return;
     const registry = getRegistry();
     if (!registry) return; // pi-subagents not active in this session
+    if (!cfg.enabled) {
+      // Disabled: no checks. Drop finished agents so the poll stops when none are left.
+      for (const [id, w] of [...roster.entries()]) {
+        const rec = registry.getRecord(id);
+        if (!rec) {
+          w.missingSince ??= Date.now(); // same grace as below: it may still be starting
+          if (Date.now() - w.missingSince > 60_000) untrack(id);
+          continue;
+        }
+        w.missingSince = undefined;
+        if (rec.status !== "running" && rec.status !== "queued") untrack(id);
+      }
+      return;
+    }
     for (const [id, w] of roster) {
       const rec = registry.getRecord(id);
       if (!rec) {
@@ -1493,7 +1515,18 @@ export default function (pi: ExtensionAPI) {
     if (!isOwner) return;
     ctx = c;
     loadedStamp = configStamp(c.cwd, c.isProjectTrusted()); // before the read, so a write during it is seen next poll
-    cfg = loadConfig(c.cwd, c.isProjectTrusted());
+    const first = readConfig(c.cwd, c.isProjectTrusted());
+    cfg = first.cfg;
+    if (first.bad.length > 0) {
+      // No earlier config to keep. Say so loudly; the next good save is applied by reloadIfChanged.
+      badStamp = loadedStamp;
+      const message = `config unusable (invalid JSON, not an object, or unreadable) in ${first.bad.join(", ")}; ` +
+        (cfg.models.allowed
+          ? `the other file applies (model allow list ${cfg.models.allowed.join(" | ")}) until it is fixed`
+          : `defaults apply, with no model allow list, until the file is fixed`);
+      notify(`watchdog: ${message}`, "error");
+      appendAudit("configuration-error", { message });
+    } else badStamp = undefined;
     if (cfg.models.configurationError) {
       notify(`watchdog: ${cfg.models.configurationError}`, "error");
       appendAudit("configuration-error", { message: cfg.models.configurationError });
@@ -1634,9 +1667,23 @@ export default function (pi: ExtensionAPI) {
     return lines;
   }
 
-  const applyConfig = (c: { cwd: string; isProjectTrusted: () => boolean }) => {
-    loadedStamp = configStamp(c.cwd, c.isProjectTrusted()); // before the read, so a write during it is seen next poll
-    cfg = loadConfig(c.cwd, c.isProjectTrusted());
+  const applyConfig = (stamp: string, next: WatchdogConfig) => {
+    // A valid edit may still weaken the policy (a key typo drops the allow list, "hardstop" reads as notify).
+    // Intentional changes must stay possible, so warn instead of refusing.
+    const weaker: string[] = [];
+    if (cfg.enabled && !next.enabled) weaker.push("watchdog disabled");
+    if (cfg.models.allowed && !next.models.allowed && !next.models.configurationError) weaker.push("model allow list removed");
+    if (cfg.models.allowed && next.models.allowed && cfg.models.onViolation === "hard-stop" && next.models.onViolation !== "hard-stop") {
+      weaker.push("model violations now notify instead of hard-stop");
+    }
+    if (cfg.hardStop.enabled && !next.hardStop.enabled) weaker.push("hard stop disabled");
+    if (cfg.auditTrail && !next.auditTrail) weaker.push("audit trail disabled");
+    // Audit under the old settings, so an edit that also turns the audit trail off is still recorded.
+    if (weaker.length > 0) appendAudit("configuration-weakened", { changes: weaker });
+    loadedStamp = stamp;
+    cfg = next;
+    if (weaker.length > 0) notify(`watchdog: config reloaded with a weaker policy: ${weaker.join("; ")}`, "warning");
+    setStatus();
     if (cfg.models.configurationError) {
       notify(`watchdog: ${cfg.models.configurationError}`, "error");
       appendAudit("configuration-error", { message: cfg.models.configurationError });
@@ -1656,24 +1703,40 @@ export default function (pi: ExtensionAPI) {
     else scheduleBatchFlush();
   };
 
-  /** Apply a config file edit at the next poll. One stat per config file per poll; no-op until session_start ran. */
+  /** Read the config files and apply them, unless that would weaken the current policy. Returns the reason
+   *  when the files were not applied. The stamp is taken before the read, so a write during it is seen next poll. */
+  function tryReload(c: { cwd: string; isProjectTrusted: () => boolean }): { stamp: string; refused?: string } {
+    const stamp = configStamp(c.cwd, c.isProjectTrusted());
+    const { cfg: next, bad } = readConfig(c.cwd, c.isProjectTrusted());
+    // A file that exists but cannot be used would load as defaults and drop the allow list.
+    if (bad.length > 0) {
+      return { stamp, refused: `config unusable (invalid JSON, not an object, or unreadable) in ${bad.join(", ")}` };
+    }
+    // A malformed allow list turns enforcement off. Keep a working policy instead of applying that.
+    if (next.models.configurationError && cfg.models.allowed) {
+      return { stamp, refused: next.models.configurationError.replace(/\.$/, "") };
+    }
+    applyConfig(stamp, next);
+    return { stamp };
+  }
+
+  /** Apply a config file edit at the next poll. One stat per config file per poll; no-op until session_start ran.
+   *  A refused edit keeps the current config and does not advance the stamp, so the next good save is applied.
+   *  It is reported once per stamp. */
   function reloadIfChanged() {
     if (!ctx || loadedStamp === undefined) return;
-    const stamp = configStamp(ctx.cwd, ctx.isProjectTrusted());
-    if (stamp === loadedStamp) return;
-    // A file that exists but does not parse would load as defaults and drop the allow list. Keep the current
-    // config and do not advance the stamp, so the next good save is applied. Tell the user once per bad stamp.
-    const bad = unparsableConfigFiles(ctx.cwd, ctx.isProjectTrusted());
-    if (bad.length > 0) {
-      if (badStamp !== stamp) {
-        badStamp = stamp;
-        notify(`watchdog: config not reloaded, invalid JSON in ${bad.join(", ")}; keeping the current settings`, "error");
-        appendAudit("configuration-error", { message: `invalid JSON in ${bad.join(", ")}; not reloaded` });
+    const now = configStamp(ctx.cwd, ctx.isProjectTrusted());
+    if (now === loadedStamp || now === badStamp) return; // unchanged, or a refused edit already reported
+    const r = tryReload(ctx);
+    if (r.refused) {
+      if (badStamp !== r.stamp) {
+        badStamp = r.stamp;
+        notify(`watchdog: config not reloaded, ${r.refused}; keeping the current settings`, "error");
+        appendAudit("configuration-error", { message: `${r.refused}; not reloaded` });
       }
       return;
     }
     badStamp = undefined;
-    applyConfig(ctx);
     appendAudit("configuration-reloaded", { reason: "config file changed" });
   }
 
@@ -1738,12 +1801,14 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       if (sub === "reload") {
-        const bad = unparsableConfigFiles(c.cwd, c.isProjectTrusted());
-        if (bad.length > 0) {
-          c.ui.notify(`watchdog: not reloaded, invalid JSON in ${bad.join(", ")}; keeping the current settings`, "error");
+        const r = tryReload(c);
+        if (r.refused) {
+          badStamp = r.stamp; // reported here, so the next poll does not report it again
+          appendAudit("configuration-error", { message: `${r.refused}; not reloaded (/watchdog reload)` });
+          c.ui.notify(`watchdog: not reloaded, ${r.refused}; keeping the current settings`, "error");
           return;
         }
-        applyConfig(c);
+        badStamp = undefined;
         c.ui.notify(`watchdog config reloaded\n${statusLines().slice(0, 3).join("\n")}`, "info");
         return;
       }
@@ -1770,7 +1835,14 @@ export default function (pi: ExtensionAPI) {
           return;
         }
         writeFileSync(path, edited.endsWith("\n") ? edited : edited + "\n", "utf8");
-        applyConfig(c);
+        const r = tryReload(c);
+        if (r.refused) {
+          badStamp = r.stamp;
+          appendAudit("configuration-error", { message: `${r.refused}; saved, not applied (/watchdog config)` });
+          c.ui.notify(`Saved, but not applied: ${r.refused}; keeping the current settings`, "error");
+          return;
+        }
+        badStamp = undefined;
         c.ui.notify(`Saved + applied.\n${statusLines().slice(0, 3).join("\n")}`, "info");
         return;
       }
