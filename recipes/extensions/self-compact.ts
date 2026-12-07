@@ -13,16 +13,24 @@
  * process; in-process subagents do not get the tool):
  *
  * 1. Tool `self_compact`. The agent calls it at a task boundary. It does
- *    nothing below PI_SELF_COMPACT_MIN_TOKENS (default 150k). Otherwise it
+ *    nothing below PI_SELF_COMPACT_MIN_TOKENS (default 120k). Otherwise it
  *    schedules a compaction for when the run has ended and the session is idle
  *    (agent_settled, no queued messages), so nothing is sent while the
  *    compaction runs. ctx.compact() aborts a running turn, which is why the
  *    tool itself never compacts.
  *
  * 2. Idle backstop. When the session settles above
- *    PI_SELF_COMPACT_AUTO_TOKENS (default 200k, 0 turns it off) and stays idle
+ *    PI_SELF_COMPACT_AUTO_TOKENS (default 150k, 0 turns it off; 400k before 2026-11-07, 200k before 2026-11-20) and stays idle
  *    for PI_SELF_COMPACT_IDLE_MIN minutes (default 15), it compacts. This
  *    catches a seat that forgets to call the tool.
+ *
+ * 2b. Hard line (added 2026-11-26). A seat that
+ *    is busy all day never sits idle for 15 minutes: one seat ran 174 requests
+ *    at 250-347k on 11-26 without a compaction. When a run ends at or above
+ *    PI_SELF_COMPACT_HARD_TOKENS (default 200k, 0 turns it off), it compacts
+ *    one second after the settle, with no idle wait. To stop a loop when the
+ *    kept tail alone is over the line, it re-arms only after the session has
+ *    settled below the line once.
  *
  * 3. File lists. pi appends <read-files> and <modified-files> to every
  *    summary and carries the previous compaction's lists forward, so they
@@ -57,8 +65,9 @@ import { join } from "node:path";
 import { Type } from "typebox";
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : d);
-const MIN_TOKENS = num(process.env.PI_SELF_COMPACT_MIN_TOKENS, 150_000);
-const AUTO_TOKENS = num(process.env.PI_SELF_COMPACT_AUTO_TOKENS, 200_000);
+const MIN_TOKENS = num(process.env.PI_SELF_COMPACT_MIN_TOKENS, 120_000); // 150k before the 2026-11-20 trial
+const AUTO_TOKENS = num(process.env.PI_SELF_COMPACT_AUTO_TOKENS, 150_000); // 200k before the 2026-11-20 trial
+const HARD_TOKENS = num(process.env.PI_SELF_COMPACT_HARD_TOKENS, 200_000); // added 2026-11-26
 const IDLE_MS = num(process.env.PI_SELF_COMPACT_IDLE_MIN, 15) * 60_000;
 const DEBUG_DIR = join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"), "cache-debug");
 const OWNER_KEY = Symbol.for("self-compact:seat-owner");
@@ -228,6 +237,7 @@ export default function (pi: ExtensionAPI) {
 	let idleTimer: ReturnType<typeof setTimeout> | undefined;
 	let running = false;
 	let failedAt = 0; // context size at the last failed compaction; the backstop waits for 50k more
+	let hardArmed = true; // the hard line fires once, then waits for a settle below the line
 	const clearIdle = () => {
 		if (idleTimer) clearTimeout(idleTimer);
 		idleTimer = undefined;
@@ -256,6 +266,7 @@ export default function (pi: ExtensionAPI) {
 			onError: (e: Error) => {
 				running = false;
 				failedAt = before ?? 0;
+				hardArmed = true; // a failure re-arms the hard line; failedAt spaces the retries 50k apart
 				log({ type: "self-compact-failed", trigger, error: String(e?.message ?? e).slice(0, 300) });
 			},
 		});
@@ -286,6 +297,13 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 		const t = tokensOf(ctx);
+		if (t !== null && t < HARD_TOKENS) hardArmed = true;
+		if (HARD_TOKENS > 0 && hardArmed && t !== null && t >= HARD_TOKENS && (failedAt === 0 || t >= failedAt + 50_000)) {
+			setTimeout(() => {
+				if (run(ctx, "hard", `run ended at ${Math.round(t / 1000)}k tokens (hard line ${Math.round(HARD_TOKENS / 1000)}k)`)) hardArmed = false;
+			}, 1000).unref?.();
+			return;
+		}
 		if (AUTO_TOKENS > 0 && t !== null && t >= AUTO_TOKENS && t >= failedAt + 50_000) {
 			idleTimer = setTimeout(() => {
 				idleTimer = undefined;
