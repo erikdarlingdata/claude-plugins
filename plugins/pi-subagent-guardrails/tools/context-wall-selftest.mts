@@ -18,6 +18,8 @@ const cases: [string, string, unknown, string, boolean][] = [
   ["read -C merge-base", "bash", { command: "git -C ~/src/main-repo merge-base origin/dev HEAD" }, wt, false],
   ["read merge-tree", "bash", { command: "git -C ~/src/main-repo merge-tree --write-tree origin/dev origin/x" }, wt, false],
   ["merge-file", "bash", { command: "cd ~/src/main-repo && git merge-file a.cs base.cs b.cs" }, wt, true],
+  ["merge-recursive", "bash", { command: "git -C ~/src/main-repo merge-recursive base -- HEAD other" }, wt, true],
+  ["merge-index", "bash", { command: "cd ~/src/main-repo && git merge-index git-merge-one-file -a" }, wt, true],
   ["merge", "bash", { command: "git -C ~/src/main-repo merge origin/dev" }, wt, true],
   ["checkout-index", "bash", { command: "git -C ~/src/main-repo checkout-index -a" }, wt, true],
   ["log --oneline checkout word", "bash", { command: "git -C ~/src/main-repo log --oneline -3 | grep checkout" }, wt, false],

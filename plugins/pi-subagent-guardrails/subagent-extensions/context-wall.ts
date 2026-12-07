@@ -149,10 +149,11 @@ export function wrapUpAllowed(toolName: string, input: unknown): boolean {
   return false;
 }
 
-// The subcommand must end at a word that is not followed by "-", so the read-only `git merge-base` and
+// The verb must not be followed by a word character or "-". Then the read-only `git merge-base` and
 // `git merge-tree` do not match `merge` (2026-12-07: two reviewer runs were blocked on `git merge-base`).
+// The merge plumbing that writes files or the index is listed by name.
 const WRITING_GIT =
-  /\bgit\b(?:\s+(?:-C\s+\S+|-c\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+|--no-pager|-P))*\s+(checkout|switch|restore|reset|stash|clean|pull|merge|merge-file|rebase|commit|add|rm|mv|cherry-pick|revert|am|apply|read-tree|update-index|checkout-index|gc|prune)(?![\w-])/;
+  /\bgit\b(?:\s+(?:-C\s+\S+|-c\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+|--no-pager|-P))*\s+(checkout|switch|restore|reset|stash|clean|pull|merge|merge-(?:file|index|one-file|recursive|resolve|octopus|subtree)|rebase|commit|add|rm|mv|cherry-pick|revert|am|apply|read-tree|update-index|checkout-index|gc|prune)(?![\w-])/;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
