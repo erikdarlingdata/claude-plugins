@@ -49,10 +49,11 @@ for a 30-minute stop. With no minute limit anywhere, there is no time wall.
 **Protected checkouts.** List directories no subagent may write in `protectedCheckouts`, for example your own main
 checkout, which agents otherwise treat as a scratch copy. At any size, a bash command is refused when it names one
 (absolute, `~/`, `$HOME/` or `../<name>` form), or runs from inside one, AND runs a git subcommand that writes the
-worktree, the index or refs: checkout, switch, restore, reset, stash, clean, pull, merge, rebase, commit, add, rm, mv,
-cherry-pick, revert, am, apply, read-tree, update-index, checkout-index, gc or prune. A write or edit to a path inside
-one is refused too. Reading still works: `git show`, `log`, `diff`, `status`, `fetch`, `grep`, `worktree add`, `sed`
-and `cat`. The refusal points the agent at `git show <ref>:<path>`. Why: a read-only scout once ran
+worktree, the index or refs: checkout, switch, restore, reset, stash, clean, pull, merge, the merge plumbing
+(merge-file, merge-index, merge-one-file, merge-recursive, merge-resolve, merge-octopus, merge-subtree), rebase, commit,
+add, rm, mv, cherry-pick, revert, am, apply, read-tree, update-index, checkout-index, gc or prune. A write or edit to a
+path inside one is refused too. Reading still works: `git show`, `log`, `diff`, `status`, `fetch`, `grep`,
+`merge-base`, `merge-tree`, `worktree add`, `sed` and `cat`. The refusal points the agent at `git show <ref>:<path>`. Why: a read-only scout once ran
 `git checkout <branch> -- .` and then `git checkout dev -- .` in its parent's main checkout to read a branch's files,
 and overwrote that checkout's staged work. Self-tests: `node --experimental-strip-types tools/context-wall-selftest.mts` (protected checkouts) and
 `node --experimental-strip-types tools/context-wall-notices-selftest.mts` (which agents get which notice).
