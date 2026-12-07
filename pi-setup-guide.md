@@ -201,8 +201,9 @@ first, then reload.
 
 [`recipes/extensions/self-compact.ts`](recipes/extensions/self-compact.ts) lets
 the agent do this itself. It adds a `self_compact` tool that compacts once the
-session is idle (from 120k tokens). It compacts a session that is idle for 15
-minutes above 150k, and a session whose run ends above 200k. It also
+session is idle, if it is over 120k tokens. It also compacts a session that has
+been idle for 15 minutes with more than 150k tokens, and one whose run ends at
+200k or more. It also
 stops the summary's file lists from growing. As a trial, it can write the
 summary from the cache. See the
 [recipe notes](recipes/extensions/README.md#self-compactts).
