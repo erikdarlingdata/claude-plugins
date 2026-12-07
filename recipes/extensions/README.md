@@ -34,7 +34,7 @@ reloading their parent session.
 | `settle-bell.ts` | Ring BEL on `agent_settled` | Configure the terminal's bell/attention behavior |
 | `refusal-fallback.ts` | Retry an approved false-positive provider refusal on the next older Opus model in the catalog | Edit `FALLBACK_PROVIDER` and `FALLBACK_THINKING` in the source |
 | `cache-tuning.ts` | Prompt-cache fixes for long-lived sessions on Anthropic models: 1-hour cache for the main session, two workarounds (needed before pi 1.2.0) for a pi bug that changes the system prompt, a keep-warm for idle sessions, a hold on pi-memory's prompt block, a keep-warm for subagents during long tool calls, and a per-request debug log | `PI_CACHE_KEEPWARM=0`, `PI_CACHE_KEEPWARM_HOURS`, `PI_CACHE_MEMORY_HOLD=0`, `PI_CACHE_HOLD_ROLLOVER=0`, `PI_CACHE_TOOLWARM=0`, `PI_CACHE_DEBUG=0`. Log in `~/.pi/agent/cache-debug/`. Reports: `recipes/scripts/cache-debug-report.py`, `recipes/scripts/rewrite-classify.py` |
-| `self-compact.ts` | Lets a long-running session compact itself at task boundaries, compacts an idle session that grew too large, keeps compaction file lists from growing, and (trial) writes the summary from the cache | `PI_SELF_COMPACT_MIN_TOKENS`, `PI_SELF_COMPACT_AUTO_TOKENS`, `PI_SELF_COMPACT_IDLE_MIN`, `PI_SELF_COMPACT_FILE_LISTS=all`, `PI_SELF_COMPACT_CACHED_SUMMARY=1` or `~/.pi/agent/self-compact-cached-summary` |
+| `self-compact.ts` | Lets a long-running session compact itself at task boundaries, compacts an idle session that grew too large, keeps compaction file lists from growing, and (trial) writes the summary from the cache | `PI_SELF_COMPACT_MIN_TOKENS`, `PI_SELF_COMPACT_AUTO_TOKENS`, `PI_SELF_COMPACT_HARD_TOKENS`, `PI_SELF_COMPACT_IDLE_MIN`, `PI_SELF_COMPACT_FILE_LISTS=all`, `PI_SELF_COMPACT_CACHED_SUMMARY=1` or `~/.pi/agent/self-compact-cached-summary` |
 | `subagent-cost.ts` | Session and subagent spend: footer chip by agent type and thinking level, machine-wide ledger, `/subagent-cost` reports | `/subagent-cost [types\|agents\|sessions\|issues\|daily] [session\|today\|week\|<N>d\|<N>h] [session:<name\|id\|this\|all>]`; ledger in `~/.pi/agent/subagent-ledger/` |
 
 ## subagent-cost.ts
@@ -235,24 +235,28 @@ every request. Main session only. Events are logged to
 
 1. **The `self_compact` tool.** The agent calls it at a task boundary, with a
    reason and an optional `keep` list of facts the summary must hold. Below
-   `PI_SELF_COMPACT_MIN_TOKENS` (default 150k) it does nothing. Above it, the
+   `PI_SELF_COMPACT_MIN_TOKENS` (default 120k) it does nothing. Above it, the
    compaction runs once the run has ended and the session is idle, so no
    request is sent during it. Add a line to your `AGENTS.md` that tells agents
    to call it when a task ends and the next work is unrelated.
 2. **Idle backstop.** A session that settles above
-   `PI_SELF_COMPACT_AUTO_TOKENS` (default 200k, 0 turns it off) and stays idle
+   `PI_SELF_COMPACT_AUTO_TOKENS` (default 150k, 0 turns it off) and stays idle
    for `PI_SELF_COMPACT_IDLE_MIN` minutes (default 15) is compacted.
-   The default was 400k until 2026-11. We measured 200k for one week on 12
-   long-running sessions. The median context fell from 169k to 140k tokens.
-   The share of requests above 200k fell from 36% to 12%. The cost per request
-   fell from $0.066 to $0.057. To get the old behavior, set the variable to
-   400000.
-3. **File lists.** pi adds `<read-files>` and `<modified-files>` to every
+3. **Hard line.** A session that is busy all day is never idle for 15
+   minutes. When a run ends at or above `PI_SELF_COMPACT_HARD_TOKENS`
+   (default 200k, 0 turns it off), the session is compacted one second after
+   the run ends, with no idle wait. If the kept part of the conversation is
+   already above the line, the hard line does not fire again until the
+   session has settled below it once. This stops a loop. After a failed
+   compaction, the hard line and the idle backstop wait until the context
+   has grown by 50k tokens more.
+
+4. **File lists.** pi adds `<read-files>` and `<modified-files>` to every
    summary and carries the earlier lists forward, so they only grow. One
    session's lists reached 643 paths, about 17k tokens on every request. The
    extension keeps only the files from the span being summarized.
    `PI_SELF_COMPACT_FILE_LISTS=all` keeps pi's behavior.
-4. **Cached summary (trial, off by default).** pi sends the conversation to
+5. **Cached summary (trial, off by default).** pi sends the conversation to
    the summary call as one new text message, so that call reads nothing from
    the cache. This part sends the session's last request unchanged, with the
    summary instructions added at the end, so the conversation is a cache read.
@@ -265,6 +269,32 @@ every request. Main session only. Events are logged to
    cost $0.16 to $0.33 each, against $0.92 to $1.11 for pi's summary of the
    same session. A dropped stream gets one retry. Any other failure falls back
    to pi's summary.
+
+**History of the defaults.** Until 2026-11, the idle backstop was 400k and the
+tool minimum 150k. With the backstop at 200k for one week on 12
+long-running sessions, the median context fell from 169k to 140k tokens,
+the share of requests above 200k fell from 36% to 12%, and the cost per
+request fell from $0.066 to $0.057. We then measured the current defaults
+(tool 120k, idle 150k, hard line 200k) for 17 days on the same sessions,
+from 2026-11-20 to 2026-12-07:
+
+| Measure | Result |
+|---|---|
+| Compactions | 383, 6 failed or skipped |
+| Cost of the compaction calls | $70 |
+| Cost to write the cache again after them | $113 |
+| Reads avoided (upper limit) | $871 |
+| Median context | 125k tokens |
+| Requests above 200k | 11% |
+| Cost per request | $0.051 |
+| Context growth after a compaction | 1.9k tokens per request (1.4k for other requests) |
+
+The reads-avoided figure supposes that the context would have stayed at
+its size before the compaction, so it is an upper limit. At half that
+figure the saving is still larger than the cost. The context does not grow
+much faster after a compaction, so the agent does not read many files
+again. To get the old behavior, set `PI_SELF_COMPACT_MIN_TOKENS=150000`,
+`PI_SELF_COMPACT_AUTO_TOKENS=200000` and `PI_SELF_COMPACT_HARD_TOKENS=0`.
 
 Cache effect of parts 1 and 2: one busy session averaged 517k tokens of
 context a request before, and 207k to 224k after. Its cost per request fell

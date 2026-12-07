@@ -13,25 +13,34 @@
  * process; in-process subagents do not get the tool):
  *
  * 1. Tool `self_compact`. The agent calls it at a task boundary. It does
- *    nothing below PI_SELF_COMPACT_MIN_TOKENS (default 150k). Otherwise it
+ *    nothing below PI_SELF_COMPACT_MIN_TOKENS (default 120k). Otherwise it
  *    schedules a compaction for when the run has ended and the session is idle
  *    (agent_settled, no queued messages), so nothing is sent while the
  *    compaction runs. ctx.compact() aborts a running turn, which is why the
  *    tool itself never compacts.
  *
  * 2. Idle backstop. When the session settles above
- *    PI_SELF_COMPACT_AUTO_TOKENS (default 200k, 0 turns it off) and stays idle
+ *    PI_SELF_COMPACT_AUTO_TOKENS (default 150k, 0 turns it off; 400k before
+ *    2026-11-07, 200k before 2026-11-20) and stays idle
  *    for PI_SELF_COMPACT_IDLE_MIN minutes (default 15), it compacts. This
  *    catches a seat that forgets to call the tool.
  *
- * 3. File lists. pi appends <read-files> and <modified-files> to every
+ * 3. Hard line (added 2026-11-26). A seat that
+ *    is busy all day never sits idle for 15 minutes: one seat ran 174 requests
+ *    at 250-347k on 11-26 without a compaction. When a run ends at or above
+ *    PI_SELF_COMPACT_HARD_TOKENS (default 200k, 0 turns it off), it compacts
+ *    one second after the settle, with no idle wait. To stop a loop when the
+ *    kept tail alone is over the line, it re-arms only after the session has
+ *    settled below the line once.
+ *
+ * 4. File lists. pi appends <read-files> and <modified-files> to every
  *    summary and carries the previous compaction's lists forward, so they
  *    only grow. One session's lists reached 291 + 352 paths (about 17k tokens,
  *    on every request) after 39 compactions since Sep 25. This keeps only the
  *    files touched in the span being summarized. PI_SELF_COMPACT_FILE_LISTS=all
  *    restores pi's behavior. Applies to every compaction in the main session.
  *
- * 4. Cached summary (trial, off by default). Turn it on with
+ * 5. Cached summary (trial, off by default). Turn it on with
  *    PI_SELF_COMPACT_CACHED_SUMMARY=1, or per session: put the first 13
  *    characters of the session id (or "*" for all) on a line of
  *    ~/.pi/agent/self-compact-cached-summary. The file is read at each
@@ -57,8 +66,9 @@ import { join } from "node:path";
 import { Type } from "typebox";
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : d);
-const MIN_TOKENS = num(process.env.PI_SELF_COMPACT_MIN_TOKENS, 150_000);
-const AUTO_TOKENS = num(process.env.PI_SELF_COMPACT_AUTO_TOKENS, 200_000);
+const MIN_TOKENS = num(process.env.PI_SELF_COMPACT_MIN_TOKENS, 120_000); // 150k before the 2026-11-20 trial
+const AUTO_TOKENS = num(process.env.PI_SELF_COMPACT_AUTO_TOKENS, 150_000); // 200k before the 2026-11-20 trial
+const HARD_TOKENS = num(process.env.PI_SELF_COMPACT_HARD_TOKENS, 200_000); // added 2026-11-26
 const IDLE_MS = num(process.env.PI_SELF_COMPACT_IDLE_MIN, 15) * 60_000;
 const DEBUG_DIR = join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"), "cache-debug");
 const OWNER_KEY = Symbol.for("self-compact:seat-owner");
@@ -126,8 +136,8 @@ export default function (pi: ExtensionAPI) {
 	};
 	const tokensOf = (ctx: ExtensionContext) => ctx.getContextUsage?.()?.tokens ?? null;
 
-	// ---- part 3: stop the file lists from growing forever ----
-	// ---- part 4: summary call that reuses the cached conversation ----
+	// ---- part 4: stop the file lists from growing forever ----
+	// ---- part 5: summary call that reuses the cached conversation ----
 	const pruneLists = process.env.PI_SELF_COMPACT_FILE_LISTS !== "all";
 	// On when PI_SELF_COMPACT_CACHED_SUMMARY=1, or when this session id's first 13 characters
 	// (or "*") is a line in ~/.pi/agent/self-compact-cached-summary. The file is read at each
@@ -227,10 +237,31 @@ export default function (pi: ExtensionAPI) {
 	let pending: { reason: string; keep?: string } | undefined;
 	let idleTimer: ReturnType<typeof setTimeout> | undefined;
 	let running = false;
-	let failedAt = 0; // context size at the last failed compaction; the backstop waits for 50k more
+	let soonTimer: ReturnType<typeof setTimeout> | undefined; // the 1 s wait after a settle (tool request or hard line)
+	let failedAt = 0; // context size at the last failed compaction; the idle backstop and the hard line wait for 50k more
+	let hardArmed = true; // the hard line fires once, then waits for a settle below the line
 	const clearIdle = () => {
 		if (idleTimer) clearTimeout(idleTimer);
 		idleTimer = undefined;
+		if (soonTimer) clearTimeout(soonTimer);
+		soonTimer = undefined;
+	};
+	// Timer bodies run outside any pi handler. If the session was replaced (/new, /resume, /fork, /reload)
+	// the old ctx throws "ctx is stale", and an uncaught throw in a timer exits pi. Catch and log it.
+	const safely = (trigger: string, fn: () => void) => () => {
+		try {
+			fn();
+		} catch (e: any) {
+			log({ type: "self-compact-skip", trigger, why: `timer error: ${String(e?.message ?? e).slice(0, 120)}` });
+		}
+	};
+	const soon = (trigger: string, fn: () => void) => {
+		if (soonTimer) clearTimeout(soonTimer);
+		soonTimer = setTimeout(safely(trigger, () => {
+			soonTimer = undefined;
+			fn();
+		}), 1000);
+		soonTimer.unref?.();
 	};
 
 	const run = (ctx: ExtensionContext, trigger: string, reason: string, keep?: string) => {
@@ -256,6 +287,7 @@ export default function (pi: ExtensionAPI) {
 			onError: (e: Error) => {
 				running = false;
 				failedAt = before ?? 0;
+				hardArmed = true; // a failure re-arms the hard line; failedAt spaces the retries 50k apart
 				log({ type: "self-compact-failed", trigger, error: String(e?.message ?? e).slice(0, 300) });
 			},
 		});
@@ -282,16 +314,23 @@ export default function (pi: ExtensionAPI) {
 			const p = pending;
 			pending = undefined;
 			// let the settle finish before compacting
-			setTimeout(() => void run(ctx, "tool", p.reason, p.keep), 1000).unref?.();
+			soon("tool", () => void run(ctx, "tool", p.reason, p.keep));
 			return;
 		}
 		const t = tokensOf(ctx);
+		if (t !== null && t < HARD_TOKENS) hardArmed = true;
+		if (HARD_TOKENS > 0 && hardArmed && t !== null && t >= HARD_TOKENS && (failedAt === 0 || t >= failedAt + 50_000)) {
+			soon("hard", () => {
+				if (run(ctx, "hard", `run ended at ${Math.round(t / 1000)}k tokens (hard line ${Math.round(HARD_TOKENS / 1000)}k)`)) hardArmed = false;
+			});
+			return;
+		}
 		if (AUTO_TOKENS > 0 && t !== null && t >= AUTO_TOKENS && t >= failedAt + 50_000) {
-			idleTimer = setTimeout(() => {
+			idleTimer = setTimeout(safely("idle", () => {
 				idleTimer = undefined;
 				const now = tokensOf(ctx);
 				if (now !== null && now >= AUTO_TOKENS) run(ctx, "idle", `idle ${IDLE_MS / 60_000} min at ${Math.round(now / 1000)}k tokens`);
-			}, IDLE_MS);
+			}), IDLE_MS);
 			idleTimer.unref?.();
 		}
 	});
