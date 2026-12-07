@@ -88,15 +88,20 @@ orchestrator to justify leaving the agent alone instead of naming a missing tool
 `~/.pi/agent/subagent-watchdog.json`, overridden per-project by
 `.pi/subagent-watchdog.json` (trusted projects only). Edit via
 `/watchdog config`, or by hand. A hand edit applies at the next poll while a
-subagent is running: the watchdog checks the modified time of each config file
-at each poll and reloads when it changes. `/watchdog reload` applies an edit at
+subagent is running: the watchdog checks the modified time, change time and size
+of each config file at each poll and reloads when it changes. `/watchdog reload` applies an edit at
 once. You do not need to restart the session.
 
 An edit that cannot be used is not applied, and the current settings stay in force: a file that is not
 valid JSON, is not a JSON object, has a non-object `signals`, `models`, `budget` or `hardStop`, or cannot be
 read. So is an edit with a malformed `models.allowed`, when the current allow list is good. The watchdog shows
 one error for each bad save and applies the next good one. If a session starts with an unusable file, there is
-no earlier config to keep: the defaults apply (no model allow list), and the watchdog says so.
+no earlier config to keep: the other file applies, or the defaults if both are unusable, and the watchdog says
+whether a model allow list is in force.
+
+A valid edit that weakens the policy is applied, with a warning and a `configuration-weakened` audit entry:
+the watchdog or hard stop turned off, the model allow list removed (for example by a misspelled key),
+`onViolation` changed from `hard-stop`, or the audit trail turned off.
 
 ```json
 {

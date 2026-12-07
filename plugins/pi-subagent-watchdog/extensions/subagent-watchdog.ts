@@ -201,7 +201,8 @@ function configStamp(cwd: string, projectTrusted: boolean): string {
     .map((p) => {
       try {
         const st = statSync(p);
-        return `${st.mtimeMs}:${st.ctimeMs}`; // ctime too, so a chmod that fixes an unreadable file is seen
+        // ctime: a chmod that fixes an unreadable file is seen. size: a rewrite within one coarse timestamp tick is seen.
+        return `${st.mtimeMs}:${st.ctimeMs}:${st.size}`;
       } catch {
         return "-";
       }
@@ -1675,12 +1676,13 @@ export default function (pi: ExtensionAPI) {
     if (cfg.models.allowed && next.models.allowed && cfg.models.onViolation === "hard-stop" && next.models.onViolation !== "hard-stop") {
       weaker.push("model violations now notify instead of hard-stop");
     }
+    if (cfg.hardStop.enabled && !next.hardStop.enabled) weaker.push("hard stop disabled");
+    if (cfg.auditTrail && !next.auditTrail) weaker.push("audit trail disabled");
+    // Audit under the old settings, so an edit that also turns the audit trail off is still recorded.
+    if (weaker.length > 0) appendAudit("configuration-weakened", { changes: weaker });
     loadedStamp = stamp;
     cfg = next;
-    if (weaker.length > 0) {
-      notify(`watchdog: config reloaded with a weaker policy: ${weaker.join("; ")}`, "warning");
-      appendAudit("configuration-weakened", { changes: weaker });
-    }
+    if (weaker.length > 0) notify(`watchdog: config reloaded with a weaker policy: ${weaker.join("; ")}`, "warning");
     setStatus();
     if (cfg.models.configurationError) {
       notify(`watchdog: ${cfg.models.configurationError}`, "error");
