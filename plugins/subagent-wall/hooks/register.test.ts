@@ -1,4 +1,3 @@
-import { atom, update } from 'claude-code'
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
@@ -141,13 +140,21 @@ test('the report names no limit when the limit is off', { options: { limitMinute
 test('an agent stored by an older version, without lastReportSlot, still reports', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   engine(on, 'r5')
-  await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'Explore' })
-  const agents = atom({ plugin: 'subagent-wall', key: 'agents' } as const, {} as Record<string, Record<string, unknown>>)
-  await update($, agents, all => {
-    const { lastReportSlot: _, ...old } = all.r5
-    return { ...all, r5: old }
+  // The first read of the stored agents after the spawn comes back as the older version wrote it.
+  let older = false
+  on('state.get', async (_$, e, next) => {
+    const got = await next(e) as unknown as { value?: { value?: Record<string, Record<string, unknown>> } }
+    const ref = e as unknown as { plugin: string; key: string }
+    if (older && ref.plugin === 'subagent-wall' && ref.key === 'agents' && got.value?.value) {
+      older = false
+      for (const t of Object.values(got.value.value)) delete t.lastReportSlot
+    }
+    return got as never
   })
+  await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'Explore' })
   await clock.advance(16 * MIN)
+  older = true
   expect((await $.tool.call(ls('r5'))).context?.[0]).toMatch(/16 of 60 minutes used/)
+  expect(older).toBe(false)
   expect((await $.tool.call(ls('r5'))).context ?? []).toEqual([])
 })
