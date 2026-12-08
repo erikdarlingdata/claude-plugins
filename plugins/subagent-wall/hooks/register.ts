@@ -18,6 +18,8 @@ function patch($: EngineInterface, id: string, fn: (t: Tracked) => Tracked) {
 export const register: Register = (on, options) => {
   const warnMs = Number(options.warnMinutes ?? 45) * 60000
   const limitMs = Number(options.limitMinutes ?? 60) * 60000
+  // How often a subagent is told its elapsed time and context, so it can pace itself from the start.
+  const reportMs = Number(options.reportEveryMinutes ?? 15) * 60000
   const nudgeTokens = Number(options.noEditNudgeK ?? 100) * 1000
   // The agent types that change code; only they get the no-edit nudge.
   const codeTypes = new Set(
@@ -33,7 +35,7 @@ export const register: Register = (on, options) => {
       const startedAt = await $.clock.now()
       await update($, agents, all => ({
         ...all,
-        [id]: { type: e.subagentType, startedAt, edits: 0, context: 0, hasTimeWarning: false, hasEditNudge: false },
+        [id]: { type: e.subagentType, startedAt, edits: 0, context: 0, hasTimeWarning: false, hasEditNudge: false, lastReportSlot: 0 },
       }))
     }
 
@@ -108,6 +110,16 @@ export const register: Register = (on, options) => {
         `subagent-wall: ${minutes} minutes in. At ${limitMs / 60000} minutes only git, gh and .md/.txt writes ` +
         'will be allowed. Start no new item: finish the one in hand, commit, push, and report.',
       )
+    }
+
+    // A progress report on each interval, until the warning takes over. Agents stored by an older version
+    // have no lastReportSlot.
+    const slot = reportMs > 0 ? Math.floor(elapsed / reportMs) : 0
+    const reportCeiling = warnMs > 0 ? warnMs : limitMs
+    if (slot >= 1 && slot > (tracked.lastReportSlot ?? 0) && (reportCeiling <= 0 || elapsed < reportCeiling)) {
+      await patch($, id, t => ({ ...t, lastReportSlot: slot }))
+      const used = limitMs > 0 ? `${minutes} of ${limitMs / 60000} minutes used` : `${minutes} minutes used`
+      notes.push(`subagent-wall: ${used}, about ${Math.round(tracked.context / 1000)}k tokens of context.`)
     }
 
     if (nudgeTokens > 0 && codeTypes.has(tracked.type) && tracked.edits === 0 && !isEdit &&
