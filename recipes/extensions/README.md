@@ -33,7 +33,7 @@ reloading their parent session.
 | `bang-notify.ts` | Wake Pi when a contextual `!` command finishes; learn command completions | `~/.pi/agent/bang-notify.json`; history in `bang-history.json` |
 | `settle-bell.ts` | Ring BEL on `agent_settled` | Configure the terminal's bell/attention behavior |
 | `refusal-fallback.ts` | Retry an approved false-positive provider refusal on the next older Opus model in the catalog | Edit `FALLBACK_PROVIDER` and `FALLBACK_THINKING` in the source |
-| `cache-tuning.ts` | Prompt-cache fixes for long-lived sessions on Anthropic models: 1-hour cache for the main session, two workarounds (needed before pi 1.2.0) for a pi bug that changes the system prompt, a keep-warm for idle sessions, a hold on pi-memory's prompt block, a keep-warm for subagents during long tool calls, and a per-request debug log | `PI_CACHE_KEEPWARM=0`, `PI_CACHE_KEEPWARM_HOURS`, `PI_CACHE_MEMORY_HOLD=0`, `PI_CACHE_HOLD_ROLLOVER=0`, `PI_CACHE_TOOLWARM=0`, `PI_CACHE_DEBUG=0`. Log in `~/.pi/agent/cache-debug/`. Reports: `recipes/scripts/cache-debug-report.py`, `recipes/scripts/rewrite-classify.py` |
+| `cache-tuning.ts` | Prompt-cache fixes for long-lived sessions on Anthropic models: 1-hour cache for the main session, two workarounds (needed before pi 1.2.0) for a pi bug that changes the system prompt, a keep-warm for idle sessions, a hold on pi-memory's prompt block, a keep-warm for subagents during long tool calls, a cut of pi-memory's "yesterday" daily log, and a per-request debug log | `PI_CACHE_KEEPWARM=0`, `PI_CACHE_KEEPWARM_HOURS`, `PI_CACHE_MEMORY_HOLD=0`, `PI_CACHE_HOLD_ROLLOVER=0`, `PI_CACHE_TOOLWARM=0`, `PI_CACHE_KEEP_YESTERDAY=1`, `PI_CACHE_DEBUG=0`. Log in `~/.pi/agent/cache-debug/`. Reports: `recipes/scripts/cache-debug-report.py`, `recipes/scripts/rewrite-classify.py` |
 | `self-compact.ts` | Lets a long-running session compact itself at task boundaries, compacts an idle session that grew too large, keeps compaction file lists from growing, and (trial) writes the summary from the cache | `PI_SELF_COMPACT_MIN_TOKENS`, `PI_SELF_COMPACT_AUTO_TOKENS`, `PI_SELF_COMPACT_HARD_TOKENS`, `PI_SELF_COMPACT_IDLE_MIN`, `PI_SELF_COMPACT_FILE_LISTS=all`, `PI_SELF_COMPACT_CACHED_SUMMARY=1` or `~/.pi/agent/self-compact-cached-summary` |
 | `subagent-cost.ts` | Session and subagent spend: footer chip by agent type and thinking level, machine-wide ledger, `/subagent-cost` reports | `/subagent-cost [types\|agents\|sessions\|issues\|daily] [session\|today\|week\|<N>d\|<N>h] [session:<name\|id\|this\|all>]`; ledger in `~/.pi/agent/subagent-ledger/` |
 
@@ -199,6 +199,12 @@ header. All of it changes the provider request only, never the transcript.
    `subagent-cost.ts` ledger under that subagent's id.
    Cache effect: after a 5-minute wait, the next request wrote 89 tokens
    instead of 12,844. A ping costs about $0.01 to $0.03.
+8. **Drop yesterday's daily log.** pi-memory ends its block in the system
+   prompt with yesterday's daily log, about 1.1k tokens on every request. The
+   extension removes that section from the request. The session can still read
+   the log with `memory_read`. The cut is the same on every request, so the
+   cache stays stable. Without pi-memory, or if the section is not there,
+   nothing changes. `PI_CACHE_KEEP_YESTERDAY=1` keeps the section.
 
 `recipes/scripts/rewrite-classify.py` names a cause for each cache rewrite
 from the session files alone: session start, compaction, model or thinking

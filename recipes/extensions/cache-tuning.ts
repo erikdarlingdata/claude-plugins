@@ -102,6 +102,13 @@
  *    with the pings, the next request wrote 89 tokens; without, 12,844.
  *    PI_CACHE_TOOLWARM=0 turns it off.
  *
+ * 8. Drop pi-memory's "yesterday" daily log (added 2026-11-20). pi-memory ends
+ *    its block with "## Daily log: <date> (yesterday)", about 1.1k tokens that
+ *    go out on every request. The session can read that log with memory_read
+ *    when it needs it. The cut is the same on every request, so the prompt
+ *    cache stays stable. If the section is not there, nothing changes.
+ *    PI_CACHE_KEEP_YESTERDAY=1 keeps it.
+ *
  * The seat's last real request is also published at
  * globalThis[Symbol.for("cache-tuning:last-seat-request")] for self-compact.ts.
  */
@@ -264,6 +271,11 @@ export function chooseMemoryHold(cur: string, held: string | undefined, opts: { 
 	if (reason === "day_rollover" && opts.holdRollover !== false) return { text: held, held, action: "held", reason };
 	return { text: cur, held: cur, action: "accepted", reason };
 }
+
+// pi-memory appends "\n\n---\n\n## Daily log: <date> (yesterday)" as the last section of its
+// memory block. It runs until the next extension's top-level tag (for example
+// <pi_background_shell_policy>) or the end of the system text.
+const YESTERDAY_LOG = /\n\n---\n\n## Daily log: \d{4}-\d{2}-\d{2} \(yesterday\)\n[\s\S]*?(?=\n\n<[a-z_]+>\n|$)/;
 
 export default function (pi: ExtensionAPI) {
 	if (!process.env.PI_CACHE_RETENTION) process.env.PI_CACHE_RETENTION = "long";
@@ -487,6 +499,13 @@ export default function (pi: ExtensionAPI) {
 		if (!pinging) {
 			const ref = systemTextRef(event.payload);
 			if (ref) {
+				// 11-20: drop pi-memory's "yesterday" daily log (~1.1k tokens on every request).
+				// Same cut on every request, so the prompt cache stays stable. Undo: PI_CACHE_KEEP_YESTERDAY=1.
+				if (process.env.PI_CACHE_KEEP_YESTERDAY !== "1") {
+					const raw = ref.get();
+					const cut = raw.replace(YESTERDAY_LOG, "");
+					if (cut !== raw) ref.set(cut);
+				}
 				const cur = ref.get();
 				const r = chooseSystemText(cur, typedRun, typedSystem);
 				if (r.remember !== undefined) typedSystem = r.remember;
