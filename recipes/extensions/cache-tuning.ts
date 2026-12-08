@@ -102,6 +102,15 @@
  *    with the pings, the next request wrote 89 tokens; without, 12,844.
  *    PI_CACHE_TOOLWARM=0 turns it off.
  *
+ * 8. Drop pi-memory's "yesterday" daily log (added 2026-11-20). pi-memory ends
+ *    its block with "## Daily log: <date> (yesterday)", up to about 1k tokens
+ *    that go out on every request (main session and subagents). The session
+ *    can read that log with memory_read (target "daily", with the date) when it
+ *    needs it. The cut is the same on every request, so the prompt cache stays
+ *    stable. If the section is not there, nothing changes. Text that another
+ *    extension adds after the log with no top-level tag is cut too (see
+ *    YESTERDAY_LOG). PI_CACHE_KEEP_YESTERDAY=1 keeps it.
+ *
  * The seat's last real request is also published at
  * globalThis[Symbol.for("cache-tuning:last-seat-request")] for self-compact.ts.
  */
@@ -264,6 +273,14 @@ export function chooseMemoryHold(cur: string, held: string | undefined, opts: { 
 	if (reason === "day_rollover" && opts.holdRollover !== false) return { text: held, held, action: "held", reason };
 	return { text: cur, held: cur, action: "accepted", reason };
 }
+
+// pi-memory appends "\n\n---\n\n## Daily log: <date> (yesterday)" as the last section of its
+// memory block. The cut runs until the next extension's top-level tag on its own line (for
+// example <pi_background_shell_policy>) or the end of the system text. Assumption: an
+// extension that adds text after pi-memory starts it with such a tag. Plain markdown added
+// after the log, with no tag, is cut with the log. If pi-memory writes the log with no "---"
+// before it (no other memory section), the log is not cut.
+const YESTERDAY_LOG = /\n\n---\n\n## Daily log: \d{4}-\d{2}-\d{2} \(yesterday\)\n[\s\S]*?(?=\n\n<[a-z][\w-]*[^>\n]*>\n|$)/;
 
 export default function (pi: ExtensionAPI) {
 	if (!process.env.PI_CACHE_RETENTION) process.env.PI_CACHE_RETENTION = "long";
@@ -487,6 +504,16 @@ export default function (pi: ExtensionAPI) {
 		if (!pinging) {
 			const ref = systemTextRef(event.payload);
 			if (ref) {
+				// 11-20: drop pi-memory's "yesterday" daily log (up to ~1k tokens on every request).
+				// Same cut on every request, so the prompt cache stays stable. Undo: PI_CACHE_KEEP_YESTERDAY=1.
+				if (process.env.PI_CACHE_KEEP_YESTERDAY !== "1") {
+					const raw = ref.get();
+					const cut = raw.replace(YESTERDAY_LOG, "");
+					if (cut !== raw) {
+						ref.set(cut);
+						tailRestored = true; // return the payload, so the cut does not rely on pi passing the same object on
+					}
+				}
 				const cur = ref.get();
 				const r = chooseSystemText(cur, typedRun, typedSystem);
 				if (r.remember !== undefined) typedSystem = r.remember;
