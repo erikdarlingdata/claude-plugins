@@ -200,11 +200,15 @@ header. All of it changes the provider request only, never the transcript.
    Cache effect: after a 5-minute wait, the next request wrote 89 tokens
    instead of 12,844. A ping costs about $0.01 to $0.03.
 8. **Drop yesterday's daily log.** pi-memory ends its block in the system
-   prompt with yesterday's daily log, about 1.1k tokens on every request. The
-   extension removes that section from the request. The session can still read
-   the log with `memory_read`. The cut is the same on every request, so the
-   cache stays stable. Without pi-memory, or if the section is not there,
-   nothing changes. `PI_CACHE_KEEP_YESTERDAY=1` keeps the section.
+   prompt with yesterday's daily log, up to about 1k tokens on every request.
+   The extension removes that section from the request, in the main session
+   and in subagents. The session can still read the log with `memory_read`
+   (target `daily`, with the date). The cut is the same on every request, so
+   the cache stays stable. Without pi-memory, or if the section is not there,
+   nothing changes. The cut stops at the next extension section that starts
+   with a tag on its own line, such as `<pi_background_shell_policy>`. If an
+   extension adds plain text after pi-memory with no such tag, that text is
+   cut too. `PI_CACHE_KEEP_YESTERDAY=1` keeps the section.
 
 `recipes/scripts/rewrite-classify.py` names a cause for each cache rewrite
 from the session files alone: session start, compaction, model or thinking

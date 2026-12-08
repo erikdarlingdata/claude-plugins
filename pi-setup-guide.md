@@ -875,7 +875,7 @@ Available recipes:
   that disappears on notification runs (pi#10267, fixed in pi 1.2.0, so
   needed only on older pi), a keep-warm for idle
   sessions, a hold on pi-memory's prompt block after memory writes, a cut of
-  pi-memory's "yesterday" daily log (about 1.1k tokens a request), and a debug
+  pi-memory's "yesterday" daily log (up to about 1k tokens a request), and a debug
   log of why each full cache rewrite happened
   (`recipes/scripts/cache-debug-report.py`).
 
