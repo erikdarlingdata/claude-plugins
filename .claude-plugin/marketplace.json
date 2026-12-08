@@ -540,6 +540,36 @@
         "mcp",
         "agent"
       ]
+    },
+    {
+      "name": "tab-unread",
+      "displayName": "Tab Unread",
+      "source": "./plugins/tab-unread",
+      "description": "Marks a Windows Terminal tab with a ring, and rings the bell, when a turn ends while you are on another tab, so you can see which agents finished and wait on you. Coming back to the tab clears the ring.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "claude-code",
+        "windows-terminal",
+        "tabs",
+        "notifications",
+        "bell"
+      ],
+      "tags": [
+        "claude-code",
+        "windows-terminal",
+        "tabs",
+        "notifications",
+        "bell"
+      ]
     }
   ]
 }
