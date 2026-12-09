@@ -6,7 +6,7 @@ export type Tracked = {
   hasTimeWarning: boolean
   hasEditNudge: boolean
   // The last report interval told to the agent. Absent in agents stored by an older version.
-  lastReportSlot: number
+  lastReportSlot?: number
 }
 
 declare module 'claude-code' {

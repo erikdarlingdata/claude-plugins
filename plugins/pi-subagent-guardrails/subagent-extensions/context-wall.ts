@@ -50,7 +50,14 @@ import { join } from "node:path";
 
 const DEFAULTS = { nudge: 100_000, warn1: 150_000, warn2: 200_000, wall: 250_000 };
 const DEFAULT_NUDGE_TYPES = ["lane"];
-type Limits = typeof DEFAULTS & { warnMinutes: number | null; wallMinutes: number | null; nudgeTypes: string[] };
+type Limits = typeof DEFAULTS & {
+  warnMinutes: number | null;
+  wallMinutes: number | null;
+  nudgeTypes: string[];
+  reportEveryMinutes: number;
+  hardMinutes: number | null;
+};
+const DEFAULT_REPORT_EVERY = 15;
 
 const positive = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
 const readJson = (path: string): Record<string, unknown> | null => {
@@ -78,6 +85,17 @@ export function minuteLimits(
   return { warnMinutes, wallMinutes };
 }
 
+/** The watchdog's enabled hard-stop minutes, or null. */
+export function hardStopMinutes(watchdogCfg: Record<string, unknown> | null): number | null {
+  const hs = watchdogCfg?.hardStop as Record<string, unknown> | undefined;
+  return hs?.enabled === true ? positive(hs.minutes) : null;
+}
+
+/** Minutes between limit reports: context-wall.json `reportEveryMinutes`, default 15, 0 = off. */
+export function reportInterval(raw: unknown): number {
+  return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_REPORT_EVERY;
+}
+
 export function readLimits(): Limits {
   try {
     const dir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
@@ -92,9 +110,11 @@ export function readLimits(): Limits {
         ? (raw!.nudgeTypes as unknown[]).filter((t): t is string => typeof t === "string" && t.trim() !== "")
         : DEFAULT_NUDGE_TYPES,
       ...minuteLimits(raw, readJson(join(dir, "subagent-watchdog.json"))),
+      reportEveryMinutes: reportInterval(raw?.reportEveryMinutes),
+      hardMinutes: hardStopMinutes(readJson(join(dir, "subagent-watchdog.json"))),
     };
   } catch {
-    return { ...DEFAULTS, warnMinutes: null, wallMinutes: null, nudgeTypes: DEFAULT_NUDGE_TYPES };
+    return { ...DEFAULTS, warnMinutes: null, wallMinutes: null, nudgeTypes: DEFAULT_NUDGE_TYPES, reportEveryMinutes: DEFAULT_REPORT_EVERY, hardMinutes: null };
   }
 }
 
@@ -306,7 +326,35 @@ export default function contextWall(pi: ExtensionAPI) {
     }
   });
 
+  let lastReportSlot = 0;
+  /** Periodic limits report: once per crossed interval, only before the first minute notice. */
+  const limitsReport = (ctx: unknown): string => {
+    const limits = readLimits();
+    const every = limits.reportEveryMinutes;
+    if (!(every > 0)) return "";
+    const mins = elapsedMinutes();
+    const slot = Math.floor(mins / every);
+    if (slot <= lastReportSlot) return "";
+    lastReportSlot = slot;
+    const firstNotice = limits.warnMinutes ?? limits.wallMinutes;
+    if (firstNotice != null && mins >= firstNotice) return "";
+    const used = Math.floor(mins);
+    const time = limits.hardMinutes != null
+      ? `${used} of ${limits.hardMinutes} minutes used (the watchdog's hard stop)`
+      : `${used} minutes used`;
+    const m = measure(ctx);
+    const size = m != null ? `, about ${fmtK(m.judged)} tokens of context; the wall is at ${fmtK(limits.wall)}` : "";
+    return `\n\n[context-wall] ${time}${size}.`;
+  };
+
   pi.on("tool_result", (event, ctx) => {
+    const report = (() => { try { return limitsReport(ctx); } catch { return ""; } })();
+    const r = noticeFor(event, ctx);
+    if (!report) return r;
+    return { content: [...(r?.content ?? event.content ?? []), { type: "text" as const, text: report }] };
+  });
+
+  const noticeFor = (event: any, ctx: any): { content: any[] } | undefined => {
     try {
       const limits = readLimits();
       const mins = elapsedMinutes();
@@ -350,5 +398,5 @@ export default function contextWall(pi: ExtensionAPI) {
     } catch {
       return undefined;
     }
-  });
+  };
 }

@@ -7,7 +7,7 @@ import { join } from "node:path";
 const dir = mkdtempSync(join(tmpdir(), "cw-"));
 writeFileSync(join(dir, "context-wall.json"), JSON.stringify({ nudge: 100, warn1: 200, warn2: 300, wall: 400 }));
 process.env.PI_CODING_AGENT_DIR = dir;
-const { default: contextWall, agentTypeOf, nudgeApplies } = await import("../subagent-extensions/context-wall.ts");
+const { default: contextWall, agentTypeOf, nudgeApplies, clock } = await import("../subagent-extensions/context-wall.ts");
 
 let bad = 0;
 const check = (name: string, got: unknown, want: unknown) => {
@@ -63,6 +63,35 @@ check("coder warn1 says push first", c1.includes("nothing is pushed yet"), true)
 check("coder warn1 says PR body", c1.includes("PR body"), true);
 const cw = String(coder.at(450).call("read", { path: "/tmp/x" })?.reason ?? "");
 check("coder wall says commit and push", cw.includes("Commit and push what you have"), true);
+
+// Periodic limits report. Fake clock; 120-minute watchdog hard stop gives a warning at 110.
+const cfgPath = join(dir, "context-wall.json");
+const t0 = Date.now();
+let nowMs = t0;
+clock.now = () => nowMs;
+const at = (min: number) => { nowMs = t0 + min * 60_000; };
+function rep(name: string, wd: unknown, every?: number) {
+  writeFileSync(cfgPath, JSON.stringify({ nudge: 100_000, warn1: 230_000, warn2: 240_000, wall: 250_000, ...(every == null ? {} : { reportEveryMinutes: every }) }));
+  writeFileSync(join(dir, "subagent-watchdog.json"), JSON.stringify(wd));
+  at(0);
+  const a = agent("worker#dddd4444").at(210_000);
+  return { a, step: (min: number) => { at(min); return a.note(); } };
+}
+const hs = { hardStop: { enabled: true, minutes: 120 } };
+let r = rep("with hardStop", hs);
+check("no report at 14", r.step(14).includes("minutes used"), false);
+const r16 = r.step(16);
+check("report at 16", r16.includes("16 of 120 minutes used (the watchdog's hard stop)"), true);
+check("report has tokens and wall", r16.includes("about 210k tokens of context; the wall is at 250k"), true);
+check("none again same interval", r.step(20).includes("minutes used"), false);
+check("second report at 31", r.step(31).includes("31 of 120 minutes used"), true);
+check("none at or past warning", r.step(111).includes("minutes used"), false);
+r = rep("off", hs, 0);
+check("off when 0", r.step(16).includes("minutes used"), false);
+r = rep("no hardStop", { hardStop: { enabled: false, minutes: 120 } });
+const nh = r.step(16);
+check("no-hardStop wording", nh.includes("16 minutes used, about 210k") && !nh.includes("of 120"), true);
+at(0);
 
 console.log(bad === 0 ? "all notice checks pass" : `${bad} failed`);
 if (bad) process.exit(1);

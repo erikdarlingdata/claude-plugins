@@ -292,7 +292,7 @@
       "displayName": "Subagent Wall",
       "source": "./plugins/subagent-wall",
       "description": "A wall-clock limit for subagents (a warning, then only git, gh and .md/.txt writes) and a nudge for a code-changing subagent that has used a lot of context without editing a file.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
