@@ -174,6 +174,12 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
     (A long suite in a subagent costs its whole context on every poll, and CI runs it anyway.)
   - "Cap command output: pipe through `head`, `tail -n` or `grep`. Never dump full CI logs, full JSON, or whole
     issue/PR bodies."
+  - "GitHub's REST quota (5,000 calls an hour) is shared by every session and agent on the account. Read code,
+    history and diffs with git. Never poll `gh` in a loop. Never crawl runs, jobs, logs or artifacts in bulk. Work
+    that needs more than about 50 `gh` calls gets the dispatcher's OK and a call budget first. When you must read
+    from GitHub, run `gh` through `recipes/scripts/ghq.py` in the claude-plugins repo: it refuses under a reserve
+    and caches reads." (One account's quota is shared by every session and agent on it. A few agents crawling
+    run logs can use it up, and then merges and PR checks fail for everyone until the hour resets.)
   - "If the context wall warns you, stop and write a handoff note." (The context wall measures the lane's real
     context. Of 34 lanes in one week, 11 passed 150k and none reached 300k.)
   - "Never end your turn to wait for a background notification. Run long commands in the foreground, or poll your
