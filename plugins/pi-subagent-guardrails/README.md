@@ -155,3 +155,7 @@ minutes, and every wake re-reads the parent's whole context. The wall covers the
 parent's view and the hard stop. Put the model tiers in the agent files (`model:` per role) rather than forcing one
 model for every child. Test each alias with one `pi -p` call first, because workspace guardrails on your provider can
 block models.
+
+## Credits
+
+- [Unhobbling agent harnesses](https://claude.dev/blog/unhobbling-agent-harnesses/): its measurements of capitalized emphasis words, of telling an agent its real limits up front, and of hard limits as backstops, behind the wording of these rules.

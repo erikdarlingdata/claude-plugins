@@ -350,7 +350,7 @@
       "displayName": "Subagent Lane",
       "source": "./plugins/subagent-lane",
       "description": "A lane agent for Claude Code: fixes one issue in its own git worktree and opens a draft PR. Sonnet, worktree isolation, a turn limit, no fan-out or MCP tools, and token, git, test and reporting rules built in, plus a lane-audit script that measures where a lane's tokens went.",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
