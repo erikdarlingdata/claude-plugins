@@ -181,8 +181,10 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 - **Standing prompts are context too.** Loop charters, tick prompts, CLAUDE.md/AGENTS.md files and memory indexes are
   loaded on every run. Keep each under ~8k tokens (~30 KB). At every wave boundary, prune what is resolved instead of
   appending forever.
-- **At most 2 adversarial review rounds per PR.** Reviewer agents and multi-model validation calls (`fusion_validate`)
-  both count. A third-round finding lands only if it is High, and then as a follow-up issue, not a third round.
+- **At most 2 adversarial review rounds per issue.** Count them across every PR for the issue, follow-up PRs
+  included, or each follow-up PR starts the count again and one small change grows a chain of PRs. Reviewer agents,
+  review bots and multi-model validation calls (`fusion_validate`) all count. A finding after round 2 goes to a new
+  issue, not a third round or a new PR, and is ranked like any other issue.
 - **A review gate needs a severity floor, not "clean".** A blind reviewer often finds something in clean work: in
   [`review-by-tier.md`](review-by-tier.md), Opus held the clean pull requests in 7 of 10 runs. On the fleet above, a
   gate that reviewed after every fix, with no limit on rounds, took six pull requests to 6 to 28 rounds each, and
