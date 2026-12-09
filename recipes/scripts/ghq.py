@@ -12,8 +12,11 @@ What it does, in order:
    a job's logs, an artifact). Those never change, so a repeat read costs nothing. Other `gh api` GET reads
    get `--cache 5m` unless the caller passed --cache. Writes (-X/--method other than GET, -f/-F fields) are
    never cached.
-3. Logs one line per call to ~/.claude/ghq/calls.log: UTC time, GHQ_CALLER (or "-"), the quota left, and
+3. Logs one line per call to calls.log in the state folder (GHQ_STATE, default ~/.claude/ghq): UTC time, GHQ_CALLER (or "-"), the quota left, and
    the first arguments. `python ghq.py --top` prints the callers by call count.
+
+A caller that waits for PR, check or run state to change must use plain `gh`: the 5-minute cache can return
+the old state.
 
 Tips that cost nothing: read code, history and diffs with git, not `gh pr diff` or `gh api .../contents`.
 `gh pr view` and `gh pr list` use GraphQL, which has its own quota.
@@ -27,7 +30,8 @@ import subprocess
 import sys
 import time
 
-STATE = pathlib.Path.home() / ".claude" / "ghq"
+STATE = pathlib.Path(os.environ["GHQ_STATE"]).expanduser() if os.environ.get("GHQ_STATE") \
+    else pathlib.Path.home() / ".claude" / "ghq"
 RATE = STATE / "rate.json"
 LOG = STATE / "calls.log"
 RESERVE = int(os.environ.get("GHQ_RESERVE", "1500"))
