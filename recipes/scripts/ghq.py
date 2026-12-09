@@ -8,7 +8,7 @@ What it does, in order:
 1. Refuses (exit 4) when the account's REST quota is under the reserve (GHQ_RESERVE, default 1500), so bulk
    readers stop before merges and PR checks for every session start failing. The reading of the quota comes
    from `gh api rate_limit`, which costs no quota, and is cached for 60 s with a local decrement per call.
-2. Adds `--cache 24h` to `gh api` reads of finished CI objects (jobs, attempts, artifacts and logs of a run,
+2. Adds `--cache 24h` to `gh api` reads of CI objects that never change once they exist (a run's logs,
    a job's logs, an artifact). Those never change, so a repeat read costs nothing. Other `gh api` GET reads
    get `--cache 5m` unless the caller passed --cache. Writes (-X/--method other than GET, -f/-F fields) are
    never cached.
@@ -31,7 +31,7 @@ STATE = pathlib.Path.home() / ".claude" / "ghq"
 RATE = STATE / "rate.json"
 LOG = STATE / "calls.log"
 RESERVE = int(os.environ.get("GHQ_RESERVE", "1500"))
-FINISHED = re.compile(r"actions/(runs/\d+/(jobs|attempts|artifacts|logs)|jobs/\d+/logs|artifacts/\d+)")
+FINISHED = re.compile(r"actions/(runs/\d+/logs|jobs/\d+/logs|artifacts/\d+)")
 WRITE_FLAGS = {"-f", "-F", "--field", "--raw-field", "--input"}
 
 
