@@ -261,6 +261,18 @@ same command, so a bare `git reset --hard` is not caught. The git guards read th
 text, so a git command kept in a shell variable (`G="git -C <dir>"`, then `$G stash`) is not caught either. One stops a subagent
 reading a big text file whole instead of by offset and limit.
 
+Two things users hit:
+
+- The shared-checkout guard treats any plain clone (its `.git` is a folder) as
+  shared. An agent working in another repository should clone it once, then work
+  in a linked worktree made with `git worktree add`.
+- The protected-branch guard blocks every push to `main`, the first push to an
+  empty repository included. Create a new repository with
+  `gh repo create <owner>/<name> --private --add-readme`, so that GitHub makes
+  the first commit, and bring everything else in through a pull request. The
+  GraphQL `createRepository` mutation makes an empty repository, which the guard
+  leaves no way to fill.
+
 | Option | Default | What it does |
 | :- | :- | :- |
 | `guard_force_push` | on | Refuse `--force`, `--force-with-lease`, `-f` and `+refspec` pushes |
@@ -330,6 +342,7 @@ that match `pacing_types`. For example:
 
 Never paste full test output. Grep for the failures and the totals.
 Read files by offset and limit. Never read a whole large file.
+GitHub's REST quota (5,000 calls an hour) is shared by every session and agent on the account. Read code, history and diffs with git. Never poll `gh` in a loop. Never crawl runs, jobs, logs or artifacts in bulk. Work that needs more than about 50 `gh` calls gets the dispatcher's OK and a call budget first. When you must read from GitHub, run `gh` through `recipes/scripts/ghq.py` in the claude-plugins repo: it refuses under a reserve and caches reads.
 One command per shell call. Never chain commands with `&&`, `||` or a semicolon, never `cd` before another command (use absolute paths or `git -C`), and never delete recursively. A pipe into `head`, `tail`, `grep` or `cut` is fine. A chained call can wait hours for a permission prompt nobody sees, or time out. A denied or timed-out chained call is not a ban on the work: split it into single commands and run each one. Only a single command that is denied again is off limits: skip that step, name it in your report and finish the rest.
 
 # Pacing

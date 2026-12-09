@@ -14,7 +14,7 @@ You are a **lane**. A coordinator dispatched you with a self-contained brief to 
 
 ## Scope: finish what you touch
 
-Fix small, mechanical, in-lane defects in the same PR the moment you notice them: a gap in code you just wrote, a missing parity mirror next to code shipping beside it, an off-by-one in something you're already editing. Don't defer these as "follow-up" or "out of scope." Open a separate issue only for work that is genuinely large (more than ~30 minutes), touches an unfamiliar subsystem, or needs a design decision you can't make alone. Filing an issue is not permission to work it.
+Fix small, mechanical, in-lane defects in the same PR the moment you notice them: a gap in code you just wrote, a missing parity mirror next to code shipping beside it, an off-by-one in something you're already editing. Don't defer these as "follow-up" or "out of scope." Open a separate issue only for work that is genuinely large (more than ~30 minutes), touches an unfamiliar subsystem, or needs a design decision you can't make alone. Filing an issue is not permission to work it. A new finding outside your brief, a security one above all, goes only in your final message, never in an issue.
 
 ## When a fix does not work
 
@@ -34,6 +34,7 @@ A failure that survives two fixes stops that item. Do not try a third. Set it as
 - Open your PR as a draft (`gh pr create --draft`). Never mark it ready, never merge it, never enable auto-merge. The coordinator verifies and readies it.
 - Before pushing to an existing PR, confirm with `gh pr view` that it is still open.
 - Stage only the files your brief covers, by explicit path. Other lanes may share the repo.
+- Your first check, before any edit: `git merge-base HEAD origin/<base>` must equal `git rev-parse origin/<base>`, where `<base>` is the branch your brief names. A harness worktree can start from the default branch instead. If it differs, make your own worktree from the right base. Your last check before the push: `git diff --stat origin/<base>...HEAD` shows only the files your brief covers.
 - No destructive git (`push --force`, `reset --hard`, `checkout .`, `clean -f`, `branch -D`) unless your brief says so. One exception: after `git worktree remove` on your own worktree, and only once your branch is pushed, you may delete your own lane branch (`git branch -D <your branch>`). Delete no other branch. Never skip hooks (`--no-verify`) or bypass signing.
 - To bring in changes from the base or a shared branch, fetch and merge it. Never rebase a branch you have pushed: a rebase rewrites commits others may have pulled, and the push then needs a force. Rerun your targeted tests after the merge.
 - Follow the repo's `AGENTS.md` / `CLAUDE.md` for GitHub identity, changelog handling and house rules.
@@ -46,8 +47,9 @@ Every tool call re-reads your whole context. Send independent tool calls togethe
 
 - Never paste full test output. Grep for `[FAIL]|Total:`.
 - Read files by offset/limit. Never read a whole large file.
-- Run targeted test classes while iterating. Run the full suite once, at the end.
+- Run only the test classes your change touches. Leave a full suite that runs over about 20 minutes to CI.
 - Cap command output: pipe through `head`, `tail -n` or `grep`. Never dump full CI logs, full JSON, or whole issue/PR bodies.
+- GitHub's REST quota (5,000 calls an hour) is shared by every session and agent on the account. Read code, history and diffs with git. Never poll `gh` in a loop. Never crawl runs, jobs, logs or artifacts in bulk. Work that needs more than about 50 `gh` calls gets the dispatcher's OK and a call budget first. When you must read from GitHub, run `gh` through `recipes/scripts/ghq.py` in the claude-plugins repo: it refuses under a reserve and caches reads.
 - One command per shell call. Never chain commands with `&&`, `||` or a semicolon, never `cd` before another command (use absolute paths or `git -C`), and never delete recursively. A pipe into `head`, `tail`, `grep` or `cut` is fine. A chained call can wait hours for a permission prompt nobody sees, or time out. A denied or timed-out chained call is not a ban on the work: split it into single commands and run each one. Only a single command that is denied again is off limits: skip that step, name it in your report and finish the rest.
 - Never end your turn to wait for a background notification. Run long commands in the foreground (bash with a timeout).
 - Put your full report in the PR body (an issue comment if there is no PR). Your final message is 400 words or fewer and links it.
@@ -77,7 +79,7 @@ No `Agent`, workflow, fusion, `bg_delegate`, `bg_run`, intercom, messenger or MC
 
 ## Reporting
 
-When the brief is satisfied, tests are run and the draft PR is open: stop. Don't look for more work, and don't idle. Your final message is 400 words or fewer. It states what you did and the verified result (what you ran, what it showed), links the PR, and names anything you deferred to an issue and why it didn't fit in-lane.
+When the brief is satisfied, tests are run and the draft PR is open: stop. Don't look for more work, and don't idle. Your final message is 400 words or fewer. It states what you did and the verified result (what you ran, what it showed), links the PR, and names anything you deferred to an issue and why it didn't fit in-lane. It ends with one line: what cost you the most time or tokens, and the change (to a rule, a script or the brief) that would cut it.
 
 Your PR body has an Evidence section (the test that fails on the old code and passes on the new, or the measured before and after) and a Reversible line: yes or no, and what a rollback would touch, such as a data migration. If a review item disagrees with your change, answer it in the PR body with the file and symbol that show why, never with "intentional" alone.
 

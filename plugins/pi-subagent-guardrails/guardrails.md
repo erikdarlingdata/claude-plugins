@@ -161,30 +161,51 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 - **Put every ruling, boundary, fence and rule in the first prompt.** Each follow-up wakes the agent and re-reads its
   transcript. Budget: at most one follow-up per agent, and only for a correction you could not have known at
   dispatch. No nudges, no reminders, no "status?" pings.
+- **Subagents skip the seat's standing rules.** A subagent loads the user's CLAUDE.md files on every call unless its
+  agent file sets `omitClaudeMd: true`. Most of those rules are for seats. Set it on lane and worker agent types, and
+  copy into their files the few rules they need (shell rules, build machine, hard nevers). On one setup the global
+  files cost a worker about 29 KB on every call.
 - **Cross-session messages cost the same.** Send a large-context seat a non-urgent fact as a handoff/bus file it reads
   at its next boundary, not as a message. Batch whatever must be sent into one message.
 - **Every dispatch prompt includes these lines verbatim:**
   - "Never paste full test output. Grep for `[FAIL]|Total:`."
   - "Read files by offset/limit. Never read a whole large file."
-  - "Run targeted test classes while iterating. Run the full suite once, at the end."
+  - "Run only the test classes your change touches. Leave a full suite that runs over about 20 minutes to CI."
+    (A long suite in a subagent costs its whole context on every poll, and CI runs it anyway.)
   - "Cap command output: pipe through `head`, `tail -n` or `grep`. Never dump full CI logs, full JSON, or whole
     issue/PR bodies."
+  - "GitHub's REST quota (5,000 calls an hour) is shared by every session and agent on the account. Read code,
+    history and diffs with git. Never poll `gh` in a loop. Never crawl runs, jobs, logs or artifacts in bulk. Work
+    that needs more than about 50 `gh` calls gets the dispatcher's OK and a call budget first. When you must read
+    from GitHub, run `gh` through `recipes/scripts/ghq.py` in the claude-plugins repo: it refuses under a reserve
+    and caches reads." (One account's quota is shared by every session and agent on it. A few agents crawling
+    run logs can use it up, and then merges and PR checks fail for everyone until the hour resets.)
   - "If the context wall warns you, stop and write a handoff note." (The context wall measures the lane's real
     context. Of 34 lanes in one week, 11 passed 150k and none reached 300k.)
   - "Never end your turn to wait for a background notification. Run long commands in the foreground, or poll your
     own output file." (A lost notification stranded a lane idle for 1.5 hours.)
-  - "Put your full report in the PR body (an issue comment if there is no PR). Your final message is 400 words or
-    fewer and links it." (Long final messages arrive truncated, and recovering the rest costs the one follow-up.
-    Report files are unreliable: on 2026-09-23 the harness blocked all three lanes' report writes. A PR body is
-    durable, and the coordinator reads it anyway. With no PR and no issue, the final message is the report, still
-    400 words or fewer.)
+  - "A lane that opens a PR puts its full report in the PR body. Your final message is 400 words or fewer and links
+    it. An agent with no PR posts nothing to GitHub unless the brief says to, and security findings go only in the
+    final message." (Long final messages arrive truncated, and recovering the rest costs the one follow-up. Report
+    files are unreliable: the harness has blocked lanes' report writes. A PR body is durable, and the coordinator
+    reads it anyway. A reviewer told to post its report publicly can put a security finding in a public issue
+    comment, so the rule names that case.)
+  - "End your final message with one line: what cost you the most time or tokens, and the change (to a rule, a
+    script or the brief) that would cut it." (Section 7.)
 - **Standing prompts are context too.** Loop charters, tick prompts, CLAUDE.md/AGENTS.md files and memory indexes are
   loaded on every run. Keep each under ~8k tokens (~30 KB). At every wave boundary, prune what is resolved instead of
   appending forever.
 - **At most 2 adversarial review rounds per issue.** Count them across every PR for the issue, follow-up PRs
   included, or each follow-up PR starts the count again and one small change grows a chain of PRs. Reviewer agents,
-  review bots and multi-model validation calls (`fusion_validate`) all count. A finding after round 2 goes to a new
-  issue, not a third round or a new PR, and is ranked like any other issue.
+  review bots and multi-model validation calls (`fusion_validate`) all count. A real finding after round 2 gets one
+  more commit with no new review round, if the PR is still open. Otherwise it is an issue that ranks like any other
+  and never waits for some later change to the same files. It does not get a third round or a new PR.
+- **Before a merge, fix only findings with a concrete trigger in normal use.** A low never holds a merge. A low is
+  polish, wording, a rare edge case or hardening. File each one as an issue with a `polish` label, and have one batch
+  work that label at release prep. Why: two reviewers on doc PRs, with lows holding merges, turned a one-line change
+  into five PRs.
+- **Docs and agent-instruction PRs get the automated PR review bot only.** A second reviewer is for security, design
+  and top-priority PRs.
 - **A review gate needs a severity floor, not "clean".** A blind reviewer often finds something in clean work: in
   [`review-by-tier.md`](review-by-tier.md), Opus held the clean pull requests in 7 of 10 runs. On the fleet above, a
   gate that reviewed after every fix, with no limit on rounds, took six pull requests to 6 to 28 rounds each, and
@@ -225,7 +246,15 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   a background script that merges the PR by itself. It merges only when every required check passed, the review
   approves the current head commit, the branch is up to date with its base (or the repo uses a merge queue), and
   the PR can merge. Otherwise it wakes the coordinator. Never give it a PR that
-  waits on a sign-off from outside CI, such as a performance measurement.
+  waits on a sign-off from outside CI, such as a performance measurement. Four lessons from running one:
+  - The review verdict must name the head it read, in a marker in its own body. GitHub stamps a review with the head
+    at the moment it is submitted, so a review still running when a push lands carries a head it never read.
+  - A follow-up review pass covers only its own commits and does not repeat earlier findings. Before merging, check
+    every finding of the last full pass, its inline comments included, and of every pass after it.
+  - When the review bot skips a head, a hand merge needs the required CI status to be success on that exact head.
+    Whoever merges by hand reads the diff from the head named by the last verdict that passed the bot's format
+    check, not from a newer post that failed it.
+  - Check any merge-queue or train label itself, since adding a label starts no CI run.
 - **Write a handoff fresh, and do not append to it.** Keep it under ~8 KB.
   An append-only handoff turned into a stale 150-line file that misled the next read.
 - **No open-ended "cook" loop.** Before a wave starts, write down in the wave plan: the queue slice, the
@@ -307,6 +336,19 @@ at or below these rules. The pi settings below are the recommended ones; the plu
 
 **Honor system everywhere:** the 8-subagent cap where no harness enforces it, follow-up discipline, no running handoff files, the
 standing-prompt cap, and ranking. Name any violation in the next report to the operator.
+
+## 7. Self-improvement
+
+- **Slowness, inefficiency and bad rules are bugs, and every agent owns finding them.**
+- **Inefficiency** is rework, review rounds or checks that change nothing, tests that never catch a defect, waits,
+  relays, and prompt text that costs tokens and changes nothing.
+- **A bad rule** conflicts with another rule, costs more than it saves, is out of date, or had to be worked around.
+- **Fix the small ones in your own scope. Propose the rest with evidence** (calls, minutes, tokens, rounds). A
+  subagent proposes to whoever dispatched it, and a top-level session to its owner.
+- **Follow a rule you think is wrong until it changes, and flag it.** Never work around a safety, security or
+  hard-never rule.
+- **Every report ends with one line:** what cost the most, and the change that would cut it. A coordinating session
+  gives its owner a short "how it's going" at the end of each wave.
 
 ## Tool names: pi and Claude Code
 
