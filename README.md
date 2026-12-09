@@ -485,6 +485,7 @@ but no edited file to stop exploring and make the change. The main session is ne
 | Option | Default | What it does |
 | --- | --- | --- |
 | `warnMinutes` | 45 | Minutes before a subagent is told to finish up. 0 turns the warning off. |
+| `reportEveryMinutes` | 15 | Minutes between notes telling a subagent its time used and context size, until the warning takes over. A subagent that sees its clock from the start can pace itself, instead of learning its limit near the end. 0 turns the report off. |
 | `limitMinutes` | 60 | Minutes before it is held to `git`, `gh` and note writes. 0 turns the limit off. |
 | `noEditNudgeK` | 100 | Thousands of context tokens before the no-edit nudge. 0 turns it off. |
 | `codeAgentTypes` | `general-purpose` | Comma-separated subagent types that get the no-edit nudge. |

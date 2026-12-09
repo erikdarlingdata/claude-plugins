@@ -23,10 +23,11 @@ test('a subagent is warned at 45 minutes and limited to git, gh and note writes 
   await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'Explore' })
 
   await clock.advance(44 * MIN)
-  expect((await $.tool.call(call('a1', { tool: 'Bash', command: 'ls' }))).context ?? []).toEqual([])
+  expect((await $.tool.call(call('a1', { tool: 'Bash', command: 'ls' }))).context?.[0]).toMatch(/44 of 60 minutes used/)
 
   await clock.advance(1 * MIN)
   const warned = await $.tool.call(call('a1', { tool: 'Bash', command: 'ls' }))
+  expect(warned.context).toHaveLength(1)
   expect(warned.context?.[0]).toMatch(/45 minutes in\. At 60 minutes only git, gh/)
   expect((await $.tool.call(call('a1', { tool: 'Bash', command: 'ls' }))).context ?? []).toEqual([])
 
@@ -82,4 +83,78 @@ test('the nudge skips an agent that edited and every other agent type', async ($
   await step($, 'b2')
   expect((await $.tool.call(call('b1', { tool: 'Grep', pattern: 'x' }))).context ?? []).toEqual([])
   expect((await $.tool.call(call('b2', { tool: 'Grep', pattern: 'x' }))).context ?? []).toEqual([])
+})
+
+const ls = (agentId: string) => call(agentId, { tool: 'Bash', command: 'ls' })
+
+test('a subagent is told its time and context every 15 minutes before the warning', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  engine(on, 'r1', 42000)
+  await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'Explore' })
+  await step($, 'r1')
+
+  await clock.advance(14 * MIN)
+  expect((await $.tool.call(ls('r1'))).context ?? []).toEqual([])
+
+  await clock.advance(2 * MIN)
+  const first = await $.tool.call(ls('r1'))
+  expect(first.context).toHaveLength(1)
+  expect(first.context?.[0]).toBe('subagent-wall: 16 of 60 minutes used, about 42k tokens of context.')
+  expect((await $.tool.call(ls('r1'))).context ?? []).toEqual([])
+
+  await clock.advance(15 * MIN)
+  const second = await $.tool.call(ls('r1'))
+  expect(second.context).toHaveLength(1)
+  expect(second.context?.[0]).toMatch(/31 of 60 minutes used/)
+
+  await clock.advance(15 * MIN)
+  const warned = await $.tool.call(ls('r1'))
+  expect(warned.context).toHaveLength(1)
+  expect(warned.context?.[0]).toMatch(/46 minutes in\. At 60 minutes only git, gh/)
+})
+
+test('reportEveryMinutes 0 turns the report off', { options: { reportEveryMinutes: 0 } }, async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  engine(on, 'r2')
+  await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'Explore' })
+  await clock.advance(31 * MIN)
+  expect((await $.tool.call(ls('r2'))).context ?? []).toEqual([])
+})
+
+test('reportEveryMinutes moves the interval', { options: { reportEveryMinutes: 5 } }, async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  engine(on, 'r3')
+  await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'Explore' })
+  await clock.advance(5 * MIN)
+  expect((await $.tool.call(ls('r3'))).context?.[0]).toMatch(/5 of 60 minutes used/)
+})
+
+test('the report names no limit when the limit is off', { options: { limitMinutes: 0 } }, async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  engine(on, 'r4')
+  await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'Explore' })
+  await clock.advance(16 * MIN)
+  expect((await $.tool.call(ls('r4'))).context?.[0]).toBe('subagent-wall: 16 minutes used, about 0k tokens of context.')
+})
+
+test('an agent stored by an older version, without lastReportSlot, still reports', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  engine(on, 'r5')
+  // The first read of the stored agents after the spawn comes back as the older version wrote it.
+  let older = false
+  on('state.get', async (_$, e, next) => {
+    const got = await next(e) as unknown as { value?: { value?: Record<string, Record<string, unknown>> } }
+    const ref = e as unknown as { plugin: string; key: string }
+    if (older && ref.plugin === 'subagent-wall' && ref.key === 'agents' && got.value?.value) {
+      older = false
+      for (const t of Object.values(got.value.value)) delete t.lastReportSlot
+    }
+    return got as never
+  })
+  await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'Explore' })
+  await clock.advance(16 * MIN)
+  older = true
+  expect((await $.tool.call(ls('r5'))).context?.[0]).toMatch(/16 of 60 minutes used/)
+  expect(older).toBe(false)
+  expect((await $.tool.call(ls('r5'))).context ?? []).toEqual([])
 })

@@ -1,6 +1,6 @@
 {
   "name": "subagent-wall",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A wall-clock limit for subagents (a warning, then only git, gh and .md/.txt writes) and a nudge for a code-changing subagent past a set context size that has edited nothing",
   "types": "./types/index.d.ts",
   "author": { "name": "Erik Darling", "email": "erik@erikdarling.com", "url": "https://erikdarling.com" },
@@ -14,6 +14,12 @@
       "title": "Warn a subagent at (minutes)",
       "description": "Tells the subagent to finish up. 0 turns the warning off.",
       "default": 45
+    },
+    "reportEveryMinutes": {
+      "type": "number",
+      "title": "Tell a subagent its time and context every (minutes)",
+      "description": "Each interval, before the warning, the subagent is told how many minutes it has used and how much context it holds. 0 turns the report off.",
+      "default": 15
     },
     "limitMinutes": {
       "type": "number",
