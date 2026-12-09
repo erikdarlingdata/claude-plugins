@@ -96,8 +96,8 @@ Copy [`agents/lane.md`](agents/lane.md) to `~/.pi/agent/agents/lane.md` and disp
 - **Model and isolation:** Sonnet, `isolation: worktree` (2 of 12 lanes told to "make your own worktree" edited the
   shared checkout anyway), and `max_turns: 160`, so the context wall stops a lane before the turn limit does.
 - **Git discipline:** draft PRs only, explicit-path staging, merge instead of rebase, and no destructive git (a lane may delete its own pushed branch).
-- **Token rules:** the dispatch-prompt lines from `guardrails.md`, a 400-word final message, and the full report in
-  the PR body.
+- **Token rules:** the dispatch-prompt lines from `guardrails.md`, a 400-word final message that ends with one line on what cost the most and the change that would cut it, and the
+  full report in the PR body.
 - **One command per call:** no `&&`, `||` or semicolon chains, no `cd` before another command and no recursive delete. A denied or timed-out chained call is split into single commands, and only a single command that is denied again is skipped and named in the report.
 - **Test and review rules:** wait on a condition, never a fixed sleep. Find the measured cause before loosening a bound. Cover every pair of values of the settings a fix depends on. Judge the change against the stated load. End the PR body with a "Not checked:" line.
 - **No fan-out:** `disallowed_tools` removes spawning, workflow, fusion, background, messaging and MCP tools, so a
