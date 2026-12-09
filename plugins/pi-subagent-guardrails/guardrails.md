@@ -194,8 +194,9 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
     files are unreliable: the harness has blocked lanes' report writes. A PR body is durable, and the coordinator
     reads it anyway. A reviewer told to post its report publicly can put a security finding in a public issue
     comment, so the rule names that case.)
-  - "End your final message with one line: what cost you the most time or tokens, and the change (to a rule, a
-    script or the brief) that would cut it." (Section 7.)
+  - "End your final message with one line on what cost you the most, in numbers (minutes, tool calls, tokens or
+    review rounds), and what the change (to a rule, a script or the brief) that would cut it saves, in the same
+    unit. With no number, leave the line out." (Section 7.)
 - **Standing prompts are context too.** Loop charters, tick prompts, CLAUDE.md/AGENTS.md files and memory indexes are
   loaded on every run. Keep each under ~8k tokens (~30 KB). At every wave boundary, prune what is resolved instead of
   appending forever.
@@ -351,8 +352,12 @@ standing-prompt cap, and ranking. Name any violation in the next report to the o
   subagent proposes to whoever dispatched it, and a top-level session to its owner.
 - **Follow a rule you think is wrong until it changes, and flag it.** Never work around a safety, security or
   hard-never rule.
-- **Every report ends with one line:** what cost the most, and the change that would cut it. A coordinating session
-  gives its owner a short "how it's going" at the end of each wave.
+- **A report that ends a piece of work ends with one line on its biggest cost, in numbers:** what it cost
+  (minutes, tokens or dollars, tool calls, review rounds), measured from the session's own usage, logs or
+  timestamps, and what the change that would cut it saves, in the same unit. That is a wave, a work block or a
+  subagent's final report. A cost named without a number tells the owner nothing: with no measured number, leave
+  the line out. Leave it out of routine replies too, where a line on every turn is itself text that changes
+  nothing. A coordinating session gives its owner a short "how it's going" at the end of each wave, with numbers.
 
 ## Tool names: pi and Claude Code
 
