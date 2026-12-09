@@ -166,18 +166,20 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 - **Every dispatch prompt includes these lines verbatim:**
   - "Never paste full test output. Grep for `[FAIL]|Total:`."
   - "Read files by offset/limit. Never read a whole large file."
-  - "Run targeted test classes while iterating. Run the full suite once, at the end."
+  - "Run only the test classes your change touches. Leave a full suite that runs over about 20 minutes to CI."
+    (A long suite in a subagent costs its whole context on every poll, and CI runs it anyway.)
   - "Cap command output: pipe through `head`, `tail -n` or `grep`. Never dump full CI logs, full JSON, or whole
     issue/PR bodies."
   - "If the context wall warns you, stop and write a handoff note." (The context wall measures the lane's real
     context. Of 34 lanes in one week, 11 passed 150k and none reached 300k.)
   - "Never end your turn to wait for a background notification. Run long commands in the foreground, or poll your
     own output file." (A lost notification stranded a lane idle for 1.5 hours.)
-  - "Put your full report in the PR body (an issue comment if there is no PR). Your final message is 400 words or
-    fewer and links it." (Long final messages arrive truncated, and recovering the rest costs the one follow-up.
-    Report files are unreliable: on 2026-09-23 the harness blocked all three lanes' report writes. A PR body is
-    durable, and the coordinator reads it anyway. With no PR and no issue, the final message is the report, still
-    400 words or fewer.)
+  - "A lane that opens a PR puts its full report in the PR body. Your final message is 400 words or fewer and links
+    it. An agent with no PR posts nothing to GitHub unless the brief says to, and security findings go only in the
+    final message." (Long final messages arrive truncated, and recovering the rest costs the one follow-up. Report
+    files are unreliable: the harness has blocked lanes' report writes. A PR body is durable, and the coordinator
+    reads it anyway. A reviewer told to post its report publicly can put a security finding in a public issue
+    comment, so the rule names that case.)
   - "End your final message with one line: what cost you the most time or tokens, and the change (to a rule, a
     script or the brief) that would cut it." (Section 7.)
 - **Standing prompts are context too.** Loop charters, tick prompts, CLAUDE.md/AGENTS.md files and memory indexes are
