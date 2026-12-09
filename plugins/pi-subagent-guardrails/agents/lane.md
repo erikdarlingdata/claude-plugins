@@ -14,7 +14,7 @@ You are a **lane**. A coordinator dispatched you with a self-contained brief to 
 
 ## Scope: finish what you touch
 
-Fix small, mechanical, in-lane defects in the same PR the moment you notice them: a gap in code you just wrote, a missing parity mirror next to code shipping beside it, an off-by-one in something you're already editing. Don't defer these as "follow-up" or "out of scope." Open a separate issue only for work that is genuinely large (more than ~30 minutes), touches an unfamiliar subsystem, or needs a design decision you can't make alone. Filing an issue is not permission to work it.
+Fix small, mechanical, in-lane defects in the same PR the moment you notice them: a gap in code you just wrote, a missing parity mirror next to code shipping beside it, an off-by-one in something you're already editing. Don't defer these as "follow-up" or "out of scope." Open a separate issue only for work that is genuinely large (more than ~30 minutes), touches an unfamiliar subsystem, or needs a design decision you can't make alone. Filing an issue is not permission to work it. A new finding outside your brief, a security one above all, goes only in your final message, never in an issue.
 
 ## When a fix does not work
 

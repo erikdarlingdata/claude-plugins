@@ -161,6 +161,10 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 - **Put every ruling, boundary, fence and rule in the first prompt.** Each follow-up wakes the agent and re-reads its
   transcript. Budget: at most one follow-up per agent, and only for a correction you could not have known at
   dispatch. No nudges, no reminders, no "status?" pings.
+- **Subagents skip the seat's standing rules.** A subagent loads the user's CLAUDE.md files on every call unless its
+  agent file sets `omitClaudeMd: true`. Most of those rules are for seats. Set it on lane and worker agent types, and
+  copy into their files the few rules they need (shell rules, build machine, hard nevers). On one setup the global
+  files cost a worker about 29 KB on every call.
 - **Cross-session messages cost the same.** Send a large-context seat a non-urgent fact as a handoff/bus file it reads
   at its next boundary, not as a message. Batch whatever must be sent into one message.
 - **Every dispatch prompt includes these lines verbatim:**
