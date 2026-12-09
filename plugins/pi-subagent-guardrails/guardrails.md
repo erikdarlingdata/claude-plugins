@@ -239,8 +239,9 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
     at the moment it is submitted, so a review still running when a push lands carries a head it never read.
   - A follow-up review pass covers only its own commits and does not repeat earlier findings. Before merging, check
     every finding of the last full pass, its inline comments included, and of every pass after it.
-  - When the review bot skips a head, a hand merge needs the required CI status to be success on that exact head. It
-    The bot reads the diff from the head named by the last verdict that passed its format check.
+  - When the review bot skips a head, a hand merge needs the required CI status to be success on that exact head.
+    Whoever merges by hand reads the diff from the head named by the last verdict that passed the bot's format
+    check, not from a newer post that failed it.
   - Check any merge-queue or train label itself, since adding a label starts no CI run.
 - **Write a handoff fresh, and do not append to it.** Keep it under ~8 KB.
   An append-only handoff turned into a stale 150-line file that misled the next read.
