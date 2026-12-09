@@ -94,3 +94,7 @@ Everything that only exists in pi:
 - The `extensions` line that loads the context wall.
 - The pi spelling of the turn limit and the deny list, and the pi tool names in it (`subagent`, `bg_run`, `fusion_*`, `intercom` and the rest).
 - The section that describes the context wall's 100k, 150k, 200k and 250k notices.
+
+## Credits
+
+- [Unhobbling agent harnesses](https://claude.dev/blog/unhobbling-agent-harnesses/): its measurements of capitalized emphasis words, of telling an agent its real limits up front, and of hard limits as backstops, behind the wording of these rules.

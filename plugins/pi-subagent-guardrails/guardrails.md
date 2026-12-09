@@ -1,9 +1,9 @@
-# Token and subagent guardrails (HARD LIMITS)
+# Token and subagent guardrails (hard limits)
 
 Written 2026-09-23 after a real incident, hardened the same day, and revised after 8 hours of running under it.
-Drop it into your agent setup as-is, or trim it to taste. "The operator" is you, the human who owns the usage bill. These limits apply to **every agent session, in every project and every harness**
+Drop it into your agent setup as-is, or trim it to taste. "The operator" is you, the human who owns the usage bill. These limits apply to every agent session, in every project and every harness
 (pi, Claude Code, or anything else): interactive seats, headless runs, subagents, workflow children and multi-model
-fan-out calls.
+fan-out calls. The numbers are backstops, not targets.
 
 ## Why these exist
 
@@ -27,7 +27,7 @@ wakes is the bill.
   machine-wide cap**. "Running" means working: an agent waiting on its own test run counts. More than 8 needs the
   operator's explicit OK, given for that wave, not standing. The practical limit is the machine: back off on OOM,
   timeouts or stalled builds.
-- **One agent per issue is not a plan.** Batch small RELATED issues (same files or subsystem) into ONE agent that
+- **One agent per issue is not a plan.** Batch small related issues (same files or subsystem) into one agent that
   works them in rank order, sized to finish inside the subagent wall-clock limit (section 4). Measured 2026-09-23: a
   Sonnet lane closed 3–4 related issues in 35–45 minutes. A large or unrelated item gets its own agent.
 - **Size a default-tier lane to about 80 tool calls.** A lane's context grows with every call. Measured 2026-11-28 on one
@@ -65,7 +65,7 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 - On pi, the model comes from the agent file (set pi-subagents' `strictAgentFiles: true` so every spawn uses one), or from an explicit
   caller `model` for a one-off escalation. Agent files (`~/.pi/agent/agents/*.md`) carry the tier their role needs:
   planner and reviewer are top; scout and worker are default.
-- On pi, a child on any model outside the watchdog's `models.allowed` list (the tiers you use) is **hard-stopped** as
+- On pi, a child on any model outside the watchdog's `models.allowed` list (the tiers you use) is hard-stopped as
   soon as it starts.
 - A worker escalates to top only for one of the top-tier reasons, named in its brief.
 - **The small tier never builds or runs tests.** Measured 2026-11-28 on one fleet: text-only Haiku 5.5 lanes cost about a thirtieth of a
@@ -156,17 +156,17 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 - **Never fork once your own context is past ~300k.** A fork inherits your whole conversation, and so does any tool
   that seeds a child with a projection of it (pi: `Agent` `inherit_context: true`, `bg_delegate`). Write a
   self-contained brief instead.
-- **Never resume a finished agent for NEW work.** Spawn a fresh one with a short brief. Every resume re-reads the
+- **Never resume a finished agent for new work.** Spawn a fresh one with a short brief. Every resume re-reads the
   entire transcript; resumes have run at 700–1,100 prior messages.
-- **Put every ruling, boundary, fence and rule in the FIRST prompt.** Each follow-up wakes the agent and re-reads its
-  transcript. Budget: at most ONE follow-up per agent, and only for a correction you could not have known at
+- **Put every ruling, boundary, fence and rule in the first prompt.** Each follow-up wakes the agent and re-reads its
+  transcript. Budget: at most one follow-up per agent, and only for a correction you could not have known at
   dispatch. No nudges, no reminders, no "status?" pings.
 - **Cross-session messages cost the same.** Send a large-context seat a non-urgent fact as a handoff/bus file it reads
   at its next boundary, not as a message. Batch whatever must be sent into one message.
 - **Every dispatch prompt includes these lines verbatim:**
   - "Never paste full test output. Grep for `[FAIL]|Total:`."
   - "Read files by offset/limit. Never read a whole large file."
-  - "Run targeted test classes while iterating. Run the FULL suite ONCE, at the end."
+  - "Run targeted test classes while iterating. Run the full suite once, at the end."
   - "Cap command output: pipe through `head`, `tail -n` or `grep`. Never dump full CI logs, full JSON, or whole
     issue/PR bodies."
   - "If the context wall warns you, stop and write a handoff note." (The context wall measures the lane's real
@@ -175,7 +175,7 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
     own output file." (A lost notification stranded a lane idle for 1.5 hours.)
   - "Put your full report in the PR body (an issue comment if there is no PR). Your final message is 400 words or
     fewer and links it." (Long final messages arrive truncated, and recovering the rest costs the one follow-up.
-    Report FILES are unreliable: on 2026-09-23 the harness blocked all three lanes' report writes. A PR body is
+    Report files are unreliable: on 2026-09-23 the harness blocked all three lanes' report writes. A PR body is
     durable, and the coordinator reads it anyway. With no PR and no issue, the final message is the report, still
     400 words or fewer.)
 - **Standing prompts are context too.** Loop charters, tick prompts, CLAUDE.md/AGENTS.md files and memory indexes are
@@ -213,8 +213,8 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 - **Subagents** write a handoff at ~150k tokens; one that passes ~300k is stopped. On pi the child is told directly:
   `[context-wall]` notices at 150k and 200k, and at 250k every tool except git/gh and `.md`/`.txt` writes is refused,
   so it can still commit and report. Wall clock: 30 minutes where the pi watchdog enforces it, so size pi briefs to
-  that. In Claude Code, which has no watchdog, the limit is ~60 minutes,
-  because a full test run alone takes ~10. The coordinator enforces it.
+  that. In Claude Code the limit is ~60 minutes, because a full test run alone takes ~10. The `subagent-wall` plugin
+  enforces it (below). Without that plugin the coordinator does.
 - **Coordinators don't trust notifications for deadlines.** Set a wall-clock check at each lane's deadline (pi: a
   named `bg_run` `sleep` timer). At every agent report, check that the shared checkout is still clean.
 - **Coordinators do not tend PRs by hand.** Every coordinator turn reads its whole context again, so a coordinator
@@ -231,7 +231,7 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 - **Headless and scheduled runs** (`pi -p`, `claude -p`, cron or tmux ticks, loops, scheduled agents) start a fresh
   session each tick (`--no-session` on pi) with a hard timeout, and their prompt obeys the standing-prompt cap.
 
-## 5. Ranking (before ANY dispatch)
+## 5. Ranking (before any dispatch)
 
 Write the ranked queue, show it to the operator, get an OK, then work top-down.
 
@@ -246,7 +246,7 @@ Also:
 - Before a release cut, only tiers 1–2 plus what is already in review.
 - An issue filed mid-wave joins the queue at its tier. It doesn't jump to "now" unless it is tier 1. **Filing an
   issue is not permission to work it.**
-- The tiers order NEW work. They are never a reason to file a small fix instead of doing it: a gap in something you
+- The tiers order new work. They are never a reason to file a small fix instead of doing it: a gap in something you
   just shipped, or a small in-lane defect (under ~30 minutes), gets fixed now (the "Finish the work" rule).
 - Re-rank at every wave boundary.
 - **Perf work starts with one timing command, before any theory.** Write one command that drives the slow read on seeded data and fails when it runs over the bar. It runs in seconds, gives the same answer every run, and needs nobody watching. Run it before reading code for a cause, and put the command and its output in the PR body. After the fix it passes, and it still fails on the old code. Re-time the way you timed the baseline: same command, same window, same cold or warm cache. Change one thing at a time. A gain inside the run-to-run spread is not a gain: revert it. A faster read that returns different rows or turns a test red is reverted too. Keep one table of your product's time bars. Each row names the check that enforces it, or says "not enforced yet". A bar with a number and no check is a wish.
@@ -285,7 +285,7 @@ at or below these rules. The pi settings below are the recommended ones; the plu
   measure), so the wall always comes before the hard stop. It warns the child at 150k and 200k and walls it at 250k.
   It talks to the child, so it costs the parent nothing.
 - **pi subagent watchdog** (`~/.pi/agent/subagent-watchdog.json`): `models.allowed` = the default, top and small
-  aliases, hard-stop on violation. It wakes the PARENT only for an agent at the wall (250k tokens or 25% context);
+  aliases, hard-stop on violation. It wakes the parent only for an agent at the wall (250k tokens or 25% context);
   the turn, tool-call and minute triggers are off because they woke the parent for normal work. It hard-stops at
   300k tokens or 30 minutes.
 - **pi `lane` agent** (`agents/lane.md` in this plugin, copied to `~/.pi/agent/agents/`): Sonnet,
@@ -296,7 +296,12 @@ at or below these rules. The pi settings below are the recommended ones; the plu
   results, build/test/push counts, milestones, and violations of the dispatch lines. A proposed change to a brief, an
   agent file or a threshold names the agent-report number it should move, and the next wave's report checks it.
 - **A defect that comes back becomes a check.** If the same defect shows up in a second wave's PRs, add a test, a hook or a script that catches it. Another written rule does not count. Name the check in the handoff.
-- **Claude Code has no watchdog.** Every rule here is honor system there.
+- **Claude Code: only the `subagent-wall` plugin watches the clock.** With its defaults, a subagent is told its elapsed
+  time and context every 15 minutes, is warned at 45 minutes, and from 60 minutes may only run git and gh commands and
+  write `.md` and `.txt` files. A code-changing subagent that reaches 100k tokens of context with no file edited is
+  told to stop exploring. It does not enforce a context limit, so the 150k, 200k, 250k and 300k rules are honor system
+  there. The `subagent-fence` plugin refuses unsafe git and process commands (and, if you set them, banned paths and
+  whole-file reads of large files), but sets no time or context limit. Every other rule here is honor system there.
 
 **Honor system everywhere:** the 8-subagent cap where no harness enforces it, follow-up discipline, no running handoff files, the
 standing-prompt cap, and ranking. Name any violation in the next report to the operator.
