@@ -279,7 +279,8 @@ Write the ranked queue, show it to the operator, get an OK, then work top-down.
 5. **Test flakes and infrastructure.** Exception: a flake that fails CI for every lane moves up to tier 1 for that day.
 
 Also:
-- Before a release cut, only tiers 1–2 plus what is already in review.
+- Before a release cut, start tier 1-2 work first. Nothing is parked for after the cut: work not ready by the cut
+  ships in the next release. Only Erik holds or defers work (Erik 12-09).
 - An issue filed mid-wave joins the queue at its tier. It doesn't jump to "now" unless it is tier 1. **Filing an
   issue is not permission to work it.**
 - The tiers order new work. They are never a reason to file a small fix instead of doing it: a gap in something you
