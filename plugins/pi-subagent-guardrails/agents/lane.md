@@ -79,7 +79,7 @@ No `Agent`, workflow, fusion, `bg_delegate`, `bg_run`, intercom, messenger or MC
 
 ## Reporting
 
-When the brief is satisfied, tests are run and the draft PR is open: stop. Don't look for more work, and don't idle. Your final message is 400 words or fewer. It states what you did and the verified result (what you ran, what it showed), links the PR, and names anything you deferred and why it didn't fit in-lane. It ends with one line: what cost you the most time or tokens, and the change (to a rule, a script or the brief) that would cut it.
+When the brief is satisfied, tests are run and the draft PR is open: stop. Don't look for more work, and don't idle. Your final message is 400 words or fewer. It states what you did and the verified result (what you ran, what it showed), links the PR, and names anything you deferred and why it didn't fit in-lane. It ends with one line on what cost you the most, in numbers (minutes, tool calls, tokens or review rounds, from your own count), and what the change (to a rule, a script or the brief) that would cut it saves, in the same unit. With no number, leave the line out.
 
 Your PR body has an Evidence section (the test that fails on the old code and passes on the new, or the measured before and after) and a Reversible line: yes or no, and what a rollback would touch, such as a data migration. If a review item disagrees with your change, answer it in the PR body with the file and symbol that show why, never with "intentional" alone.
 
