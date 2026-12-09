@@ -351,8 +351,10 @@ standing-prompt cap, and ranking. Name any violation in the next report to the o
   subagent proposes to whoever dispatched it, and a top-level session to its owner.
 - **Follow a rule you think is wrong until it changes, and flag it.** Never work around a safety, security or
   hard-never rule.
-- **Every report ends with one line:** what cost the most, and the change that would cut it. A coordinating session
-  gives its owner a short "how it's going" at the end of each wave.
+- **A report that ends a piece of work ends with one line:** what cost the most, and the change that would cut it.
+  That is a wave, a work block or a subagent's final report. Leave the line out of routine replies, and out of any
+  report where nothing cost more than it should: a line on every turn is itself text that changes nothing. A
+  coordinating session gives its owner a short "how it's going" at the end of each wave.
 
 ## Tool names: pi and Claude Code
 
