@@ -40,6 +40,11 @@
  * Why: on 2026-09-24 a read-only scout ran `git checkout <branch> -- .` and then `git checkout dev -- .` in its
  * parent's main checkout to read a branch's files, overwriting that checkout's staged state.
  *
+ * Limits report: every `reportEveryMinutes` (default 15, 0 = off) one line is appended to a tool result with the
+ * minutes used (against the watchdog's hard stop and the wall's own minute limit when it is earlier), the context
+ * and total token use, and the wall threshold. One report per interval crossed, only before the first minute
+ * notice; a child that sees its real limits from the start can pace itself.
+ *
  * Fails open: any error is a no-op, so a bug here can never block or spam an agent. This is a budget wall, not a
  * security sandbox (a `$(...)` inside a git command still runs).
  */
@@ -75,8 +80,7 @@ export function minuteLimits(
 ): { warnMinutes: number | null; wallMinutes: number | null } {
   let warnMinutes = positive(wallCfg?.warnMinutes);
   let wallMinutes = positive(wallCfg?.wallMinutes);
-  const hs = watchdogCfg?.hardStop as Record<string, unknown> | undefined;
-  const hardMinutes = hs?.enabled === true ? positive(hs.minutes) : null;
+  const hardMinutes = hardStopMinutes(watchdogCfg);
   if (hardMinutes != null) {
     wallMinutes ??= Math.max(1, hardMinutes - 5);
     warnMinutes ??= Math.max(0.5, hardMinutes - 10);
@@ -85,15 +89,25 @@ export function minuteLimits(
   return { warnMinutes, wallMinutes };
 }
 
-/** The watchdog's enabled hard-stop minutes, or null. */
+/**
+ * The watchdog's enabled hard-stop minutes, or null. Mirrors the watchdog's own `optNum`: an enabled hard stop with
+ * no usable `minutes` stops at the watchdog's default (45); an explicit null, 0 or false means no minute limit.
+ * Only the global file is read, not a project-level `.pi/subagent-watchdog.json`.
+ */
+export const WATCHDOG_DEFAULT_HARD_MINUTES = 45;
 export function hardStopMinutes(watchdogCfg: Record<string, unknown> | null): number | null {
   const hs = watchdogCfg?.hardStop as Record<string, unknown> | undefined;
-  return hs?.enabled === true ? positive(hs.minutes) : null;
+  if (hs?.enabled !== true) return null;
+  const v = hs.minutes;
+  if (v === null || v === 0 || v === false) return null;
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : WATCHDOG_DEFAULT_HARD_MINUTES;
 }
 
-/** Minutes between limit reports: context-wall.json `reportEveryMinutes`, default 15, 0 = off. */
+/** Minutes between limit reports, parsed like the Claude Code subagent-wall: `Number(x ?? 15)`; 0, negative or non-numeric = off. */
 export function reportInterval(raw: unknown): number {
-  return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_REPORT_EVERY;
+  const n = Number(raw ?? DEFAULT_REPORT_EVERY);
+  return n > 0 && Number.isFinite(n) ? n : 0;
 }
 
 export function readLimits(): Limits {
@@ -339,11 +353,17 @@ export default function contextWall(pi: ExtensionAPI) {
     const firstNotice = limits.warnMinutes ?? limits.wallMinutes;
     if (firstNotice != null && mins >= firstNotice) return "";
     const used = Math.floor(mins);
-    const time = limits.hardMinutes != null
-      ? `${used} of ${limits.hardMinutes} minutes used (the watchdog's hard stop)`
-      : `${used} minutes used`;
+    const hard = limits.hardMinutes;
+    // Name the wall's own minute limit when it comes before the hard stop, so the agent paces to the earlier one.
+    const wallMin =
+      limits.wallMinutes != null && (hard == null || limits.wallMinutes < hard) ? limits.wallMinutes : null;
+    const wallNote = wallMin != null ? `the wall blocks most tools at ${wallMin} minutes` : "";
+    const time =
+      hard != null
+        ? `${used} of ${hard} minutes used (the watchdog's hard stop${wallNote ? `; ${wallNote}` : ""})`
+        : `${used} minutes used${wallNote ? ` (${wallNote})` : ""}`;
     const m = measure(ctx);
-    const size = m != null ? `, about ${fmtK(m.judged)} tokens of context; the wall is at ${fmtK(limits.wall)}` : "";
+    const size = m != null ? `, ${describe(m)}; the wall is at ${fmtK(limits.wall)}` : "";
     return `\n\n[context-wall] ${time}${size}.`;
   };
 

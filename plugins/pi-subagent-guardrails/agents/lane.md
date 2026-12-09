@@ -40,7 +40,7 @@ A failure that survives two fixes stops that item. Do not try a third. Set it as
 
 ## Token and context economy
 
-Your limits: the context wall reports your elapsed time and context every 15 minutes, against the watchdog's hard stop and the wall. Finish well inside both.
+Your limits: the context wall may report your elapsed time and context as you go. Finish well inside the limits it names.
 
 Every tool call re-reads your whole context. Send independent tool calls together in one message, don't re-read a file you just edited, and don't poll.
 

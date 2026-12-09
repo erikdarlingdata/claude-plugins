@@ -47,9 +47,9 @@ stopped in the middle of a full test run loses its push and its report. The wall
 for a 30-minute stop. With no minute limit anywhere, there is no time wall.
 
 **Limits report.** Every `reportEveryMinutes` (default 15, 0 = off) the wall appends one line to a tool result: the
-minutes used (against the watchdog's `hardStop.minutes` when its hard stop is enabled), the context size the wall
-judges, and the wall threshold, for example `[context-wall] 16 of 120 minutes used (the watchdog's hard stop), about
-210k tokens of context; the wall is at 250k.` It sends one report per crossed interval and stops at the first minute
+minutes used (against the watchdog's `hardStop.minutes` when its hard stop is enabled, and the wall's own minute limit when it comes first), the context and total token use the wall
+judges, and the wall threshold, for example `[context-wall] 16 of 120 minutes used (the watchdog's hard stop; the wall blocks most tools at 115 minutes), context
+210k, total token use 230k; the wall is at 250k.` It sends one report per crossed interval and stops at the first minute
 notice, where the notices above take over. An agent that sees its real limits from the start can pace itself.
 
 **Protected checkouts.** List directories no subagent may write in `protectedCheckouts`, for example your own main
