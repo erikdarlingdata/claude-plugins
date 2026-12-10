@@ -249,8 +249,9 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   turn costs more than a lane turn. Measured over one day (2026-11-28) on one fleet: the coordinator cost about twice as much as its 41
   lanes together. About 60% of its shell calls were CI checks, review checks, merges and log updates. Wait on CI with
   a background script that merges the PR by itself. It merges only when every required check passed, the review
-  approves the current head commit (or an earlier one, when every commit since only merged the base branch, so the
-  PR's own diff is unchanged), the branch is up to date with its base (or the repo uses a merge queue), and
+  approves the current head commit (or an earlier one, when the PR's own diff against its merge base has the same
+  `git patch-id` at both heads, as after a base merge with no conflict), the branch is up to date with its base (or
+  the repo uses a merge queue), and
   the PR can merge. Otherwise it wakes the coordinator. Never give it a PR that
   waits on a sign-off from outside CI, such as a performance measurement. Four lessons from running one:
   - The review verdict must name the head it read, in a marker in its own body. GitHub stamps a review with the head
