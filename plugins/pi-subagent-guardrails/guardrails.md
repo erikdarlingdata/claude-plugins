@@ -250,7 +250,9 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   lanes together. About 60% of its shell calls were CI checks, review checks, merges and log updates. Wait on CI with
   a background script that merges the PR by itself. It merges only when every required check passed, the review
   approves the current head commit (or an earlier one, when the PR's own diff against its merge base has the same
-  `git patch-id` at both heads, as after a base merge with no conflict), the branch is up to date with its base (or
+  `git patch-id --verbatim` at both heads, as after a base merge with no conflict. Plain `patch-id` ignores
+  whitespace, so a conflict fix that only re-indents YAML or Python would keep the old id), the branch is up to date
+  with its base (or
   the repo uses a merge queue), and
   the PR can merge. Otherwise it wakes the coordinator. Never give it a PR that
   waits on a sign-off from outside CI, such as a performance measurement. Four lessons from running one:
