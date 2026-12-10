@@ -366,6 +366,8 @@ spawns unchanged. A profile folder (`CLAUDE_CONFIG_DIR` pointing elsewhere) with
 | `skip_types` | empty: `fork`, `claude-code-guide`, `web-fetch`, `statusline-setup` | Comma-separated types that get nothing added |
 | `agents_dir` | empty: `agents` in your Claude config folder | Where each agent's file lives, to check for lines it already has |
 
+[`plugins/dispatch-lines/seat-lines.md`](plugins/dispatch-lines/seat-lines.md) is a ready set of lines for long-running sessions that share one set of rules. To use it, clone this repo and set `lines_file` to that file in your clone. When the lines change, pull the clone. No session then keeps a copy of its own.
+
 ### `seat-resume`
 
 Brings interrupted sessions back after a crash, a reboot or a closed terminal.
