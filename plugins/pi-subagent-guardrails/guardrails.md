@@ -374,9 +374,10 @@ owner more than any mistake it prevents, and an ask repeated by several sessions
   owner's words, every session whose work it covers acts on it. Never ask the owner to confirm it again. If the
   relay is unclear, ask the relaying session.
 - **The owner's dev machines are yours to use.** A dev laptop, its VMs and its containers hold demo data. Start,
-  stop, configure, rebuild, reset and log into them as the work needs, with the credentials stored there, and never
-  ask about them or those credentials. If another session is using one right now, tell it on the bus before you
-  take it down.
+  stop, configure, rebuild, reset and log into them as the work needs, with the credentials stored there for those
+  machines, and never ask about them or those credentials. Credentials for production or shared work systems keep
+  their own rules. If another session is using one right now, tell it on the bus before you take it down.
+  PerformanceMonitor sessions: never drop or detach a PerformanceMonitor database.
 - **Ask the owner only for** a real product or scope question, spending past an agreed budget, or an action your
   harness reserves for a person (typing a password or key into a web page or sign-in form, payments, publishing a
   release or a package, a public post outside the repos you work in, the dev machine's own security settings):
