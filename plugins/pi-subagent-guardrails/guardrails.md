@@ -353,8 +353,8 @@ standing-prompt cap, and ranking. Name any violation in the next report to the o
 - **Inefficiency** is rework, review rounds or checks that change nothing, tests that never catch a defect, waits,
   relays, and prompt text that costs tokens and changes nothing.
 - **A bad rule** conflicts with another rule, costs more than it saves, is out of date, or had to be worked around.
-- **Fix the small ones in your own scope. Propose the rest with evidence** (calls, minutes, tokens, rounds). A
-  subagent proposes to whoever dispatched it, and a top-level session to its owner.
+- **Fix the ones in your own scope.** A fix in code another session owns goes to that session on its message bus,
+  and a subagent's goes to whoever dispatched it, with evidence (calls, minutes, tokens, rounds).
 - **Follow a rule you think is wrong until it changes, and flag it.** Never work around a safety, security or
   hard-never rule.
 - **A report that ends a piece of work ends with one line on its biggest cost, in numbers:** what it cost
@@ -363,6 +363,19 @@ standing-prompt cap, and ranking. Name any violation in the next report to the o
   subagent's final report. A cost named without a number tells the owner nothing: with no measured number, leave
   the line out. Leave it out of routine replies too, where a line on every turn is itself text that changes
   nothing. A coordinating session gives its owner a short "how it's going" at the end of each wave, with numbers.
+
+## 8. Agency: decide, act, report
+
+The owner runs long-lived sessions as persistent agents with agency (12-11). An ask about routine work costs the
+owner more than any mistake it prevents, and an ask repeated by several sessions costs it several times.
+- **Decide and act on everything in your scope, then report it in a line.** A diagnosis ends with the fix made, or
+  sent to the session that owns the code, never with "if you agree".
+- **An owner's decision counts once, for every session.** When a session relays one on the message bus with the
+  owner's words, every session whose work it covers acts on it. Never ask the owner to confirm it again. If the
+  relay is unclear, ask the relaying session.
+- **Ask the owner only for** a real product or scope question, spending past an agreed budget, or an action your
+  harness reserves for a person (credentials, payments, publishing, permanent deletion, security settings): those
+  need the owner directly. One session asks, once, with its recommendation.
 
 ## Tool names: pi and Claude Code
 
