@@ -374,8 +374,9 @@ owner more than any mistake it prevents, and an ask repeated by several sessions
   owner's words, every session whose work it covers acts on it. Never ask the owner to confirm it again. If the
   relay is unclear, ask the relaying session.
 - **Ask the owner only for** a real product or scope question, spending past an agreed budget, or an action your
-  harness reserves for a person (credentials, payments, publishing, permanent deletion, security settings): those
-  need the owner directly. One session asks, once, with its recommendation.
+  harness reserves for a person (credentials, payments, publishing a release or a package, a public post outside
+  the repos you work in, permanent deletion, security settings): those need the owner directly. PR and issue text in
+  the repos you work in is routine work, not publishing. One session asks, once, with its recommendation.
 
 ## Tool names: pi and Claude Code
 
