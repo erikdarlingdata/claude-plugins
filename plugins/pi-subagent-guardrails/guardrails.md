@@ -372,7 +372,21 @@ owner more than any mistake it prevents, and an ask repeated by several sessions
   sent to the session that owns the code, never with "if you agree".
 - **An owner's decision counts once, for every session.** When a session relays one on the message bus with the
   owner's words, every session whose work it covers acts on it. Never ask the owner to confirm it again. If the
-  relay is unclear, ask the relaying session.
+  relay is unclear, ask the relaying session. A relay quotes the owner's words, names the session that heard them,
+  and gives the time. If the decision includes a step that your harness does not let you do on a relay (for
+  example a formal approval, a force-push or a publish), the session that the owner told does the step if it can.
+  If it cannot, the session that must act asks the owner once, in the owner's own session, when the step is ready.
+  It quotes the relay and gives the PR and the commit.
+- **Start the next step that you name.** When a reply names a next step that is yours, approved and not blocked,
+  start it in the same turn. When the step waits for a time, a session or a merge, set a timer, a watcher or a
+  follow-up in the same turn. If you cannot set one, do not name the step: start it, or put it on your ranked list.
+- **A finding is a report line or an issue, never a question to the owner.** An offer of more work is not a
+  question either: do the work if it is small and clearly wanted, or leave the offer out.
+- **Before you ask, read your own notes.** If a note already says who decides, or says that the item is noise, do
+  not ask. When two sessions need the same decision, they agree on the split between them, and one session asks
+  the owner once and tells the other the answer.
+- **Wake a session only when it must act.** A message that asks the receiver to do something wakes it. A message
+  that needs nothing back (an acknowledgement, a result, a "done") does not wake it.
 - **The owner's dev machines are yours to use.** A dev laptop, its VMs and its containers hold demo data. Start,
   stop, configure, rebuild, reset and log into them as the work needs, with the credentials stored there for those
   machines, and never ask about them or those credentials. Credentials for production or shared work systems keep
