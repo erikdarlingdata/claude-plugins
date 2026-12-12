@@ -25,6 +25,8 @@ What it does, in order:
 8. When the pull request is a draft, runs `gh pr ready`. A failure exits 5.
 9. With --merge-cmd, replaces `{pr}` with the number, splits the text like a POSIX shell would (no shell runs it), runs it and
    exits with its code. Without it, prints that the pull request is ready and no merge step is set, and exits 0.
+   On Windows, give the merge program's full path: a bare `bash` finds `C:/Windows/System32/bash.exe` (WSL) before
+   the PATH, because Windows searches System32 first. Use forward slashes in the path, since the POSIX split drops backslashes.
 
 Exit codes: 0 done, 2 usage, 5 a check or step failed. An exit 5 before step 7 changes nothing: the pull request stays
 as it was and the worktree and branches stay in place. Standard library only. Needs `git` and the `gh` CLI, signed in.
