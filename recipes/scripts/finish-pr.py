@@ -25,7 +25,8 @@ What it does, in order:
    Banned patterns match one body line at a time, so `^` means the start of a line. Each --require regex searches the
    whole body with MULTILINE and must match somewhere, or the script names it and exits 5. With --after-merge the text
    is already public, so this step prints `after-merge: body checks skipped` and checks nothing.
-5. Prints the last line of `git diff --stat origin/<base>...<head commit>`.
+5. Prints the last line of `git diff --stat origin/<base>...<head commit>`. With --after-merge it prints
+   `after-merge: diff stat skipped` instead, since after a merge the stat is empty or repeats the whole pull request.
 6. With --dry-run, prints `DRY: checks passed, nothing changed` and exits 0.
 7. When the worktree exists, runs `git worktree unlock` (a failure is ignored), then `git worktree remove --force`
    (a failure exits 5). Then deletes each local branch, the pull request's head branch, the branch
@@ -207,11 +208,14 @@ def main():
             if not rx.search(body):
                 stop("STOP: PR body has no line matching --require %s" % text)
 
-    # 5
-    code, out, err = run(["git", "-C", repo, "diff", "--stat", "origin/%s...%s" % (base, sha)])
-    if code != 0:
-        stop("STOP: git diff failed: " + err[:200])
-    print(out.splitlines()[-1] if out else "(no diff)")
+    # 5: after a merge the stat is empty (a merge commit puts the head in base) or repeats the whole PR (a squash), so it is skipped
+    if a.after_merge:
+        print("after-merge: diff stat skipped")
+    else:
+        code, out, err = run(["git", "-C", repo, "diff", "--stat", "origin/%s...%s" % (base, sha)])
+        if code != 0:
+            stop("STOP: git diff failed: " + err[:200])
+        print(out.splitlines()[-1] if out else "(no diff)")
 
     # 6
     if a.dry_run:
