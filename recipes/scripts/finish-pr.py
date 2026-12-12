@@ -30,10 +30,11 @@ What it does, in order:
 7. When the worktree exists, runs `git worktree unlock` (a failure is ignored), then `git worktree remove --force`
    (a failure exits 5). Then deletes each local branch, the pull request's head branch, the branch
    `worktree-agent-<ID>` with --agent-id, and each --branch-also, but only when `refs/heads/<name>` exists and
-   `git merge-base --is-ancestor refs/heads/<name> <PR head commit>` exits 0, so a branch never loses commits the pull
-   request lacks. A branch that is not an ancestor prints `kept branch <name>: it has commits the PR head lacks`. Any
-   other exit code prints `kept branch <name>: cannot compare it with the PR head`. Each deletion is printed. A branch
-   that cannot be deleted is reported and skipped.
+   `git rev-list --count refs/heads/<name> --not <PR head commit> --remotes=origin` is 0, so a branch is deleted only
+   when every commit on it is in the pull request or on an origin branch. Otherwise it prints
+   `kept branch <name>: <N> commits are only in this local branch`, or on a git failure
+   `kept branch <name>: cannot compare it with the PR head`. Each deletion is printed. A branch that cannot be deleted
+   is reported and skipped.
 8. When the pull request is a draft, runs `gh pr ready`. A failure exits 5. With --after-merge, steps 8 and 9 are
    skipped, the script prints `after-merge: cleanup done` and exits 0.
 9. With --merge-cmd, replaces `{pr}` with the number, splits the text like a POSIX shell would (no shell runs it), runs it and
@@ -228,12 +229,15 @@ def main():
         code, _, _ = run(["git", "-C", repo, "show-ref", "-q", "--verify", "refs/heads/" + b])
         if code != 0:
             continue
-        code, _, _ = run(["git", "-C", repo, "merge-base", "--is-ancestor", "refs/heads/" + b, sha])
-        if code == 1:
-            print("kept branch %s: it has commits the PR head lacks" % b)
-            continue
-        if code != 0:
+        # Commits only this local branch holds: not in the PR head and not on any origin branch. An ancestor test alone
+        # would keep Claude Code's worktree-agent-<ID> branch whenever it starts from the default branch and the PR
+        # targets another one, since a release commit on the default branch is not in the PR head.
+        code, count, _ = run(["git", "-C", repo, "rev-list", "--count", "refs/heads/" + b, "--not", sha, "--remotes=origin"])
+        if code != 0 or not count.isdigit():
             print("kept branch %s: cannot compare it with the PR head" % b)
+            continue
+        if count != "0":
+            print("kept branch %s: %s commits are only in this local branch" % (b, count))
             continue
         code, _, err = run(["git", "-C", repo, "branch", "-D", b])
         if code == 0:
