@@ -573,9 +573,11 @@ def _child_by_thread(child, key):
     """
     What a child contributes to its parent's per-thread total.
 
-    Mirrors effective_child_elapsed / effective_child_cpu, but per thread. The
-    parallel path used to subtract each child's raw per-thread number, which is
-    wrong in two ways that both inflate the parent:
+    Mirrors effective_child_elapsed / effective_child_cpu, but per thread, except
+    at an exchange: those look through it to the branch below, which a per-thread
+    value cannot do because thread numbers restart there. The parallel path used
+    to subtract each child's raw per-thread number, which is wrong in two ways
+    that both inflate the parent:
 
       - A batch-mode child reports STANDALONE time, so only its own value gets
         subtracted and the rest of the batch zone below it stays in the parent.
@@ -585,10 +587,19 @@ def _child_by_thread(child, key):
     Together those crowned a row-mode Nested Loops above a batch Hash Aggregate as
     the hottest operator in its plan, with the aggregate's time double-counted.
     """
-    if child.physical == "Parallelism" and child.children:
-        # Exchange: unreliable times, follow the dominant branch.
-        best = max(child.children, key=lambda c: c.elapsed_ms if key == "elapsed" else c.cpu_ms)
-        return _child_by_thread(best, key)
+    if child.physical == "Parallelism":
+        # An exchange's own counters are its consumer side, which carries the
+        # parent branch's thread numbers. The operators below it run in another
+        # branch whose threads are numbered from 1 again, so thread 15 below the
+        # exchange is not the worker that is thread 15 above it. Following the
+        # branch below subtracted unrelated workers: a Hash Match Aggregate over a
+        # Repartition Streams at DOP 16 took 549 ms self elapsed against 199 ms on
+        # the same thread, and was ranked first (#89). The exchange's counters
+        # already include the wait on that branch, so nothing else is subtracted.
+        # An exchange with no counters contributes nothing: any number from below
+        # belongs to other workers, so the parent keeps its whole per-thread time
+        # instead of losing another thread's.
+        return {t["thread"]: t[key] for t in child.work_threads}
     if child.mode == "Batch" and child.has_actual:
         return _batch_subtree_by_thread(child, key)
     total = child.elapsed_ms if key == "elapsed" else child.cpu_ms

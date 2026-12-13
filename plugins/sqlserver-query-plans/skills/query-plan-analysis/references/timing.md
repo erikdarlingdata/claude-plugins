@@ -81,10 +81,11 @@ of an exchange is the coordinator, and its elapsed time is the wall clock for th
 entire parallel branch, not the operator's own work.
 
 When computing an exchange's own time, ignore thread 0 and use the slowest worker
-thread. When an exchange is a *child* and you need its contribution to a parent,
-take the max over its children rather than its own reported number. Treat any
-self time you compute for an exchange as advisory. Do not build a conclusion on
-it.
+thread. When an exchange is a *child* of a serial parent (one thread) and you need
+its contribution to that parent, take the max over its children rather than its
+own reported number. A parent that runs on several threads takes the exchange's
+own per-thread numbers instead, as below. Treat any self time you compute for an
+exchange as advisory. Do not build a conclusion on it.
 
 **Parallel plans must subtract within a thread, never across threads.** For each
 thread *t*:
@@ -104,6 +105,17 @@ self_cpu = sum over t of (parent_cpu[t] - sum(child_cpu[t]))
 Subtracting an aggregate child total from an aggregate parent total mixes threads
 that never ran together and produces garbage, frequently negative, which then
 clamps to zero and hides the real hotspot.
+
+**An exchange child is subtracted by its own threads, never the branch below it.**
+Thread numbers restart in every branch, so thread 15 above a Repartition Streams
+and thread 15 below it are different workers. The exchange's own entries are its
+consumer side, under the parent's thread numbers, so for the parent's thread *t*
+subtract the exchange's elapsed and CPU on thread *t*. They already include the
+wait on the branch below, so nothing from that branch is subtracted as well. An
+exchange with no per-thread counters subtracts nothing. At DOP 16, subtracting the
+scan below a Repartition Streams from the Hash Match Aggregate above it gave 549 ms
+of self elapsed and ranked the aggregate first. The exchange's own thread 14, the
+worker that received 1,440,000 of the 2,000,000 rows, gives 199 ms (#89).
 
 `scripts/extract.py` implements all of this. Prefer it to doing the arithmetic
 by hand.
