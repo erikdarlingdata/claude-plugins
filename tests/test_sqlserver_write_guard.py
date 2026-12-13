@@ -677,7 +677,15 @@ class Wiring(unittest.TestCase):
         data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo sqlcmd RECONFIGURE"},
                            "cwd": T}).encode("utf-8")
         path = tmp + os.pathsep + os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
-        p = self.run_command("PreToolUse", data, {}, path=path)
+        env_extra = {}
+        if os.name == "nt":
+            # Git's bash.exe puts $HOME/bin ahead of PATH. A machine with its own python3 there
+            # (a shim over the Store alias, say) would run in place of the one in tmp. An empty
+            # HOME keeps the shim in tmp first, the same case as on a machine without that file.
+            home = os.path.join(tmp, "home")
+            os.mkdir(home)
+            env_extra["HOME"] = home
+        p = self.run_command("PreToolUse", data, env_extra, path=path)
         with open(log, encoding="utf-8") as f:
             runs = [line for line in f if "block_sql_writes.py" in line]
         return p, runs

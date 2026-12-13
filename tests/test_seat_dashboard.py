@@ -353,6 +353,9 @@ class Http(Base):
         r.read()
         return r.status, dict(r.getheaders())
 
+    @unittest.skipIf(os.name == "nt", "Windows has no POSIX mode bits, so os.open's 0o600 sets only the read-only flag. "
+                     "There the token is protected only by the ACL the default ~/.seat-dashboard folder inherits "
+                     "from the user profile. server.py sets no ACL of its own.")
     def test_token_file_mode(self):
         p = Path(self.srv.app.state_dir) / "token"
         self.assertEqual(p.stat().st_mode & 0o777, 0o600)
