@@ -2,7 +2,7 @@
 
 Where it sits in the chart: An index > Existing indexes > "How do I drop one safely?" (Save the definition, then drop concurrently)
 
-Postgres can't disable an index. `ALTER INDEX ... DISABLE` is a syntax error, and there's no supported way to keep an index's definition while its data goes away. So the safe way out is to save the exact definition first, with `pg_get_indexdef()`, then drop the index with `DROP INDEX CONCURRENTLY`, which doesn't block reads or writes. If something screams, the saved statement builds it again, concurrently too.
+Postgres can't disable an index. `ALTER INDEX ... DISABLE` is a syntax error, and there's no supported way to keep an index's definition while its data goes away. So the safe way out is to save the exact definition first, with `pg_get_indexdef()`, then drop the index with `DROP INDEX CONCURRENTLY`, which doesn't block reads or writes. If something screams, the saved statement builds it again, concurrently too. An index on a partitioned table is the exception: `DROP INDEX CONCURRENTLY` refuses it with `cannot drop partitioned index ... concurrently`.
 
 ## What it costs
 

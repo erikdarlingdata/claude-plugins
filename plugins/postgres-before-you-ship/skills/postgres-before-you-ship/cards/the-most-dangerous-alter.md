@@ -16,7 +16,7 @@ Some conversions also quietly change meaning: precision, collation, truncation. 
 
 ## How fast it works
 
-The safe pattern is slower on purpose: add the new column, keep it in sync with a trigger, backfill in batches, build its unique index `CONCURRENTLY`, then swap names in one short transaction. Days of calm instead of hours of hostage negotiation.
+The safe pattern is slower on purpose: add the new column, keep it in sync with a trigger, backfill in batches, build its unique index `CONCURRENTLY`, then swap names in one short transaction, and move the identity or the sequence to the new column in that same transaction. Every column that references the key needs the same change. Days of calm instead of hours of hostage negotiation.
 
 On a million rows, the plain `integer` to `bigint` ALTER took 3.4 to 3.7 seconds of total lockout. The swap at the end of the safe pattern held its locks for under 30 ms.
 

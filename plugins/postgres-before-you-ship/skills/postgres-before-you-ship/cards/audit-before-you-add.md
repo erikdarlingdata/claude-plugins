@@ -2,7 +2,7 @@
 
 Where it sits in the chart: An index > Existing indexes > "Which ones do queries use?" (Scan counts, and what the writes cost)
 
-Postgres keeps score in `pg_stat_user_indexes`: how many times each index was scanned, and since **Postgres 16**, when it last was (`last_idx_scan`). Writes aren't counted per index, because every insert, and every update that isn't HOT, writes to every index on the table. `pg_stat_user_tables` has those counts for the table as a whole. Most tables that collect indexes for years carry several that are all writes and no reads.
+Postgres keeps score in `pg_stat_user_indexes`: how many times each index was scanned, and since **Postgres 16**, when it last was (`last_idx_scan`). Writes aren't counted per index, because every insert, and every update that isn't HOT, writes to every index on the table, except a partial index the row doesn't match. `pg_stat_user_tables` has those counts for the table as a whole. Most tables that collect indexes for years carry several that are all writes and no reads.
 
 Adding every index a tool suggests, with no regard for what already exists, is lazy. Worse, it teaches you nothing about index design.
 

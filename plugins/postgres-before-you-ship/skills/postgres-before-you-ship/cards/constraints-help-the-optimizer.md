@@ -4,7 +4,7 @@ Where it sits in the chart: A table > A new table > "NULLs, defaults, constraint
 
 `NOT NULL`, uniqueness, and `CHECK` constraints look like correctness features. Some of them are also information the planner gets to reason with. A unique index lets Postgres drop a LEFT JOIN that can't change the result. `NOT NULL` on both sides is what lets **Postgres 19** turn [NOT IN](not-exists-says-what-you-mean.md) into an anti join, along with a `LEFT JOIN` that checks some other `NOT NULL` column of the joined table for `IS NULL`.
 
-`CHECK` constraints mostly don't help plans, which is different from SQL Server. Postgres only uses them to rule out partitions unless `constraint_exclusion` is changed from its default. Foreign keys can't remove joins the way they can in SQL Server. They do improve the planner's row estimates for joins on the key columns, and they cost you on the parent side: every delete or key change on a parent row has to look for children, so index the child's foreign key columns.
+`CHECK` constraints mostly don't help plans, which is different from SQL Server. With `constraint_exclusion` at its default, `partition`, Postgres only looks at them for inheritance children and `UNION ALL` branches. Declarative partitions are pruned by their bounds, not by `CHECK` constraints. Foreign keys can't remove joins the way they can in SQL Server. They do improve the planner's row estimates for joins on the key columns, and they cost you on the parent side: every delete or key change on a parent row has to look for children, so index the child's foreign key columns.
 
 ## What it costs
 
@@ -18,7 +18,7 @@ A constraint added `NOT VALID` skips checking the rows already there, and the pl
 
 Immediate for new tables. Deleting 100 parent rows took 3.3 seconds when the child table had no index on its foreign key column, all of it in the foreign key's trigger, and 2 ms with one.
 
-On a live table, add the constraint `NOT VALID` in its own short transaction, then `VALIDATE` it. A plain `ADD CONSTRAINT ... CHECK` on five million rows held a lock that made a one-row SELECT wait for the whole 0.75-second scan. `VALIDATE` did the same scan while the SELECT ran in about 1 ms.
+On a live table, add the constraint `NOT VALID` in its own short transaction, then `VALIDATE` it. The `NOT VALID` step still takes an `ACCESS EXCLUSIVE` lock for a moment, so give it a `lock_timeout` the way [the cheap ALTERs](some-alters-are-free-some-aren-t.md) get one. A plain `ADD CONSTRAINT ... CHECK` on five million rows held a lock that made a one-row SELECT wait for the whole 0.75-second scan. `VALIDATE` did the same scan while the SELECT ran in about 1 ms.
 
 ## When it backfires
 

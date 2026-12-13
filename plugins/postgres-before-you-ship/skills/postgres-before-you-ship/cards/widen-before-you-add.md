@@ -2,7 +2,7 @@
 
 Where it sits in the chart: An index > A new index > "Do you already have one that almost works?" (Widen vs add, near-duplicates)
 
-Postgres doesn't suggest indexes, but plenty of tools and blog posts will, and they look at one query at a time. They'll happily ask for a near-duplicate of an index you already have: the same leading column, plus one more. Before adding a net-new index every darn time, check whether you can safely replace an existing one with a wider version instead.
+Postgres doesn't suggest indexes, but plenty of tools and blog posts will, and they look at one query at a time. They'll happily ask for a near-duplicate of an index you already have: the same leading column, plus one more. Before adding a net-new index every darn time, check whether you can safely replace an existing one with a wider version instead. If the existing one is unique, widen it with `INCLUDE`, because adding a key column changes what it enforces.
 
 ## What it costs
 

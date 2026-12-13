@@ -4,7 +4,7 @@ Where it sits in the chart: A table > An existing table > "Adding a column" (Cat
 
 Adding a column is either a catalog-only change, done in milliseconds regardless of table size, or a rewrite of every row under an `ACCESS EXCLUSIVE` lock, which blocks every other query on the table, reads included.
 
-The rules in Postgres are short. A nullable column with no default is catalog-only. So is a default Postgres can work out once, like a literal or `NOW()`: it's stored once and handed to every existing row. A default that's different per row, like `RANDOM()` or `gen_random_uuid()`, rewrites the table, and so do a `STORED` generated column and an identity column. A `VIRTUAL` generated column (**Postgres 18** and later) is computed when read, so adding one is catalog-only. Test the exact ALTER on a production-sized copy anyway.
+The rules in Postgres are short. A nullable column with no default is catalog-only. So is a default Postgres can work out once, like a literal or `NOW()`: it's stored once and handed to every existing row. A default that's different per row, like `RANDOM()` or `gen_random_uuid()`, rewrites the table, and so do a `STORED` generated column, an identity column, and a column whose type is a domain with a constraint. A `VIRTUAL` generated column (**Postgres 18** and later) is computed when read, so adding one is catalog-only. Test the exact ALTER on a production-sized copy anyway.
 
 And the ALTER isn't the only question. Look at how wide the table already is before making it wider, and think about how queries will use the column. That belongs to the index door, starting with [Widen before you add](widen-before-you-add.md).
 

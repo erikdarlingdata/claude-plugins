@@ -14,6 +14,8 @@ One build for the merged index, plus regression-testing the queries that used th
 
 Key order matters here too. An index on `(a, b)` and one on `(b, a)` look like duplicates in a sloppy audit and are nothing of the sort, so merge on definitions, not on column lists.
 
+Never fold a unique index into a wider plain one. A unique index on `(a)` is a rule, and an index on `(a, b)` isn't: drop the unique one and duplicates of `a` go in with no error. If a unique index needs more columns, widen it with `INCLUDE`, which keeps the rule on the key.
+
 ## How fast it works
 
 Immediate on write-heavy tables: one fewer index to maintain on every insert and non-HOT update. On posts, `(owneruserid)` was 29 MB against 111 MB for `(owneruserid, creationdate)`, so folding the narrow one into the wide one saved 29 MB of a 140 MB pair. `(owneruserid) INCLUDE (score)` was 80 MB, because it couldn't be deduplicated.

@@ -6,7 +6,7 @@ Before editing a query that runs fine, know what execution plan it has and why. 
 
 Plain `EXPLAIN` shows estimates only. `EXPLAIN (ANALYZE)` runs the query and adds what happened: actual rows and loops and time for every node, and on **Postgres 18** and later, buffers without being asked. Compare estimated and actual rows node by node. Where they part ways is usually where the plan went wrong.
 
-Check the values too. If the app sends parameters, Postgres can switch to a generic plan after five executions, and `EXPLAIN` with literals typed in won't show you that plan, but `EXPLAIN (GENERIC_PLAN)` will.
+Check the values too. If the app sends parameters, Postgres can switch to a generic plan after five executions, and `EXPLAIN` with literals typed in won't show you that plan, but `EXPLAIN (GENERIC_PLAN)` will, on **Postgres 16** and later.
 
 ## What it costs
 
