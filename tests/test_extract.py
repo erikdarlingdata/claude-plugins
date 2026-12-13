@@ -241,6 +241,42 @@ class ExchangeSelfTime(unittest.TestCase):
         self.assertEqual(_node_self(out, "self elapsed"), 90)
         self.assertEqual(_node_self(out, "self CPU"), 100)
 
+    def _sort_over_exchange(self, spilled, pass_through=False):
+        # Sort over (Compute Scalar over) Repartition Streams over a scan, DOP 2.
+        # The exchange's consumer side reads 500 ms on each thread, the scan
+        # below it 30 and 40 ms.
+        warnings = '<Warnings><SpillToTempDb SpillLevel="1" SpilledThreadCount="2"/></Warnings>'
+        scan = _relop(4, "Clustered Index Scan", "Clustered Index Scan",
+                      _counters((0, 0, 0, 0), (1, 50, 30, 30), (2, 50, 40, 40)), parallel=True)
+        below = _relop(3, "Parallelism", "Repartition Streams",
+                       _counters((0, 0, 1000, 0), (1, 50, 500, 100), (2, 50, 500, 100)),
+                       f"<Parallelism>{scan}</Parallelism>", parallel=True)
+        if pass_through:
+            below = _relop(2, "Compute Scalar", "Compute Scalar", "",
+                           f"<ComputeScalar>{below}</ComputeScalar>", parallel=True)
+        sort = _relop(1, "Sort", "Sort",
+                      (warnings if spilled else "")
+                      + _counters((0, 0, 1000, 0), (1, 50, 1000, 300), (2, 50, 1000, 300)),
+                      f"<Sort>{below}</Sort>", parallel=True)
+        return _run_plan(_plan(600, 1000, sort), "--node", "1")
+
+    def test_spilling_parent_keeps_the_time_the_exchange_soaked_up(self):
+        # A spilling Sort's tempdb time lands in the exchange's own elapsed: in a
+        # spill plan the Repartition Streams below a spilling Sort read 12.6 to
+        # 13.4 s per thread over a scan that took 1.0 to 1.3 s. Subtracting it
+        # leaves the Sort about half its time. Elapsed takes the slowest thread
+        # below the exchange off every thread instead: 1000 - 40. Without the
+        # spill the exchange's own 500 ms comes off. CPU is the exchange's own
+        # either way, 200 ms per thread, since waiting adds no CPU.
+        spilled = self._sort_over_exchange(spilled=True)
+        self.assertEqual(_node_self(spilled, "self elapsed"), 960)
+        self.assertEqual(_node_self(spilled, "self CPU"), 400)
+        self.assertEqual(_node_self(self._sort_over_exchange(spilled=True, pass_through=True),
+                                    "self elapsed"), 960)
+        calm = self._sort_over_exchange(spilled=False)
+        self.assertEqual(_node_self(calm, "self elapsed"), 500)
+        self.assertEqual(_node_self(calm, "self CPU"), 400)
+
 
 def _threads(*threads, mode="Row"):
     """RunTimeInformation for (thread, rows, executions[, end_of_scans[, elapsed_ms]]) tuples."""

@@ -117,6 +117,15 @@ scan below a Repartition Streams from the Hash Match Aggregate above it gave 549
 of self elapsed and ranked the aggregate first. The exchange's own thread 14, the
 worker that received 1,440,000 of the 2,000,000 rows, gives 199 ms (#89).
 
+CPU always takes the exchange's own numbers: CPU does not accumulate while a
+thread waits. **Elapsed has one exception, a parent that spilled.** Its tempdb time
+lands in the exchange's own elapsed, so subtracting that would hand the spill to
+the exchange: in one spill plan a Repartition Streams under a spilling Sort read
+12.6 to 13.4 s per thread on 1.5 to 2.0 s of CPU, over a scan that took 1.0 to
+1.3 s. For a parent with a spill warning, take the slowest thread below the
+exchange off every thread instead (the per-thread form of "take the max over its
+children" above).
+
 `scripts/extract.py` implements all of this. Prefer it to doing the arithmetic
 by hand.
 
