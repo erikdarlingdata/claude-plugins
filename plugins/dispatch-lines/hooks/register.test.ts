@@ -172,3 +172,74 @@ test('an agents_dir that lacks the file is not replaced by the home one', { opti
   const seen = engineBottom(on, { 'C:/Home/.claude/DISPATCH-LINES.md': LINES, 'C:/Home/.claude/agents/lane.md': EVERY }, PROFILE)
   expect(await spawn($, seen, 'lane')).toContain(EVERY)
 })
+
+// A plugin agent's type is <plugin>:<agent>; its file sits in the plugin's install folder, which Claude Code's registry names (#110).
+const REGISTRY = `${CONFIG}/plugins/installed_plugins.json`
+const registryOf = (plugins: Record<string, { installPath: string }[]>) => JSON.stringify({ version: 2, plugins })
+const LANE_FILE = `---\nname: lane\n---\n\n${EVERY}\n\n${PACING}\n`
+
+test('a plugin agent whose file already carries the lines gets nothing added', async ($, on) => {
+  const seen = engineBottom(on, {
+    ...DEFAULT_FILES,
+    [REGISTRY]: registryOf({ 'subagent-lane@market': [{ installPath: 'C:\\Plug\\subagent-lane\\1.0.0' }] }),
+    'C:/Plug/subagent-lane/1.0.0/agents/lane.md': LANE_FILE
+  })
+  expect(await spawn($, seen, 'subagent-lane:lane')).toBe(BRIEF)
+})
+
+test('a plugin agent whose file lacks the lines gets them added', async ($, on) => {
+  const seen = engineBottom(on, {
+    ...DEFAULT_FILES,
+    [REGISTRY]: registryOf({ 'subagent-lane@market': [{ installPath: 'C:/Plug/subagent-lane/1.0.0' }] }),
+    'C:/Plug/subagent-lane/1.0.0/agents/lane.md': '---\nname: lane\n---\n\nUse the repo scripts.\n'
+  })
+  expect(await spawn($, seen, 'subagent-lane:lane')).toBe(`${BRIEF}\n\nLines every dispatch includes:\n\n${EVERY}\n\n${PACING}`)
+})
+
+test('a plugin agent is found in any install of the plugin', async ($, on) => {
+  const seen = engineBottom(on, {
+    ...DEFAULT_FILES,
+    [REGISTRY]: registryOf({
+      'subagent-lane@a': [{ installPath: 'C:/Plug/a/0.9.0' }],
+      'other@a': [{ installPath: 'C:/Plug/other/1.0.0' }],
+      'subagent-lane@b': [{ installPath: 'C:/Plug/b/1.0.0' }, { installPath: 'C:/Plug/b/1.1.0' }]
+    }),
+    'C:/Plug/a/0.9.0/agents/lane.md': 'Old copy with none of the lines.',
+    'C:/Plug/b/1.1.0/agents/lane.md': LANE_FILE,
+    'C:/Plug/other/1.0.0/agents/lane.md': 'Another plugin.'
+  })
+  expect(await spawn($, seen, 'subagent-lane:lane')).toBe(BRIEF)
+})
+
+test('a plugin agent whose bare name is a pacing type gets the pacing block', async ($, on) => {
+  const seen = engineBottom(on, DEFAULT_FILES)
+  expect(await spawn($, seen, 'subagent-lane:lane')).toBe(BOTH)
+  expect(await spawn($, seen, 'subagent-lane:worker-high')).toContain(PACING)
+  expect(await spawn($, seen, 'review-agents:code-reviewer')).not.toContain(PACING)
+})
+
+const BOTH = `${BRIEF}\n\nLines every dispatch includes:\n\n${EVERY}\n\n${PACING}`
+
+test('a missing plugin registry leaves the lines added as before', async ($, on) => {
+  const seen = engineBottom(on, DEFAULT_FILES)
+  expect(await spawn($, seen, 'subagent-lane:lane')).toBe(BOTH)
+})
+
+test('a malformed plugin registry leaves the lines added as before', async ($, on) => {
+  const seen = engineBottom(on, { ...DEFAULT_FILES, [REGISTRY]: '{ not json' })
+  expect(await spawn($, seen, 'subagent-lane:lane')).toBe(BOTH)
+})
+
+test('a plugin registry of the wrong shape leaves the lines added as before', async ($, on) => {
+  const seen = engineBottom(on, { ...DEFAULT_FILES, [REGISTRY]: '{"plugins":{"subagent-lane@market":"C:/Plug"}}' })
+  expect(await spawn($, seen, 'subagent-lane:lane')).toBe(BOTH)
+})
+
+test('a profile folder without its own plugin registry uses the one under the home folder', async ($, on) => {
+  const seen = engineBottom(on, {
+    'C:/Home/.claude/DISPATCH-LINES.md': LINES,
+    'C:/Home/.claude/plugins/installed_plugins.json': registryOf({ 'subagent-lane@market': [{ installPath: 'C:/Plug/subagent-lane/1.0.0' }] }),
+    'C:/Plug/subagent-lane/1.0.0/agents/lane.md': LANE_FILE
+  }, PROFILE)
+  expect(await spawn($, seen, 'subagent-lane:lane')).toBe(BRIEF)
+})
