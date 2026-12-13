@@ -37,6 +37,8 @@ The first is an index-only scan: 43 buffers for 14,245 users, with 0 heap fetche
 Now width after the read. Sort 26,111 posts by score, with three columns and then with all of them:
 
 ```sql
+SHOW work_mem;
+
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT
     p.id,
@@ -56,7 +58,7 @@ ORDER BY
     p.score DESC;
 ```
 
-Three columns sorted in memory, 1,788 kB. Every column made the sort spill: an external merge on disk, about 18 MB across two processes, on **Postgres 19** and **18**.
+The sort's memory comes from `work_mem`, which is 4 MB by default (`SHOW work_mem`). Three columns sorted in memory, in 1,788 kB (1.8 MB). Every column made the sort spill: an external merge on disk, about 18 MB across two processes, on **Postgres 19** and **18**.
 
 Postgres estimates width from statistics on what's in a column (`avg_width` in `pg_stats`), not from its declared size. `title` is a `varchar(250)` that averages 51 bytes, and 51 is what the planner uses.
 

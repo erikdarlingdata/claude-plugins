@@ -14,7 +14,7 @@ Bigger indexes and slower builds than you'd guess. A trigram index on post title
 
 ## What it risks
 
-Full-text search answers a different question. `TO_TSVECTOR('english', title) @@ TO_TSQUERY('english', 'postgres')` matched 622 titles, where `ILIKE '%postgres%'` matched 2,098, because full text matches words, and `postgresql` is another word. That's usually what people want from a search box, but it isn't a faster `LIKE`.
+Full-text search answers a different question. `TO_TSVECTOR('english', COALESCE(title, '')) @@ TO_TSQUERY('english', 'postgres')` matched 622 titles, where `ILIKE '%postgres%'` matched 2,098, because full text matches words, and `postgresql` is another word. That's usually what people want from a search box, but it isn't a faster `LIKE`.
 
 Trigrams need three characters: `ILIKE '%sq%'` scanned with the trigram index in place.
 

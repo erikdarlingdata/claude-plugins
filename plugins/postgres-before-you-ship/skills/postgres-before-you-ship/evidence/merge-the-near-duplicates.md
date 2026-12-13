@@ -2,6 +2,27 @@
 
 The card: [Merge the near-duplicates](../cards/merge-the-near-duplicates.md)
 
+On the Stack Overflow 2010 database, add three indexes to posts next to the shipped `(owneruserid)` one: a wide one, one with an included column, and a second `(owneruserid)` under another name:
+
+```sql
+CREATE INDEX
+    posts_owner_created
+ON public.posts
+    (owneruserid, creationdate);
+
+CREATE INDEX
+    posts_owner_incl
+ON public.posts
+    (owneruserid)
+INCLUDE
+    (score);
+
+CREATE INDEX
+    posts_owneruserid_dup
+ON public.posts
+    (owneruserid);
+```
+
 Indexes on the same table that lead with the same column, and which pairs are identical apart from the name:
 
 ```sql
@@ -25,8 +46,14 @@ ORDER BY
     overlaps_with;
 ```
 
-With three extra indexes added to posts for the test, a second `(owneruserid)` under another name came back with `exact_duplicate` true against the original: drop either one. The other overlaps share only their first column, so read the definitions before merging: a partial index, an expression, or a different index type can make two that look alike behave differently.
+The sizes came back as 29 MB for `(owneruserid)`, 111 MB for `(owneruserid, creationdate)` and 80 MB for `(owneruserid) INCLUDE (score)`. The narrow index is small because B-tree deduplication squeezes its repeated values, and the index with `INCLUDE` columns can't be deduplicated, so adding one included column nearly tripled it. Folding the narrow index into the wide one saves 29 MB of the 140 MB the pair takes (29 MB plus 111 MB).
+
+With those three extra indexes on posts, a second `(owneruserid)` under another name came back with `exact_duplicate` true against the original: drop either one. The other overlaps share only their first column, so read the definitions before merging: a partial index, an expression, or a different index type can make two that look alike behave differently.
 
 `exact_duplicate` compares the whole definition with the name taken out, so included columns, expressions, `WHERE` clauses, operator classes, sort order, and index type all have to match.
 
 `overlap_is_unique` is true when the index in `overlaps_with` is unique. Don't fold that one away. On a test table with a unique index on `(a)` and a plain one on `(a, b)`, dropping the unique one let two rows with the same `a` in. As a unique index on `(a) INCLUDE (b)`, it still rejected the second row with `duplicate key value violates unique constraint`.
+
+```sql
+DROP INDEX public.posts_owner_created, public.posts_owner_incl, public.posts_owneruserid_dup; /*If you're following along*/
+```

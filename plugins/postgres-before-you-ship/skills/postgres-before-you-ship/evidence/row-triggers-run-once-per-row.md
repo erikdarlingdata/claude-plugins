@@ -34,6 +34,17 @@ SELECT
 FROM GENERATE_SERIES(1, 200000) AS g(i);
 ```
 
+With no trigger on the table, updating every row:
+
+```sql
+UPDATE
+    public.accounts
+SET
+    balance = balance + 1;
+```
+
+With `\timing` on, that took 0.74 to 0.82 seconds for the 200,000 rows.
+
 The row-at-a-time version:
 
 ```sql
@@ -67,7 +78,14 @@ CREATE TRIGGER
 AFTER UPDATE ON public.accounts
 FOR EACH ROW
 EXECUTE FUNCTION public.audit_row();
+
+UPDATE
+    public.accounts
+SET
+    balance = balance + 1;
 ```
+
+The same update with the row trigger in place took 1.59 to 1.80 seconds, and wrote 200,000 audit rows, one per call of the function. In the fresh-table runs the audit table held 200,000 rows each way.
 
 The set-based version, with transition tables:
 
@@ -116,7 +134,7 @@ SET
     balance = balance + 1;
 ```
 
-The timings in the speed row came from a fresh copy of the table for each version, three runs each, on **Postgres 19** and **18**. The `WHERE` in the statement version also keeps rows that didn't really change out of the audit, and an empty transition table makes its INSERT insert nothing.
+With the statement trigger, the update took 1.11 to 1.25 seconds and wrote the same 200,000 audit rows. Each timing came from a fresh copy of the table, three runs each, with a `CHECKPOINT` before the update, on **Postgres 19** and **18**. The `WHERE` in the statement version also keeps rows that didn't really change out of the audit, and an empty transition table makes its INSERT insert nothing.
 
 ```sql
 DROP TABLE public.accounts, public.accounts_audit;

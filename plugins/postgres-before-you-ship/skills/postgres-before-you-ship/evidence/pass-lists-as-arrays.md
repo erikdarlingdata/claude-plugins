@@ -49,6 +49,31 @@ JOIN public.comments AS c
 
 On **Postgres 19**, `= ANY` estimated 20,847 posts for the 13,285 there were, and used a parallel bitmap scan of the `owneruserid` index. The join estimated 100 rows out of the unnest and 11,096 posts, and nested-looped into the index. Both found 24,567 comments with about 54,000 buffers, in 95 to 160 ms warm.
 
+A prepared statement that takes the array as a parameter. Run the `EXECUTE` five times, then look at the sixth:
+
+```sql
+PREPARE
+    comments_for_users (integer[])
+AS
+SELECT
+    COUNT(*) AS comments
+FROM public.posts AS p
+JOIN public.comments AS c
+  ON c.postid = p.id
+WHERE p.owneruserid = ANY ($1);
+
+EXECUTE comments_for_users (CAST(STRING_TO_ARRAY(:'user_list', ',') AS integer[]));
+EXECUTE comments_for_users (CAST(STRING_TO_ARRAY(:'user_list', ',') AS integer[]));
+EXECUTE comments_for_users (CAST(STRING_TO_ARRAY(:'user_list', ',') AS integer[]));
+EXECUTE comments_for_users (CAST(STRING_TO_ARRAY(:'user_list', ',') AS integer[]));
+EXECUTE comments_for_users (CAST(STRING_TO_ARRAY(:'user_list', ',') AS integer[]));
+
+EXPLAIN (ANALYZE, BUFFERS)
+EXECUTE comments_for_users (CAST(STRING_TO_ARRAY(:'user_list', ',') AS integer[]));
+```
+
+The first five runs were planned with the values in them. The sixth used the generic plan, with `Index Cond: (owneruserid = ANY ($1))`. It estimated 1,109 posts for the 13,285 there were, low but still an Index Scan into a nested loop, and it found the same 24,567 comments.
+
 The same list in a temp table:
 
 ```sql
@@ -91,3 +116,9 @@ SELECT
 ```
 
 `{1,2,NULL,3,NULL}` and `{1,2,3}`. Without the third argument, the cast fails with `invalid input syntax for type integer: ""`.
+
+```sql
+DEALLOCATE comments_for_users;
+
+DROP TABLE user_list; /*If you're following along*/
+```

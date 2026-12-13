@@ -147,7 +147,48 @@ FROM public.questions_sql() AS q
 WHERE q.id = 4;
 ```
 
-The PL/pgSQL version is a Function Scan: it stored all 1,088,535 questions, 920 MB of them written to temporary files, then filtered out all but one, in 2 to 3.7 seconds. The SQL version became an Index Scan on the posts primary key with `Filter: (posttypeid = 1)`, in 0.03 ms. Leave the `STABLE` off the SQL version, and it's a Function Scan too.
+The PL/pgSQL version is a Function Scan: it stored all 1,088,535 questions, 920 MB of them written to temporary files, then filtered out all but one, in 2 to 3.7 seconds. The planner guessed 1,000 rows coming out of the function, its default for a set-returning function whatever it returns, and the filter on `id` cut that to an estimate of 5. The SQL version became an Index Scan on the posts primary key with `Filter: (posttypeid = 1)`, in 0.03 ms. Leave the `STABLE` off the SQL version, and it's a Function Scan too.
+
+The risk, with a function for each user's latest badge, and the join that keeps users with no badges. The outer filter is users with a reputation of 1,000 or more:
+
+```sql
+CREATE OR REPLACE FUNCTION
+    public.latest_badge(user_id integer)
+RETURNS TABLE
+(
+    badge_name varchar(50),
+    badge_date timestamp
+)
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+AS
+$$
+    SELECT
+        b.name,
+        b.date
+    FROM public.badges AS b
+    WHERE b.userid = user_id
+    ORDER BY
+        b.date DESC
+    LIMIT 1;
+$$;
+
+SELECT
+    COUNT(*) AS users
+FROM public.users AS u
+CROSS JOIN LATERAL public.latest_badge(u.id) AS lb
+WHERE u.reputation >= 1000;
+
+SELECT
+    COUNT(*) AS users
+FROM public.users AS u
+LEFT JOIN LATERAL public.latest_badge(u.id) AS lb
+  ON true
+WHERE u.reputation >= 1000;
+```
+
+Of the 72,308 users with a reputation of 1,000 or more, `CROSS JOIN LATERAL` returned 63,039, and `LEFT JOIN LATERAL ... ON true` returned all 72,308, because it keeps the users the function returns nothing for. Without the reputation filter, the `LEFT JOIN LATERAL` returned all 298,611 users. The counts were the same on **Postgres 19** and **18**.
 
 The backfire, with a settings table and a function that lies about it:
 
@@ -215,6 +256,8 @@ DROP FUNCTION public.questions_plpgsql();
 DROP FUNCTION public.questions_sql();
 
 DROP FUNCTION public.min_reputation();
+
+DROP FUNCTION public.latest_badge(integer);
 
 DROP TABLE public.app_settings;
 ```

@@ -13,7 +13,7 @@ ON public.posts
 VACUUM ANALYZE public.posts;
 ```
 
-Page 5,000, at 100 rows a page, two ways:
+At 100 rows a page, page 1 is rows 1 to 100 and page 2 is rows 101 to 200, so page N starts after `OFFSET` (N - 1) \* 100. Page 5,000 starts after 499,900 rows, and ends at row 500,000. Page 5,000, two ways:
 
 ```sql
 /*Every column, straight from OFFSET*/
@@ -53,7 +53,7 @@ ORDER BY
 
 On **Postgres 19**:
 
-- Every column straight from `OFFSET`: 279,959 buffers and 360 to 430 ms. The Index Scan fetched all 500,000 rows from the table up to the end of the page, not just the 100 it returned.
+- Every column straight from `OFFSET`: 279,959 buffers (about 280,000) and 360 to 430 ms. The Index Scan fetched all 500,000 rows from the table up to the end of the page, not just the 100 it returned.
 - The keys first, then the columns: 10,245 buffers and 64 to 74 ms. An Index Only Scan counted off 500,000 keys with 0 heap fetches, then 100 lookups by primary key fetched the rows.
 
 The `ROW_NUMBER` version doesn't help here:

@@ -4,7 +4,7 @@ The card: [Transactions you didn't know you opened](../cards/transactions-you-di
 
 A psycopg connection with its defaults, against the Stack Overflow 2010 database:
 
-```sql
+```python
 import psycopg
 
 conn = psycopg.connect("dbname=stackoverflow2010")

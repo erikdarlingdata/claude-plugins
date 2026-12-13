@@ -2,7 +2,7 @@
 
 The card: [Soft deletes are a filter on every query](../cards/soft-deletes-are-a-filter-on-every-query.md)
 
-A million accounts, four out of five of them deleted, with the pieces every soft-delete table needs from the start:
+A million accounts, with 80% of them deleted (four out of five), and the pieces every soft-delete table needs from the start:
 
 ```sql
 CREATE TABLE
@@ -31,6 +31,35 @@ SELECT
 FROM GENERATE_SERIES(1, 1000000) AS g(i);
 
 VACUUM ANALYZE public.accounts_sd;
+```
+
+One month's active accounts, with no index on `created`, was a Parallel Seq Scan that read about 21,000 buffers:
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    COUNT(*) AS accounts
+FROM public.accounts_sd AS a
+WHERE a.created >= CAST('2021-03-01' AS timestamp)
+AND   a.created < CAST('2021-04-01' AS timestamp)
+AND   NOT a.is_deleted;
+```
+
+With a plain index on `created` that kept every row, the same query read 360 buffers:
+
+```sql
+CREATE INDEX
+    accounts_sd_created_all
+ON public.accounts_sd
+    (created);
+
+/*Run the EXPLAIN again*/
+```
+
+It was an Index Scan with `Filter: (NOT is_deleted)`, visiting the table for every row of the month to throw four of five away. Now the same index limited to the active rows, a unique index for one active row per email, and a view with the filter written once:
+
+```sql
+DROP INDEX public.accounts_sd_created_all;
 
 /*One active row per email*/
 CREATE UNIQUE INDEX
@@ -69,7 +98,50 @@ WHERE a.created >= CAST('2021-03-01' AS timestamp)
 AND   a.created < CAST('2021-04-01' AS timestamp);
 ```
 
-An Index Only Scan on `accounts_sd_created_active`, 2,976 accounts, 12 buffers, under 1 ms. With a plain index on `created` instead, it was an Index Scan with `Filter: (NOT is_deleted)`, visiting the table for every row of the month to throw four of five away.
+An Index Only Scan on `accounts_sd_created_active`, 2,976 accounts, 12 buffers, under 1 ms. The partial index was 4.4 MB against 21 MB for the one that kept every row:
+
+```sql
+SELECT
+    PG_SIZE_PRETTY(PG_RELATION_SIZE('public.accounts_sd_created_active')) AS partial_index;
+```
+
+The spelling of the filter matters, because Postgres has to match it to the index's. These four queries ask for the same active accounts, and a fifth passes the flag as a parameter:
+
+```sql
+EXPLAIN
+SELECT
+    COUNT(*) AS accounts
+FROM public.accounts_sd AS a
+WHERE a.created >= CAST('2021-03-01' AS timestamp)
+AND   a.created < CAST('2021-04-01' AS timestamp)
+AND   a.is_deleted = false;
+
+EXPLAIN
+SELECT
+    COUNT(*) AS accounts
+FROM public.accounts_sd AS a
+WHERE a.created >= CAST('2021-03-01' AS timestamp)
+AND   a.created < CAST('2021-04-01' AS timestamp)
+AND   a.is_deleted IS NOT TRUE;
+
+EXPLAIN
+SELECT
+    COUNT(*) AS accounts
+FROM public.accounts_sd AS a
+WHERE a.created >= CAST('2021-03-01' AS timestamp)
+AND   a.created < CAST('2021-04-01' AS timestamp)
+AND   a.is_deleted IS FALSE;
+
+EXPLAIN (GENERIC_PLAN)
+SELECT
+    COUNT(*) AS accounts
+FROM public.accounts_sd AS a
+WHERE a.created >= CAST('2021-03-01' AS timestamp)
+AND   a.created < CAST('2021-04-01' AS timestamp)
+AND   a.is_deleted = $1;
+```
+
+`is_deleted = false` used the partial index on both versions. `IS NOT TRUE` and `IS FALSE` used it on **Postgres 19**, which knows the column can't be NULL, and were a Parallel Seq Scan on **Postgres 18**. `is_deleted = $1` scanned the table under the generic plan on both, because the plan has to work for `true` too.
 
 And the uniqueness rule, with user1 soft-deleted and user5 active:
 

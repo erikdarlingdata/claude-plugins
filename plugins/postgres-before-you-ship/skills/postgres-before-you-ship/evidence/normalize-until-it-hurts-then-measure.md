@@ -44,6 +44,15 @@ FROM public.post_tags AS pt
 WHERE pt.tag = 'postgresql';
 ```
 
+The packed string found 3,430 posts tagged `postgresql`. The LIKE read every entry of the index on `tags`, 676,000 buffer hits in all, in 190 to 760 ms. The `post_tags` table counted the same 3,430 posts in 17 buffers and about 0.5 ms.
+
+The index on `tags` that the LIKE read is 53 MB:
+
+```sql
+SELECT
+    PG_SIZE_PRETTY(PG_RELATION_SIZE('public.posts_tags')) AS tags_index;
+```
+
 The LIKE has a wildcard in front, so no B-tree can seek it. Postgres read the whole `posts_tags` index instead of the table, because it's smaller, and checked every entry. The table got an Index Only Scan on its primary key.
 
 The packed string also has to be searched carefully. `LIKE '%postgresql%'`, without the angle brackets, found 3,432 posts, two more than the real count, because it also matches longer tags that contain the word.

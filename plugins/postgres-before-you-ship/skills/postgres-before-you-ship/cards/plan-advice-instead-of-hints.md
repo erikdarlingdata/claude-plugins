@@ -16,7 +16,7 @@ Advice outliving the data it was written for. It constrains the planner, so when
 
 ## How fast it works
 
-Immediate. On the [LIMIT walk](a-limit-over-a-filtered-index-scan-means-a-missing-index.md) with no index to help, Postgres walked the primary key through all 9.46 million votes, 330,000 buffers, in 765 ms warm. With `SEQ_SCAN(v)` as advice, it scanned the table and sorted the five matches: 65,000 buffers, 270 to 290 ms. The index is still the real fix.
+Immediate. On the [LIMIT walk](a-limit-over-a-filtered-index-scan-means-a-missing-index.md) with no index to help, Postgres walked the primary key through all 9.46 million votes, 112,000 buffers, in 765 ms warm. With `SEQ_SCAN(v)` as advice, it scanned the table and sorted the five matches: 60,000 buffers, 270 to 290 ms. The index is still the real fix.
 
 ## When it backfires
 

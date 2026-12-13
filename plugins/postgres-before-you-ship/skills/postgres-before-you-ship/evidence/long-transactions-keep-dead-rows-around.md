@@ -57,7 +57,45 @@ SET
 WHERE id = 1;
 ```
 
-Roll back session 1, and session 2's UPDATE goes through.
+With `\timing` on, the SELECT came back in 1 ms and the UPDATE waited 3 seconds, until session 1 was rolled back. The UPDATE then went through.
+
+Readers don't wait, so reading first and writing later can lose a change. In session 1, read a balance in a transaction and keep the value:
+
+```sql
+/*Session 1*/
+BEGIN;
+
+SELECT
+    a.balance
+FROM public.accounts AS a
+WHERE a.id = 2; /*returns 100.00*/
+```
+
+In session 2, subtract 10 and commit:
+
+```sql
+/*Session 2*/
+UPDATE
+    public.accounts
+SET
+    balance = balance - 10
+WHERE id = 2;
+```
+
+Back in session 1, the application adds 5 to the 100.00 it read and writes the result:
+
+```sql
+/*Session 1*/
+UPDATE
+    public.accounts
+SET
+    balance = 105
+WHERE id = 2;
+
+COMMIT;
+```
+
+The final balance was 105.00, and the 10 was gone. `SET balance = balance + 5` would have given 95.00, and `SELECT ... FOR UPDATE` in session 1 would have made session 2 wait.
 
 Now the cost. In session 1, open a `REPEATABLE READ` transaction that touches some other table, and leave it idle:
 

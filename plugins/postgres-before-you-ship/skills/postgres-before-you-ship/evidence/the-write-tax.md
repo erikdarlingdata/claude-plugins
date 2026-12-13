@@ -71,16 +71,23 @@ AND   st.relname = 'write_tax_users';
 
 All 10,000 were. The update wrote 10,000 WAL records, 0.78 MB, and touched 22,164 buffers. No index changed.
 
-Rebuild the table, add one index for a report somebody might run, and run the same update:
+Drop the table, run the first block again to rebuild it, add one index for a report somebody might run, and run the same update:
 
 ```sql
 CREATE INDEX
     write_tax_last_access_date
 ON public.write_tax_users
     (last_access_date);
+
+EXPLAIN (ANALYZE, BUFFERS, WAL)
+UPDATE
+    public.write_tax_users AS u
+SET
+    last_access_date = NOW()
+WHERE u.reputation IN (191, 192, 193, 194, 195, 196, 197, 198, 199, 200);
 ```
 
-None of the 10,000 updates were HOT. The update wrote 50,424 WAL records, 3.5 MB, and touched 132,884 buffers. That's about one heap record per row, plus one new entry per row in each of the four indexes, including the primary key and `write_tax_display_name`, whose columns didn't change.
+None of the 10,000 updates were HOT. The update wrote 50,424 WAL records, 3.5 MB, and touched 132,884 buffers. That's about one heap record per row, plus one new entry per row in each of the four indexes, including the primary key and `write_tax_display_name`, whose columns didn't change. 10,000 updates across four indexes is 40,000 index entries, and with the 10,000 heap records that accounts for 50,000 of the 50,424 records.
 
 The new entries grew `write_tax_reputation` from 896 pages to 917, and `pg_stat_user_indexes` showed `idx_scan` at 0 for the new index the whole time. Results were the same on **Postgres 19** and **18**.
 

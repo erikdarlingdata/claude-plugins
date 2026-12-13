@@ -18,7 +18,7 @@ Splitting tables without indexing the columns that join them back together. A no
 
 ## How fast it works
 
-Finding the 3,430 posts tagged `postgresql` with `LIKE '%<postgresql>%'` read every entry of the 61 MB index on `tags`, 676,000 buffer hits in all, in 190 to 760 ms. A `post_tags` table with one row per post and tag counted them in 17 buffers and about 0.5 ms. The next tag becomes an INSERT instead of a string edit.
+Finding the 3,430 posts tagged `postgresql` with `LIKE '%<postgresql>%'` read every entry of the 53 MB index on `tags`, 676,000 buffer hits in all, in 190 to 760 ms. A `post_tags` table with one row per post and tag counted them in 17 buffers and about 0.5 ms. The next tag becomes an INSERT instead of a string edit.
 
 ## When it backfires
 

@@ -66,7 +66,7 @@ SELECT COUNT(*) FROM public.search_posts(p_owneruserid => 2);
 
 On **Postgres 19**, the first five calls logged custom plans with the value filled in: `Filter: (posttypeid = '1'::smallint)`, the only filter left. The sixth switched to the generic plan, a parallel seq scan with every predicate still in it:
 
-```sql
+```text
 Filter: (((owneruserid = $1) OR ($1 IS NULL)) AND ((creationdate >= $2) OR ($2 IS NULL)) AND ((posttypeid = $3) OR ($3 IS NULL)))
 ```
 
@@ -81,6 +81,32 @@ SET plan_cache_mode = force_custom_plan;
 ```
 
 The user search took 0.5 ms and a date search for the last week 18 ms, after the same five broad calls.
+
+That 0.5 ms is the whole call. The planning is a part of it, and you can see it by asking for the planning time of the function's query as a prepared statement, with the values it was called with:
+
+```sql
+SET plan_cache_mode = force_custom_plan;
+
+PREPARE search_body(integer, timestamp, smallint) AS
+SELECT
+    p.id,
+    p.score,
+    p.title
+FROM public.posts AS p
+WHERE (p.owneruserid = $1 OR $1 IS NULL)
+AND   (p.creationdate >= $2 OR $2 IS NULL)
+AND   (p.posttypeid = $3 OR $3 IS NULL);
+
+/*Run this ten times in the same session*/
+EXPLAIN (ANALYZE)
+EXECUTE search_body(2, NULL, NULL);
+
+DEALLOCATE search_body;
+
+RESET plan_cache_mode;
+```
+
+The first call in a session reported `Planning Time: 0.631 ms`. The calls after it planned in 0.1 to 0.3 ms, and each one planned again, because `force_custom_plan` never reuses a plan. The execution time of the seek was a few hundredths of a millisecond. The 0.5 ms and 0.6 ms in this section are whole-call times, planning included.
 
 The dynamic SQL version, which only adds the filters that were passed:
 

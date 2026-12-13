@@ -20,6 +20,49 @@ WHERE NOT EXISTS
 
 On **Postgres 19**, the Nested Loop Anti Join says `rows=111060` in its estimate and `rows=13058.00 loops=3` in its actuals. That's per process. The planner divides its estimate by 2.4 for a leader and two workers, so about 266,500 expected, and the actuals multiply by the three loops, so 39,174 found. The plan was fine anyway, but that's the kind of gap to look for.
 
+Timing every node has a price. To see it, take the parallel workers out of the picture and time the same query three ways, with `\timing` on:
+
+```sql
+SET max_parallel_workers_per_gather = 0;
+
+SELECT
+    COUNT(u.id) AS users
+FROM public.users AS u
+WHERE NOT EXISTS
+(
+    SELECT
+        1
+    FROM public.posts AS p
+    WHERE p.owneruserid = u.id
+);
+
+EXPLAIN (ANALYZE)
+SELECT
+    COUNT(u.id) AS users
+FROM public.users AS u
+WHERE NOT EXISTS
+(
+    SELECT
+        1
+    FROM public.posts AS p
+    WHERE p.owneruserid = u.id
+);
+
+EXPLAIN (ANALYZE, TIMING OFF)
+SELECT
+    COUNT(u.id) AS users
+FROM public.users AS u
+WHERE NOT EXISTS
+(
+    SELECT
+        1
+    FROM public.posts AS p
+    WHERE p.owneruserid = u.id
+);
+```
+
+The plan is a serial Merge Anti Join that expects 266,345 rows and finds 39,174. On **Postgres 19** the bare query took 280 to 330 ms. Under `EXPLAIN (ANALYZE)` it took 460 to 470 ms. With `TIMING OFF`, which keeps the row counts and drops the per-node times, it took 320 to 340 ms. On **Postgres 18** the bare query took 280 to 310 ms, `EXPLAIN (ANALYZE)` took 620 to 640 ms, and `TIMING OFF` took 350 to 535 ms. The per-node timing cost more on Postgres 18.
+
 Writes, without keeping them:
 
 ```sql
@@ -82,3 +125,7 @@ SET auto_explain.log_nested_statements = on; /*Plans inside functions too*/
 ```
 
 It only logs queries that finish. One cancelled by `statement_timeout` left nothing in the log, so give it a timeout long enough to finish, or a smaller slice of the data.
+
+```sql
+RESET max_parallel_workers_per_gather; /*If you're following along*/
+```

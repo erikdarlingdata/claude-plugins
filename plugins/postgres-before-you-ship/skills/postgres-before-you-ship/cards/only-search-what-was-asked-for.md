@@ -10,7 +10,7 @@ Two fixes work. One is `plan_cache_mode = force_custom_plan` on the function, wh
 
 ## What it costs
 
-`force_custom_plan` costs a planning pass on every call: 0.6 ms for the user search here. That's usually fine, until the search runs constantly or has a lot of joins to plan. Dynamic SQL costs developer time instead: you're building and testing a query that doesn't exist until runtime, so print it while you work.
+`force_custom_plan` costs a planning pass on every call: 0.1 to 0.3 ms for the user search here, and 0.6 ms for the first one in a session. That's usually fine, until the search runs constantly or has a lot of joins to plan. Dynamic SQL costs developer time instead: you're building and testing a query that doesn't exist until runtime, so print it while you work.
 
 ## What it risks
 
