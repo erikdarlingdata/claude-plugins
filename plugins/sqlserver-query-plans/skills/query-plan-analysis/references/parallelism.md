@@ -47,6 +47,12 @@ for whatever is downstream, so a spilling sort above a Gather Streams inflates t
 gather's numbers. Never point at an exchange and say it is slow. See
 `timing.md`.
 
+Every branch numbers its threads from 1, so a plan at DOP 16 with two branches
+reports `UsedThreads="32"` and thread 15 appears in both. An exchange's own
+`<RunTimeCountersPerThread>` entries are its consumer side, under the thread
+numbers of the branch above it. Thread 15 above an exchange and thread 15 below
+it are different workers, so never match threads by number across one.
+
 An **order-preserving exchange** (`Gather Streams` with an `<OrderBy>`) is a merge
 of sorted streams and is materially more expensive than an unordered one. It also
 serializes on the slowest thread. Usually appears under a merge join or above a

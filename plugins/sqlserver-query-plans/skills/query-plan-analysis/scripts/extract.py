@@ -178,6 +178,12 @@ class Node:
             for i, c in enumerate(child_relops(el))
         ]
         self.warnings = parse_warnings(el)
+        # This operator itself spilled to tempdb. per_thread_self reads it (#89).
+        w = el.find(NS + "Warnings")
+        self.spilled = w is not None and any(
+            w.find(NS + name) is not None
+            for name in ("SpillToTempDb", "SortSpillDetails", "HashSpillDetails", "SpillOccurred")
+        )
 
     @property
     def work_threads(self):
@@ -569,13 +575,15 @@ def _batch_subtree_by_thread(node, key):
     return acc
 
 
-def _child_by_thread(child, key):
+def _child_by_thread(child, key, off_every_thread=None):
     """
     What a child contributes to its parent's per-thread total.
 
-    Mirrors effective_child_elapsed / effective_child_cpu, but per thread. The
-    parallel path used to subtract each child's raw per-thread number, which is
-    wrong in two ways that both inflate the parent:
+    Mirrors effective_child_elapsed / effective_child_cpu, but per thread, except
+    at an exchange: those look through it to the branch below, which a per-thread
+    value cannot do because thread numbers restart there. The parallel path used
+    to subtract each child's raw per-thread number, which is wrong in two ways
+    that both inflate the parent:
 
       - A batch-mode child reports STANDALONE time, so only its own value gets
         subtracted and the rest of the batch zone below it stays in the parent.
@@ -584,11 +592,35 @@ def _child_by_thread(child, key):
 
     Together those crowned a row-mode Nested Loops above a batch Hash Aggregate as
     the hottest operator in its plan, with the aggregate's time double-counted.
+
+    off_every_thread is a list when an exchange must come off every thread alike
+    instead of by thread number (per_thread_self, spilling parent, elapsed): the
+    exchange appends that amount to it and contributes nothing per thread.
     """
-    if child.physical == "Parallelism" and child.children:
-        # Exchange: unreliable times, follow the dominant branch.
-        best = max(child.children, key=lambda c: c.elapsed_ms if key == "elapsed" else c.cpu_ms)
-        return _child_by_thread(best, key)
+    if child.physical == "Parallelism":
+        # An exchange's own counters are its consumer side, which carries the
+        # parent branch's thread numbers. The operators below it run in another
+        # branch whose threads are numbered from 1 again, so thread 15 below the
+        # exchange is not the worker that is thread 15 above it. Following the
+        # branch below subtracted unrelated workers: a Hash Match Aggregate over a
+        # Repartition Streams at DOP 16 took 549 ms self elapsed against 199 ms on
+        # the same thread, and was ranked first (#89). The exchange's counters
+        # already include the wait on that branch, so nothing else is subtracted.
+        # An exchange with no counters contributes nothing: any number from below
+        # belongs to other workers, so the parent keeps its whole per-thread time
+        # instead of losing another thread's.
+        if off_every_thread is not None:
+            # A spilling parent's tempdb time lands in the exchange's own elapsed:
+            # in the PerformanceMonitor spill_plan fixture the Repartition Streams
+            # under a spilling Sort reports 12.6 to 13.4 s per thread on 1.5 to
+            # 2.0 s of CPU, over a scan that finished in 1.0 to 1.3 s. Subtracting
+            # it would hand half the spill to the exchange. Take the slowest
+            # thread below it off every thread, the per-thread form of the serial
+            # path's max child. CPU never gets here: it does not accumulate during
+            # waits, so a parent's spill cannot inflate the exchange's CPU.
+            off_every_thread.append(_slowest_thread_below(child, key))
+            return {}
+        return {t["thread"]: t[key] for t in child.work_threads}
     if child.mode == "Batch" and child.has_actual:
         return _batch_subtree_by_thread(child, key)
     total = child.elapsed_ms if key == "elapsed" else child.cpu_ms
@@ -597,7 +629,7 @@ def _child_by_thread(child, key):
     # No runtime stats: look through to the descendants that have them.
     acc = {}
     for grandchild in child.children:
-        _merge(acc, _child_by_thread(grandchild, key))
+        _merge(acc, _child_by_thread(grandchild, key, off_every_thread))
     return acc
 
 
@@ -612,9 +644,22 @@ def per_thread_self(node, key):
     """
     parent_by_thread = {t["thread"]: t[key] for t in node.work_threads}
     child_by_thread = {}
+    off_every_thread = [] if key == "elapsed" and node.spilled else None
     for child in node.children:
-        _merge(child_by_thread, _child_by_thread(child, key))
-    return {t: max(0.0, p - child_by_thread.get(t, 0.0)) for t, p in parent_by_thread.items()}
+        _merge(child_by_thread, _child_by_thread(child, key, off_every_thread))
+    every_thread = sum(off_every_thread or [])
+    return {
+        t: max(0.0, p - child_by_thread.get(t, 0.0) - every_thread)
+        for t, p in parent_by_thread.items()
+    }
+
+
+def _slowest_thread_below(exchange, key):
+    """The most any one thread reports in the branch below an exchange."""
+    return max(
+        (max(_child_by_thread(c, key).values(), default=0.0) for c in exchange.children),
+        default=0.0,
+    )
 
 
 def per_thread_self_elapsed(node):

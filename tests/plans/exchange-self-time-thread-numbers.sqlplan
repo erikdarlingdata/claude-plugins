@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Hand-written for #89, DOP 4, two parallel branches that both number their
+  threads 1 to 4:
+    branch A (above the exchange): Hash Match (Aggregate), node 1
+    branch B (below the exchange): Clustered Index Scan, node 3
+  Node 2, Repartition Streams, carries the consumer side counters on branch A's
+  thread numbers. Thread 3 got 1,700,000 of the 2,000,000 rows, which is why the
+  aggregate's CPU and the exchange's elapsed are skewed on it.
+
+  Node 1 self time, subtracting on the same thread:
+    elapsed  590 - 585 = 5, 5, then 590 - 390 = 200 on thread 3, 5   ->  200 ms
+    CPU      8 - 4 = 4, 4, then 500 - 300 = 200 on thread 3, 4       ->  212 ms
+  Subtracting branch B's thread of the same number (the bug) gives 578 ms and
+  482 ms, and ranks the aggregate as the plan's hot operator.
+-->
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.564" Build="16.0.4250.1">
+  <BatchSequence><Batch><Statements>
+    <StmtSimple StatementText="SELECT o.CustomerId, COUNT_BIG(*) FROM dbo.Orders AS o GROUP BY o.CustomerId OPTION (MAXDOP 4)" StatementId="1" StatementCompId="1" StatementType="SELECT" StatementSubTreeCost="10" StatementEstRows="1000" StatementOptmLevel="FULL" CardinalityEstimationModelVersion="160">
+      <QueryPlan DegreeOfParallelism="4" CachedPlanSize="32" CompileTime="1" CompileCPU="1" CompileMemory="200">
+        <ThreadStat Branches="2" UsedThreads="8"/>
+        <QueryTimeStats ElapsedTime="600" CpuTime="540"/>
+        <RelOp NodeId="0" PhysicalOp="Parallelism" LogicalOp="Gather Streams" EstimateRows="1000" EstimatedTotalSubtreeCost="10" Parallel="1" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row">
+          <RunTimeInformation>
+            <RunTimeCountersPerThread Thread="0" ActualRows="1000" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="600" ActualCPUms="0"/>
+          </RunTimeInformation>
+          <Parallelism>
+            <RelOp NodeId="1" PhysicalOp="Hash Match" LogicalOp="Aggregate" EstimateRows="1000" EstimatedTotalSubtreeCost="9" Parallel="1" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row">
+              <RunTimeInformation>
+                <RunTimeCountersPerThread Thread="0" ActualRows="0" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="600" ActualCPUms="0"/>
+                <RunTimeCountersPerThread Thread="1" ActualRows="250" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="590" ActualCPUms="8"/>
+                <RunTimeCountersPerThread Thread="2" ActualRows="250" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="590" ActualCPUms="8"/>
+                <RunTimeCountersPerThread Thread="3" ActualRows="250" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="590" ActualCPUms="500"/>
+                <RunTimeCountersPerThread Thread="4" ActualRows="250" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="590" ActualCPUms="8"/>
+              </RunTimeInformation>
+              <Hash>
+                <RelOp NodeId="2" PhysicalOp="Parallelism" LogicalOp="Repartition Streams" EstimateRows="2000000" EstimatedTotalSubtreeCost="5" Parallel="1" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row">
+                  <RunTimeInformation>
+                    <RunTimeCountersPerThread Thread="0" ActualRows="0" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="600" ActualCPUms="0"/>
+                    <RunTimeCountersPerThread Thread="1" ActualRows="100000" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="585" ActualCPUms="4"/>
+                    <RunTimeCountersPerThread Thread="2" ActualRows="100000" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="585" ActualCPUms="4"/>
+                    <RunTimeCountersPerThread Thread="3" ActualRows="1700000" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="390" ActualCPUms="300"/>
+                    <RunTimeCountersPerThread Thread="4" ActualRows="100000" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="585" ActualCPUms="4"/>
+                  </RunTimeInformation>
+                  <Parallelism>
+                    <RelOp NodeId="3" PhysicalOp="Clustered Index Scan" LogicalOp="Clustered Index Scan" EstimateRows="2000000" EstimatedRowsRead="2000000" EstimatedTotalSubtreeCost="4" TableCardinality="2000000" Parallel="1" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row">
+                      <RunTimeInformation>
+                        <RunTimeCountersPerThread Thread="0" ActualRows="0" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="0" ActualCPUms="0"/>
+                        <RunTimeCountersPerThread Thread="1" ActualRows="500000" ActualRowsRead="500000" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="12" ActualCPUms="12"/>
+                        <RunTimeCountersPerThread Thread="2" ActualRows="500000" ActualRowsRead="500000" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="15" ActualCPUms="15"/>
+                        <RunTimeCountersPerThread Thread="3" ActualRows="500000" ActualRowsRead="500000" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="18" ActualCPUms="18"/>
+                        <RunTimeCountersPerThread Thread="4" ActualRows="500000" ActualRowsRead="500000" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualElapsedms="20" ActualCPUms="20"/>
+                      </RunTimeInformation>
+                      <IndexScan Ordered="0" ForcedIndex="0" ForceScan="0" NoExpandHint="0" Storage="RowStore">
+                        <Object Database="[Lab]" Schema="[dbo]" Table="[Orders]" Index="[PK_Orders]" Alias="[o]" IndexKind="Clustered" Storage="RowStore"/>
+                      </IndexScan>
+                    </RelOp>
+                  </Parallelism>
+                </RelOp>
+              </Hash>
+            </RelOp>
+          </Parallelism>
+        </RelOp>
+      </QueryPlan>
+    </StmtSimple>
+  </Statements></Batch></BatchSequence>
+</ShowPlanXML>
