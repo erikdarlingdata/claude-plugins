@@ -49,16 +49,43 @@ export const register: Register = (on, options: PluginOptions) => {
     }
     const linesOption = text(options.lines_file, '')
     const [every = '', pace = ''] = blocksOf(await readOrHome(linesOption, slashes(linesOption || `${config}/DISPATCH-LINES.md`), 'DISPATCH-LINES.md'))
-    const wanted = [every, pacing.test(type) ? pace : ''].filter(Boolean)
+    // A plugin agent's type is <plugin>:<agent> (#110): the pacing pattern is tried on the bare agent name too.
+    const colon = type.lastIndexOf(':')
+    const bare = type.slice(colon + 1)
+    const wanted = [every, pacing.test(type) || pacing.test(bare) ? pace : ''].filter(Boolean)
     if (wanted.length === 0) {
       return next(e)
     }
 
-    // The agent's own file, when its type is a plain name.
+    // The agent's own file, when its type is a plain name. A plugin agent's file is found through Claude Code's plugin registry (#110).
     const agentsOption = text(options.agents_dir, '')
-    const agentFile = /^[\w.-]+$/.test(type)
-      ? squash(await readOrHome(agentsOption, `${slashes(agentsOption || `${config}/agents`)}/${type}.md`, `agents/${type}.md`))
-      : ''
+    let agentFile = ''
+    if (/^[\w.-]+$/.test(type)) {
+      agentFile = squash(await readOrHome(agentsOption, `${slashes(agentsOption || `${config}/agents`)}/${type}.md`, `agents/${type}.md`))
+    } else if (colon > 0 && /^[\w.-]+$/.test(bare)) {
+      const plugin = type.slice(0, colon)
+      let registry: unknown = {}
+      try {
+        registry = JSON.parse(await readOrHome('', `${config}/plugins/installed_plugins.json`, 'plugins/installed_plugins.json'))
+      } catch {
+        // a malformed registry is no agent file
+      }
+      const plugins = (registry as { plugins?: Record<string, unknown> } | null)?.plugins ?? {}
+      const paths: string[] = []
+      // Entries are keyed <plugin>@<marketplace>, each a list of installs: every install of the plugin is read.
+      for (const [key, installs] of Object.entries(plugins)) {
+        if (key.split('@')[0] !== plugin || !Array.isArray(installs)) {
+          continue
+        }
+        for (const install of installs) {
+          const root = (install as { installPath?: unknown } | null)?.installPath
+          if (typeof root === 'string' && root.trim()) {
+            paths.push(`${slashes(root)}/agents/${bare}.md`)
+          }
+        }
+      }
+      agentFile = squash((await Promise.all([...new Set(paths)].map(path => readText($, path)))).join('\n'))
+    }
     const prompt = squash(e.prompt ?? '')
     const missing = wanted.filter(block => {
       const first = core(block.split('\n').find(l => l.trim()) ?? '')
