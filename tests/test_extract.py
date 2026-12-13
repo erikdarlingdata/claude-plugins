@@ -200,6 +200,48 @@ class SelfCpu(unittest.TestCase):
         self.assertEqual(_node_self_cpu(_plan(1000, 1000, agg), 0), 100)
 
 
+def _node_self(out, label):
+    """Self elapsed or self CPU in ms ('self elapsed' or 'self CPU') from --node detail."""
+    line = next(l for l in out.splitlines() if label in l)
+    return float(line.split(":")[1].strip().split()[0].replace(",", ""))
+
+
+class ExchangeSelfTime(unittest.TestCase):
+    """
+    An operator above a Parallelism exchange subtracts the exchange's own
+    counters on the same thread. Thread numbers restart in every branch, so
+    thread 3 above a Repartition Streams and thread 3 below it are different
+    workers, and the branch below is never subtracted from the one above (#89).
+    """
+
+    FIXTURE = REPO / "tests/plans/exchange-self-time-thread-numbers.sqlplan"
+
+    def test_operator_above_exchange_subtracts_the_exchanges_own_threads(self):
+        # Hash Match (node 1) over Repartition Streams (node 2) over a scan in the
+        # other branch (node 3), DOP 4. Same-thread subtraction of node 2's
+        # consumer side: 5, 5, 200, 5 ms elapsed and 4, 4, 200, 4 ms CPU. The old
+        # rule subtracted the scan's same-numbered thread (12 to 20 ms) and gave
+        # 578 ms and 482 ms, 96 % of the statement, hiding thread 3's skew.
+        out = digest(str(self.FIXTURE), "--node", "1")
+        self.assertEqual(_node_self(out, "self elapsed"), 200)
+        self.assertEqual(_node_self(out, "self CPU"), 212)
+
+    def test_exchange_without_counters_subtracts_nothing(self):
+        # No consumer side counters to take. The only per-thread numbers left are
+        # in the branch below, under other workers' thread numbers, so the parent
+        # keeps its whole per-thread time instead of losing an unrelated thread's.
+        scan = _relop(3, "Clustered Index Scan", "Clustered Index Scan",
+                      _counters((0, 0, 0, 0), (1, 50, 20, 20), (2, 50, 30, 30)), parallel=True)
+        exchange = _relop(2, "Parallelism", "Repartition Streams", "",
+                          f"<Parallelism>{scan}</Parallelism>", parallel=True)
+        agg = _relop(1, "Hash Match", "Aggregate",
+                     _counters((0, 0, 100, 0), (1, 5, 90, 40), (2, 5, 90, 60)),
+                     f"<Hash>{exchange}</Hash>", parallel=True)
+        out = _run_plan(_plan(100, 100, agg), "--node", "1")
+        self.assertEqual(_node_self(out, "self elapsed"), 90)
+        self.assertEqual(_node_self(out, "self CPU"), 100)
+
+
 def _threads(*threads, mode="Row"):
     """RunTimeInformation for (thread, rows, executions[, end_of_scans[, elapsed_ms]]) tuples."""
     rows = ""
