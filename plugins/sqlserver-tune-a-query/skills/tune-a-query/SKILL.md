@@ -47,7 +47,7 @@ This skill is for queries that read data. If the slow statement changes data (`I
 
 Use `sp_CompareQueryVariants` from Erik Darling's DarlingData repository (https://github.com/erikdarlingdata/DarlingData). It installs into `master`, and it runs the variants in the database that you call it from.
 
-If it is not on the server of the copy, install it there if you have permission. Install the single file `sp_CompareQueryVariants/sp_CompareQueryVariants.sql` from the DarlingData releases. Until the procedure is in a monthly release, use the `dev-latest` pre-release. The copy is a server that no user depends on, so this does not break the rule about installing on production.
+If it is not on the server of the copy, install it there if you have permission. Install the file `sp_CompareQueryVariants/sp_CompareQueryVariants.sql` from the DarlingData repository. Until the procedure is in a monthly release, the file is on the `dev` branch. The `DarlingData.sql` file in the `dev-latest` pre-release also installs it, together with every other DarlingData procedure. The copy is a server that no user depends on, so this does not break the rule about installing on production.
 
 Put the variants in `#variants` (`variant_id`, `variant_name`, `variant_sql`). The lowest `variant_id` is the original. Every `variant_id` must be unique and not NULL.
 
@@ -88,6 +88,7 @@ For the comparison:
   - `types differ` means that the values match after conversion, but a column type differs. `type_differences` names the column. Treat it as a difference to explain, not as a match.
   - `error` means that the variant failed. `error_message` says why.
   - `untrusted` means that the check on the comparison failed (`control_caught` is `NO`). Trust no match from that run.
+- If `control_caught` is `could not run`, the original returned no rows or only NULL values, so the procedure did not check its comparison. Check the row count and the results of each variant yourself.
 - If `types_match` is `not checked`, the procedure cannot describe the variant. Its match comes from the values only, so compare its column types yourself.
 - Recommend one variant and give the reason.
 - Say what the recommendation needs on production: a code change, a new index, or a hint. For an index, say what it costs on writes and storage. Do not make the change on production.
