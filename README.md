@@ -77,6 +77,24 @@ how fast it works, and when it backfires. The skill walks the same questions
 as the web version, and reads the card for each one that applies before
 saying anything about it.
 
+### `postgres-before-you-ship`
+
+The agent version of [Before You Ship That for Postgres](https://erikdarling.com/before-you-ship/postgres/), a chart of
+the trade-offs to check before shipping Postgres code.
+
+```
+/plugin install postgres-before-you-ship@erikdarling
+```
+
+Ask for a review of a query, a PL/pgSQL function, a table, or an index change,
+or point Claude at a pull request that touches Postgres. The skill is
+model-invoked.
+
+It has 61 cards, tested on PostgreSQL 19 and 18. Each one gives one action and
+what it costs, what it risks, how fast it works, and when it backfires. The
+skill walks the same questions as the web version, and reads the card for each
+one that applies before saying anything about it.
+
 ### `sqlserver-docs-first`
 
 A verifier agent for SQL Server claims. Model memory is unreliable for DDL syntax, version availability and
@@ -219,6 +237,7 @@ which reads the same `SKILL.md` and `plugin.json` format.
 copilot plugin marketplace add erikdarlingdata/claude-plugins
 copilot plugin install sqlserver-query-plans@erikdarling
 copilot plugin install sqlserver-before-you-ship@erikdarling
+copilot plugin install postgres-before-you-ship@erikdarling
 copilot plugin install sqlserver-tune-a-query@erikdarling
 ```
 
