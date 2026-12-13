@@ -8,7 +8,7 @@ Postgres has a statement built for this: `INSERT ... ON CONFLICT`. It inserts, a
 
 ## What it costs
 
-A unique index or constraint on the columns that decide whether the row exists. `ON CONFLICT` with a target uses it to find the conflict, so it won't run without one: `there is no unique or exclusion constraint matching the ON CONFLICT specification`. A bare `ON CONFLICT DO NOTHING` does run without one, and never finds a conflict.
+A unique index or constraint on the columns that decide whether the row exists. `ON CONFLICT` with a target uses it to find the conflict, so it won't run without one: `there is no unique or exclusion constraint matching the ON CONFLICT specification`. A bare `ON CONFLICT DO NOTHING` does run without one, and then nothing stops the duplicate.
 
 ## What it risks
 

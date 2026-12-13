@@ -8,7 +8,7 @@ The usual answer is a connection pooler like PgBouncer in transaction mode, whic
 
 ## What it costs
 
-A pooler to run, and code that keeps all of its state inside transactions: `SET LOCAL` instead of `SET`, in the same transaction as the query it's for, no temp tables that outlive a transaction, and transaction-level advisory locks instead of session-level ones.
+A pooler to run, and code that keeps all of its state inside transactions: `SET LOCAL` instead of `SET` (inside the query's transaction), no temp tables that outlive a transaction, and transaction-level advisory locks instead of session-level ones.
 
 ## What it risks
 
