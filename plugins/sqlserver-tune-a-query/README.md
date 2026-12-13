@@ -35,7 +35,7 @@ For each step, the skill uses the first tool in the row that you have. None of t
 | Read the plan | The `sqlserver-query-plans` plugin in this marketplace, the Performance Studio MCP server, or `analyze_query_plan` on the Performance Monitor MCP server |
 | Reproduce it | `get_query_repro_script` on the Performance Monitor MCP server, Copy Repro Script in Performance Monitor, or `sp_QueryReproBuilder` from DarlingData |
 | Write variants | The `sqlserver-before-you-ship` plugin in this marketplace, for ideas and their trade-offs |
-| Compare | `dbo.CompareQueryVariants` from the course, if it exists on the copy. If it does not exist, the skill uses the same method in its own T-SQL |
+| Compare | `sp_CompareQueryVariants` from [DarlingData](https://github.com/erikdarlingdata/DarlingData). If you cannot install it on the copy, the skill uses the same method in its own T-SQL |
 
 ## The copy
 
