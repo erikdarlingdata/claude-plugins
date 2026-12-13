@@ -48,6 +48,8 @@ atexit.register(shutil.rmtree, PROJECT, True)
 T = tempfile.mkdtemp(prefix="hooktest_").replace("\\", "/")
 TG = re.sub(r"^([A-Za-z]):", lambda m: "/" + m.group(1).lower(), T) if os.name == "nt" else T
 TMP_NAME = f"hooktest_{os.getpid()}"
+# The /tmp cases name /tmp itself. On macOS gettempdir() is $TMPDIR, not /tmp.
+TMP_DIR = tempfile.gettempdir() if os.name == "nt" else "/tmp"
 files = {
     f"{T}/read.sql": "SELECT TOP (10)\n    r.session_id\nFROM sys.dm_exec_requests AS r;\n",
     f"{T}/drop.sql": "DROP TABLE dbo.Users;\n",
@@ -60,8 +62,8 @@ files = {
     f"{T}/index.sql": "CREATE INDEX r ON dbo.Users (Reputation);\n",
     f"{T}/sub/rel.sql": "SELECT 1;\n",
     f"{T}/sub/rel_drop.sql": "DROP TABLE dbo.Users;\n",
-    f"{tempfile.gettempdir()}/{TMP_NAME}_read.sql".replace("\\", "/"): "SELECT 1;\n",
-    f"{tempfile.gettempdir()}/{TMP_NAME}_drop.sql".replace("\\", "/"): "DROP TABLE dbo.Users;\n",
+    f"{TMP_DIR}/{TMP_NAME}_read.sql".replace("\\", "/"): "SELECT 1;\n",
+    f"{TMP_DIR}/{TMP_NAME}_drop.sql".replace("\\", "/"): "DROP TABLE dbo.Users;\n",
 }
 for path, text in files.items():
     os.makedirs(os.path.dirname(path), exist_ok=True)
