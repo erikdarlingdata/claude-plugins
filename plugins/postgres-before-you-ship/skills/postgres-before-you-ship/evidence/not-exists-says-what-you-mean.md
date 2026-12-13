@@ -30,7 +30,18 @@ WHERE NOT EXISTS
 
 Both count 39,174 users. On **Postgres 19**, both got a Nested Loop Anti Join that seeks the `owneruserid` index once per user. On **Postgres 18**, the LEFT JOIN got a Parallel Hash Right Join over a Seq Scan of the posts, and only a filter after the join removed the users who had any. Changing its test to `WHERE p.owneruserid IS NULL`, the join column, got 18 to plan an anti join, in 480 ms.
 
-`NOT IN`, against a column that allows NULLs:
+The timings, from the runs behind those plans: on **Postgres 18**, the LEFT JOIN that tested `p.id IS NULL` took 1.8 to 2.1 seconds, and `NOT EXISTS` took 580 to 740 ms. On **Postgres 19**, with the Nested Loop Anti Join for both, each took 200 to 280 ms.
+
+`NOT IN`, against a column that allows NULLs. First, how many NULLs there are:
+
+```sql
+SELECT
+    COUNT(*) AS posts_without_an_editor
+FROM public.posts AS p
+WHERE p.lasteditoruserid IS NULL;
+```
+
+That's 2.4 million of the 3.7 million posts. Now the question itself:
 
 ```sql
 /*Users who never last-edited anything, the NOT IN way*/
@@ -139,4 +150,34 @@ AND   NOT EXISTS
 );
 ```
 
-The first shows `Join Filter: ((p.owneruserid = u.id) OR (p.lasteditoruserid = u.id))` and millions of rows removed by it, for 291 users. The second found 37,508 users across the whole table. There's more on OR in a join in [Index both sides of an OR join, then split it](../cards/index-both-sides-of-an-or-join-then-split-it.md).
+The first shows `Join Filter: ((p.owneruserid = u.id) OR (p.lasteditoruserid = u.id))` and millions of rows removed by it, for 291 users, in 3.1 to 3.9 seconds. The same query for every user hit a 2-minute timeout. The second found 37,508 users across the whole table, in 1.6 to 1.9 seconds. There's more on OR in a join in [Index both sides of an OR join, then split it](../cards/index-both-sides-of-an-or-join-then-split-it.md).
+
+And the column you forget to qualify:
+
+```sql
+/*The bare id binds to posts, the nearest table that has one*/
+SELECT
+    COUNT(u.id) AS records
+FROM public.users AS u
+WHERE NOT EXISTS
+(
+    SELECT
+        1
+    FROM public.posts AS p
+    WHERE p.owneruserid = id
+);
+
+EXPLAIN (ANALYZE)
+SELECT
+    COUNT(u.id) AS records
+FROM public.users AS u
+WHERE NOT EXISTS
+(
+    SELECT
+        1
+    FROM public.posts AS p
+    WHERE p.owneruserid = id
+);
+```
+
+It returned all 298,611 users. The plan is an InitPlan with one Seq Scan of `posts` that looks for a post whose `owneruserid` equals its own `id`, finds none, and a `One-Time Filter` on the users. It ran in 1.15 to 1.2 seconds. With `u.id` in its place, the same query counts the 39,174 users with no posts.

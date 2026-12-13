@@ -16,7 +16,7 @@ Changing the threshold server-wide. A setting that suits the hottest table makes
 
 ## How fast it works
 
-Within a minute or so, which is how often autovacuum checks (`autovacuum_naptime`). After updating 10% of a two-million-row table, 200,000 dead rows were still there 75 seconds later at the default threshold, which wanted 400,050. With `autovacuum_vacuum_scale_factor = 0.02` on that table, autovacuum had run and cleared them within the next 75 seconds.
+Within a minute or so, which is how often autovacuum checks (`autovacuum_naptime`). After updating 10% of a two-million-row table, 200,000 dead rows were still there 75 seconds later at the default threshold, which wanted 400,050. With `autovacuum_vacuum_scale_factor = 0.02` on that table, autovacuum had run and cleared them within the next 90 seconds.
 
 ## When it backfires
 

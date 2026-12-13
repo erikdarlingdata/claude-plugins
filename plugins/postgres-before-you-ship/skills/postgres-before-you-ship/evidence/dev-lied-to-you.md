@@ -52,6 +52,48 @@ Cheap values first, in another fresh session, went differently. Six runs of type
 
 The statistics part, if you want to see it: dump the statistics on their own with `pg_dump --statistics-only --table=public.votes`, load the output into a database where `public.votes` has 1,000 rows, and look at the estimates in `EXPLAIN`. `pg_class` said 9,488,307 rows, and the plan still estimated 850 for type 2.
 
+The price of forcing custom plans, with `\timing` on. A PL/pgSQL loop of 100,000 primary key lookups, first with the default plan cache mode and then with `force_custom_plan`:
+
+```sql
+RESET plan_cache_mode;
+
+DO
+$$
+DECLARE
+    i integer;
+BEGIN
+    FOR i IN 1..100000
+    LOOP
+        PERFORM
+            1
+        FROM public.users AS u
+        WHERE u.id = i;
+    END LOOP;
+END;
+$$;
+
+SET plan_cache_mode = force_custom_plan;
+
+DO
+$$
+DECLARE
+    i integer;
+BEGIN
+    FOR i IN 1..100000
+    LOOP
+        PERFORM
+            1
+        FROM public.users AS u
+        WHERE u.id = i;
+    END LOOP;
+END;
+$$;
+
+RESET plan_cache_mode;
+```
+
+With the cached generic plan the loop took 0.3 seconds. With `force_custom_plan` it took 1.4 to 1.5 seconds, because every lookup was planned again.
+
 ```sql
 DROP INDEX public.votes_votetypeid; /*If you're following along*/
 ```

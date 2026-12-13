@@ -16,7 +16,7 @@ Labels cost nothing: `ALTER FUNCTION ... STABLE PARALLEL SAFE` doesn't touch the
 
 ## What it risks
 
-Rewrites change results if you're careless. Calling a set-returning function with `CROSS JOIN LATERAL` drops every outer row it returns nothing for. A function for each user's latest badge returned 63,039 users with `CROSS JOIN LATERAL` and 72,308 with `LEFT JOIN LATERAL ... ON true`, the one that keeps users with no badges.
+Rewrites change results if you're careless. Calling a set-returning function with `CROSS JOIN LATERAL` drops every outer row it returns nothing for. A function for each user's latest badge, over the 72,308 users with a reputation of 1,000 or more, returned 63,039 users with `CROSS JOIN LATERAL` and all 72,308 with `LEFT JOIN LATERAL ... ON true`, the one that keeps users with no badges.
 
 ## How fast it works
 

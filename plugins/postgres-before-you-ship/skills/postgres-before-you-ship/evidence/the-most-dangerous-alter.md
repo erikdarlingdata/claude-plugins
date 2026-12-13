@@ -2,6 +2,70 @@
 
 The card: [The most dangerous ALTER](../cards/the-most-dangerous-alter.md)
 
+First, which ALTERs rewrite the table. A million-row table with a primary key and one more index, and a `varchar` widened from 20 to 50:
+
+```sql
+CREATE TABLE
+    public.danger_types
+(
+    id integer PRIMARY KEY,
+    code varchar(20) NOT NULL,
+    notes char(100) NOT NULL DEFAULT 'x'
+);
+
+INSERT INTO
+    public.danger_types
+(
+    id,
+    code
+)
+SELECT
+    g.i,
+    'c' || g.i
+FROM GENERATE_SERIES(1, 1000000) AS g(i);
+
+CREATE INDEX
+    danger_types_code
+ON public.danger_types
+    (code);
+
+VACUUM ANALYZE public.danger_types;
+
+SELECT
+    PG_RELATION_FILENODE('public.danger_types') AS before_alter;
+
+ALTER TABLE
+    public.danger_types
+ALTER COLUMN
+    code TYPE varchar(50);
+
+SELECT
+    PG_RELATION_FILENODE('public.danger_types') AS after_varchar; /*Same number*/
+```
+
+With `\timing` on, the widening took 1.6 ms and the file number stayed the same. Now the `integer` to `bigint` change, with a second session sending a one-row SELECT a second after it starts:
+
+```sql
+/*Session 1*/
+ALTER TABLE
+    public.danger_types
+ALTER COLUMN
+    id TYPE bigint;
+
+SELECT
+    PG_RELATION_FILENODE('public.danger_types') AS after_bigint; /*New number: rewritten*/
+```
+
+```sql
+/*Session 2*/
+SELECT
+    d.code
+FROM public.danger_types AS d
+WHERE d.id = 1;
+```
+
+The ALTER took 3.4 to 3.7 seconds and wrote a new file. The SELECT sat there until the ALTER finished, so for 3.4 to 3.7 seconds nothing could read the table, even though it only asked for one row.
+
 The safe pattern, on a million-row table with an identity key and a child table pointing at it:
 
 ```sql
@@ -187,10 +251,10 @@ ALTER TABLE
 VALIDATE CONSTRAINT
     danger_child_demo_id_fkey;
 
-DROP TABLE public.danger_child, public.danger_demo; /*If you're following along*/
+DROP TABLE public.danger_child, public.danger_demo, public.danger_types; /*If you're following along*/
 ```
 
-On the million rows: the backfill took 6.3 seconds as one statement, the concurrent index build 0.8 seconds, the `VALIDATE` 0.13 seconds, and `SET NOT NULL` under 1 ms because the validated CHECK already proved it. Every statement in the swap took under 1 ms, but the swap still takes an `ACCESS EXCLUSIVE` lock on both tables, so it gets a `lock_timeout` and a retry the same way [the cheap ALTERs](../cards/some-alters-are-free-some-aren-t.md) do. On **Postgres 18** and later, `ADD CONSTRAINT ... NOT NULL id_new NOT VALID` followed by `VALIDATE` replaces the CHECK in step 5. Drop `id_old` later, once nothing reads it.
+On the million rows: the backfill took 6.3 seconds as one statement, the concurrent index build 0.8 seconds, the `VALIDATE` 0.13 seconds, and `SET NOT NULL` under 1 ms because the validated CHECK already proved it. Every statement in the swap took under 1 ms and the `COMMIT` took 28 ms, so the swap held its locks for under 30 ms. It still takes an `ACCESS EXCLUSIVE` lock on both tables, so it gets a `lock_timeout` and a retry the same way [the cheap ALTERs](../cards/some-alters-are-free-some-aren-t.md) do. On **Postgres 18** and later, `ADD CONSTRAINT ... NOT NULL id_new NOT VALID` followed by `VALIDATE` replaces the CHECK in step 5. Drop `id_old` later, once nothing reads it.
 
 The identity has to move inside the swap. Left on the old column, the swap stops at `DROP NOT NULL` with `column "id_old" of relation "danger_demo" is an identity column` and rolls back. The three statements after the primary key is dropped give the new column its own identity, start its sequence where the old one stopped, and take the identity off the old column. The new sequence is `bigint` because the column is. After the swap, an insert that didn't supply `id` got the next value, and the sequence's maximum was 9,223,372,036,854,775,807.
 

@@ -16,7 +16,7 @@ Expecting it to shrink a table of short rows. It won't touch them. And changing 
 
 ## How fast it works
 
-Choose `lz4` over the older `pglz` when you can. **Postgres 19** makes it the default for new values, and **18** defaults to `pglz`. Copying every post body, recompressing as it went, took 27 to 30 seconds with `lz4` against 36 with `pglz`, and reading every body back took 3.7 to 4.5 seconds against 4.8 to 6.5. The `lz4` table came out 1.7% bigger.
+Choose `lz4` over the older `pglz` when you can. **Postgres 19** makes it the default for new values, and **18** defaults to `pglz`. Copying every post body, recompressing as it went, took 27 to 30 seconds with `lz4` against 36 with `pglz`. The `lz4` table came out 1.7% bigger.
 
 Deduplication made the index on `posts (owneruserid)` 29 to 38 MB, against 79 MB with `deduplicate_items = off`.
 

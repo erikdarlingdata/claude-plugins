@@ -46,7 +46,7 @@ SELECT
 /*Repeat with public.stage_unlogged*/
 ```
 
-245 MB for the logged table, and between 2 and 7 kB for the unlogged one, on **Postgres 19** and **18** alike.
+With `\timing` on, the logged load took about 2 seconds (1,958 to 2,051 ms) and wrote 245 MB. The unlogged load took 1.3 to 1.5 seconds and wrote almost nothing, 2 to 7 kB in one set of runs and 0 bytes in another, on **Postgres 19** and **18** alike.
 
 Then empty them the two ways:
 
@@ -66,8 +66,53 @@ SELECT
     PG_SIZE_PRETTY(PG_RELATION_SIZE('public.stage_unlogged')) AS after_truncate;
 ```
 
-193 MB against 0 bytes. The count after the DELETE shows `dirtied=24682`: the first read after the delete marks each dead row as dead on its page, so every page gets written again.
+193 MB against 0 bytes. The count after the DELETE read all 24,682 pages in 180 to 190 ms and showed `dirtied=24682`: the first read after the delete marks each dead row as dead on its page, so every page gets written again.
+
+Then the crash. Two small tables, 1,000 rows each, committed:
 
 ```sql
-DROP TABLE public.stage_logged, public.stage_unlogged; /*If you're following along*/
+CREATE TABLE
+    public.crash_logged
+(
+    id integer NOT NULL
+);
+
+CREATE UNLOGGED TABLE
+    public.crash_unlogged
+(
+    id integer NOT NULL
+);
+
+INSERT INTO
+    public.crash_logged
+SELECT
+    g.i
+FROM GENERATE_SERIES(1, 1000) AS g(i);
+
+INSERT INTO
+    public.crash_unlogged
+SELECT
+    g.i
+FROM GENERATE_SERIES(1, 1000) AS g(i);
+```
+
+Then kill the server outright, with no clean shutdown, and start it again. In the test the server was a Docker container:
+
+```sh
+docker kill -s KILL postgres-test
+docker start postgres-test
+```
+
+The log said `database system was not properly shut down; automatic recovery in progress`. After it came back:
+
+```sql
+SELECT
+    (SELECT COUNT(*) FROM public.crash_logged) AS logged_rows,
+    (SELECT COUNT(*) FROM public.crash_unlogged) AS unlogged_rows;
+```
+
+The logged table had all 1,000 rows and the unlogged one had 0.
+
+```sql
+DROP TABLE public.stage_logged, public.stage_unlogged, public.crash_logged, public.crash_unlogged; /*If you're following along*/
 ```

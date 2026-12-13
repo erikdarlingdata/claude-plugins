@@ -2,7 +2,7 @@
 
 The card: [The app picks your parameter types](../cards/the-app-picks-your-parameter-types.md)
 
-A million orders, with an index on `customer_id`:
+A million orders, with an index on `customer_id` and one on `created_at`:
 
 ```sql
 CREATE TABLE
@@ -33,6 +33,11 @@ CREATE INDEX
 ON public.orders
     (customer_id);
 
+CREATE INDEX
+    orders_created_at
+ON public.orders
+    (created_at);
+
 VACUUM ANALYZE public.orders;
 ```
 
@@ -51,7 +56,7 @@ WHERE o.customer_id = $1;
 
 Results were the same on **Postgres 19** and **18**. In a plan, look for a cast on the column's side of the filter:
 
-```sql
+```text
 Filter: ((customer_id)::numeric = '4242'::numeric)
 ```
 
@@ -85,7 +90,7 @@ FROM public.orders AS o
 WHERE o.created_at < CAST('2025-01-01 03:00:00' AS timestamp);
 ```
 
-359 rows, then 959. Send `timestamptz` values for `timestamptz` columns: in psycopg, a `datetime` with `tzinfo` set.
+359 rows, then 959, and the plan was an index scan on `orders_created_at` both times, so the index doesn't save you from the wrong answer. Send `timestamptz` values for `timestamptz` columns: in psycopg, a `datetime` with `tzinfo` set.
 
 ```sql
 DROP TABLE public.orders; /*If you're following along*/

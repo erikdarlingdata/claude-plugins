@@ -49,9 +49,9 @@ CROSS JOIN LATERAL
 WHERE u.id BETWEEN 1 AND 1000;
 ```
 
-On **Postgres 19**, the `OR` got a Nested Loop over the 749 users that exist in that range, with a BitmapOr of both indexes for each one: 79,581 buffers and 415 to 462 ms. The split ran two plain index scans per user: 28,547 buffers and 106 to 110 ms, and both counted 71,432 posts. **Postgres 18** planned them the same way.
+On **Postgres 19**, the `OR` got a Nested Loop over the 749 users that exist in that range, with a BitmapOr of both indexes for each one: 79,581 buffers and 415 to 462 ms. The split ran two plain index scans per user: 28,547 buffers and 106 to 110 ms, and both counted 71,432 posts. That's about 440 ms for the `OR` against about 108 ms for the split. **Postgres 18** planned them the same way.
 
-Join every user, and the picture changes:
+Join all 298,611 users, and the picture changes:
 
 ```sql
 EXPLAIN (ANALYZE, BUFFERS)
@@ -128,4 +128,4 @@ JOIN public.posts AS p
 WHERE u.id BETWEEN 1 AND 1000;
 ```
 
-The `OR` join switched to the `= ANY` plan, one scan of the posts, in 2.0 to 2.2 seconds. The split version's second half had no index to seek, so it became a Seq Scan inside the loop, and it hit a 10-minute timeout.
+The `OR` join switched to the `= ANY` plan, one scan of the posts, in about 2 seconds (2.0 to 2.2). The split version's second half had no index to seek, so it became a Seq Scan inside the loop, reading all 3.68 million posts for each user, and it hit a 10-minute timeout.
