@@ -22,6 +22,12 @@
       "source": "./plugins/sqlserver-before-you-ship"
     },
     {
+      "name": "postgres-before-you-ship",
+      "description": "Trade-offs to check before shipping Postgres code: 61 cards from the Before You Ship That chart for Postgres, each with one action and what it costs, what it risks, how fast it works, and when it backfires. Covers new and existing queries, tables, and indexes.",
+      "version": "1.0.0",
+      "source": "./plugins/postgres-before-you-ship"
+    },
+    {
       "name": "sqlserver-tune-a-query",
       "description": "A skill that tunes one slow SQL Server query or procedure in order: find it, read the plan with a plan tool, reproduce it on a copy with the values that hurt, write a few variants, compare their results and their CPU and elapsed time, and recommend one.",
       "version": "1.0.0",

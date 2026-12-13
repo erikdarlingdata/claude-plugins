@@ -1,0 +1,29 @@
+# Merge the near-duplicates: evidence
+
+The card: [Merge the near-duplicates](../cards/merge-the-near-duplicates.md)
+
+Indexes on the same table that lead with the same column, and which pairs are identical apart from the name:
+
+```sql
+SELECT
+    CAST(a.indexrelid AS regclass) AS index_name,
+    CAST(b.indexrelid AS regclass) AS overlaps_with,
+    PG_GET_INDEXDEF(a.indexrelid) AS definition,
+    PG_SIZE_PRETTY(PG_RELATION_SIZE(a.indexrelid)) AS size,
+    REGEXP_REPLACE(PG_GET_INDEXDEF(a.indexrelid), 'INDEX \S+ ON', '') =
+        REGEXP_REPLACE(PG_GET_INDEXDEF(b.indexrelid), 'INDEX \S+ ON', '') AS exact_duplicate
+FROM pg_index AS a
+JOIN pg_index AS b
+  ON  b.indrelid = a.indrelid
+  AND b.indexrelid <> a.indexrelid
+  AND a.indkey[0] = b.indkey[0]
+WHERE a.indrelid = CAST('public.posts' AS regclass)
+AND   NOT a.indisunique
+ORDER BY
+    index_name,
+    overlaps_with;
+```
+
+With three extra indexes added to posts for the test, a second `(owneruserid)` under another name came back with `exact_duplicate` true against the original: drop either one. The other overlaps share only their first column, so read the definitions before merging: a partial index, an expression, or a different index type can make two that look alike behave differently.
+
+`exact_duplicate` compares the whole definition with the name taken out, so included columns, expressions, `WHERE` clauses, operator classes, sort order, and index type all have to match.
