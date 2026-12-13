@@ -6,7 +6,7 @@ A B-tree answers equality, ranges, and sorting on values that sort, and it's the
 
 - **GIN** indexes the pieces inside a value: elements of an array, keys in `jsonb`, words in a full-text document, or, with the `pg_trgm` extension, three-letter chunks of text, which makes `LIKE '%middle%'` searchable.
 - **GiST** handles ranges, geometry, and anything that can overlap, and powers exclusion constraints: "no two bookings for the same room may overlap."
-- **BRIN** summarizes big append-only tables in a few kilobytes, as [Big append-only tables want BRIN](big-append-only-tables-want-brin.md) shows.
+- **BRIN** summarizes big append-only tables in about a hundred kilobytes, as [Big append-only tables want BRIN](big-append-only-tables-want-brin.md) shows.
 
 ## What it costs
 

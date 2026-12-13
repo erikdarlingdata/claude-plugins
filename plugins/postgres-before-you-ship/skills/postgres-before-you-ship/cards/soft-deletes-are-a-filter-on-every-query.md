@@ -20,7 +20,7 @@ Immediate, for the queries that go through the view. With 80% of a million rows 
 
 ## When it backfires
 
-Never purging. Deleted rows pile up in the table and every index that isn't partial, and every scan reads them. Move them to an archive table after a retention period, in batches ([Think in batches](think-in-batches.md)), so the table stays sized for the rows people actually use.
+Never purging, and forgetting the children. `ON DELETE CASCADE` never fires on a soft delete, because nothing was deleted, so the rows that point at a deleted row stay live until something marks them too. Deleted rows pile up in the table and every index that isn't partial, and every scan reads them. Move them to an archive table after a retention period, in batches ([Think in batches](think-in-batches.md)), so the table stays sized for the rows people actually use.
 
 ## Evidence
 

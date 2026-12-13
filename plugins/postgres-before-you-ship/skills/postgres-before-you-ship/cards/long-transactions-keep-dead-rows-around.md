@@ -22,7 +22,7 @@ Nothing to turn on, because Postgres always works this way. In the test, a plain
 
 Transactions that hold a snapshot open. A `REPEATABLE READ` or `SERIALIZABLE` transaction holds one from its first query until it ends. A `READ COMMITTED` transaction holds one while a statement runs, and once it has written anything, its transaction ID holds the line until it ends. In the test, a `REPEATABLE READ` transaction that read one row of the badges and then sat idle kept vacuum from removing any of 50,000 dead rows in an unrelated table. A `READ COMMITTED` transaction that only read didn't, and one that updated a badge did.
 
-Replication slots, and standbys with `hot_standby_feedback` on, can hold the same line from outside the database, and so can a forgotten prepared transaction in `pg_prepared_xacts`.
+Standbys with `hot_standby_feedback` on, and the physical replication slots they use, can hold the same line from outside the database, and so can a forgotten prepared transaction in `pg_prepared_xacts`. A logical slot only holds back dead rows in the system catalogs.
 
 ## Evidence
 

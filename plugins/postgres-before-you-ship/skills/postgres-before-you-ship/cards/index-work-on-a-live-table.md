@@ -14,7 +14,7 @@ That includes idle ones. With a `REPEATABLE READ` transaction left open after re
 
 ## What it risks
 
-A concurrent build that fails leaves its index behind. A `CREATE UNIQUE INDEX CONCURRENTLY` that hit a duplicate stopped with an error and left an index marked invalid in `pg_index`. The planner never uses it, and depending on where the build failed, writes may still be paying to maintain it. Drop it and try again, and check for invalid indexes after every deploy that builds one.
+A concurrent build that fails leaves its index behind. A `CREATE UNIQUE INDEX CONCURRENTLY` that hit a duplicate stopped with an error and left an index marked invalid in `pg_index`. The planner never uses it. Depending on where the build failed, writes may still be paying to maintain it, and a unique one can go on rejecting duplicate inserts, with an error from an index no plan shows. Drop it and try again, and check for invalid indexes after every deploy that builds one.
 
 ## How fast it works
 
@@ -23,6 +23,8 @@ With a writer updating one row every 50 ms, a plain build made it wait up to 1.1
 ## When it backfires
 
 Two words: maintenance window.
+
+Partitioned tables are how you end up in one by accident. `CREATE INDEX CONCURRENTLY` on a partitioned table is an error, `cannot create index on partitioned table ... concurrently`, and the tempting fallback, a plain `CREATE INDEX`, blocks writes to every partition. Create the index `ON ONLY` the parent, build each partition's index `CONCURRENTLY`, then `ALTER INDEX ... ATTACH PARTITION` each one. The parent's index turns valid when the last one is attached. `DROP INDEX CONCURRENTLY` doesn't work on a partitioned index either.
 
 ## Evidence
 

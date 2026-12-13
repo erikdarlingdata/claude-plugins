@@ -8,7 +8,7 @@ The usual answer is a connection pooler like PgBouncer in transaction mode, whic
 
 ## What it costs
 
-A pooler to run, and code that keeps all of its state inside transactions: `SET LOCAL` instead of `SET`, no temp tables that outlive a transaction, and transaction-level advisory locks instead of session-level ones.
+A pooler to run, and code that keeps all of its state inside transactions: `SET LOCAL` instead of `SET` (inside the query's transaction), no temp tables that outlive a transaction, and transaction-level advisory locks instead of session-level ones.
 
 ## What it risks
 
@@ -23,6 +23,8 @@ Immediate, at the connection limit. Opening psycopg connections straight to Post
 ## When it backfires
 
 Prepared statements through an older pooler, or with the feature turned off. With PgBouncer's `max_prepared_statements = 0`, psycopg failed on its sixth run of a query, when it starts preparing them, with `prepared statement "_pg3_0" already exists`. With it set to 200, which PgBouncer supports from 1.21 on, the same runs worked.
+
+That setting only covers the prepared statements a driver makes through the protocol. SQL `PREPARE`, `LISTEN`, and `WITH HOLD` cursors don't work in transaction mode at any setting, so code that needs them needs a session-mode pool or a direct connection. And `SET LOCAL` outside a transaction does nothing but warn, `SET LOCAL can only be used in transaction blocks`, so with autocommit on, a timeout set that way isn't set.
 
 ## Evidence
 
