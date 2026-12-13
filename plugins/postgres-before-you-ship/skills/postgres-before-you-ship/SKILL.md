@@ -1,5 +1,5 @@
 ---
-name: before-you-ship
+name: postgres-before-you-ship
 description: Trade-offs to check before shipping Postgres code, from Erik Darling's "Before you ship that" chart. Use when someone is writing or changing a SQL query or PL/pgSQL function for PostgreSQL, designing or altering a table, adding an index or cleaning up existing ones, or asks for a review of code or a pull request that touches Postgres. Each card gives one action and what it costs, what it risks, how fast it works, and when it backfires.
 ---
 
