@@ -278,7 +278,7 @@ cases = [
     ("deny", "Git Bash /c/ path, DROP", B, f"sqlcmd -S {P} -E -C -i {TG}/drop.sql", "CREATE, ALTER, or DROP"),
     ("allow", "Git Bash cd /c/ then relative", B, f"cd {TG}/sub && sqlcmd -S {P} -E -C -i rel.sql", None),
     ("allow", "/tmp path", B, f"sqlcmd -S {P} -E -C -i /tmp/{TMP_NAME}_read.sql", None),
-    ("deny", "/tmp path, DROP", B, f"sqlcmd -S {P} -E -C -i /tmp/{TMP_NAME}_drop.sql", None),
+    ("deny", "/tmp path, DROP", B, f"sqlcmd -S {P} -E -C -i /tmp/{TMP_NAME}_drop.sql", "CREATE, ALTER, or DROP"),
 
     # The command writes the file, then runs it. The SQL is in the command.
     ("allow", "heredoc, then -i, read-only", B,
