@@ -195,7 +195,7 @@ VACUUM (VERBOSE, PARALLEL 0) public.vc_t;
 ```
 
 | Pages with dead rows | Share of the table | Default vacuum | Time |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 23 | 0.10% | bypassed | 1.1 ms |
 | 228 | 1.00% | bypassed | 2.6 ms |
 | 455 | 2.00% | index scan needed | 108 ms |
@@ -204,6 +204,18 @@ VACUUM (VERBOSE, PARALLEL 0) public.vc_t;
 | 1,137 | 5.00% | index scan needed | 194 ms |
 
 At 5.00%, `INDEX_CLEANUP ON` took 195 ms, the same as the default. The documentation says "very few dead tuples" and gives no number, so the 1% and 2% rows are all this test shows.
+
+The docs only say "very few". The source is exact. These lines are in `src/backend/access/heap/vacuumlazy.c`, the same on the `REL_18_STABLE` and `REL_19_STABLE` branches:
+
+```c
+#define BYPASS_THRESHOLD_PAGES	0.02	/* i.e. 2% of rel_pages */
+
+threshold = (double) vacrel->rel_pages * BYPASS_THRESHOLD_PAGES;
+bypass = (vacrel->lpdead_item_pages < threshold &&
+          TidStoreMemoryUsage(vacrel->dead_items) < 32 * 1024 * 1024);
+```
+
+Vacuum skips the indexes when fewer than 2% of the table's pages have dead rows and the dead rows' IDs take less than 32 MB of memory. That matches the table above: skipped at 1.00%, not at 2.00%. It's a constant in the code, not a setting.
 
 ## Many tables due at once
 

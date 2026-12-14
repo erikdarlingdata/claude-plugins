@@ -1,6 +1,6 @@
 # Raise work_mem for one role
 
-Where it sits in the chart: Not on the chart. It goes next to [Ask for less](ask-for-less.md), which says where the memory goes. This card is for the sort or hash that spills anyway.
+Where it sits in the chart: A query > Closes its transactions > It reads data > A new query > "Does a sort or hash spill to disk?" (Sort Method: external merge, Batches above 1, temp files in the log)
 
 `work_mem` is the memory one sort or one hash table can use before it writes to temporary files. It is 4 MB by default, and a plan that spills shows `Sort Method: external merge  Disk: ...` or a Hash node with `Batches` above 1. The tempting fix is to raise it in `postgresql.conf`. The better one is to find which role runs the spilling queries, and raise it for that role, in that database:
 

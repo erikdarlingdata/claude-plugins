@@ -195,12 +195,12 @@ WHERE t.relname = 'rb_dv';
 ```
 
 | Table | Index `k` after `REINDEX` | After ten rounds | Leaf density | `n_tup_ins` / `n_tup_del` | `n_tup_upd` / HOT |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | `rb_di` (vacuum each round) | 22,487,040 bytes | 22,487,040 | 90.01 | 1,000,000 / 1,000,000 | 0 / 0 |
 | `rb_up` (update, vacuum each round) | 22,487,040 | 22,487,040 | 90.01 | 0 / 0 | 1,000,000 / 975,950 |
 | `rb_dv` (one vacuum at the end) | 22,487,040 | 44,941,312 | 45.14 (fragmentation 49.99) | 1,000,000 / 1,000,000 | 0 / 0 |
 
-`REINDEX INDEX public.rb_dv_k` took 314 ms and put it back at 22,487,040 bytes and a density of 90.01. The delete and insert counters match whether vacuum kept up or not. They point at the pattern, and the index size says whether vacuum is keeping up with it.
+`REINDEX INDEX public.rb_dv_k` took 314 ms and put it back at 22,487,040 bytes and a density of 90.01. Rounded, the leaf density fell to 45% from 90%. The delete and insert counters match whether vacuum kept up or not. They point at the pattern, and the index size says whether vacuum is keeping up with it.
 
 `pgstatindex` timings, `\timing on`, index in cache: 10.6 ms the first time and 1.8 ms the second on the 44,941,312-byte `rb_dv_k`, and 242 ms for a 428 MB index (449,249,280 bytes) on a 20 million row table, built just before:
 
