@@ -26,6 +26,12 @@ Two words: maintenance window.
 
 Partitioned tables are how you end up in one by accident. `CREATE INDEX CONCURRENTLY` on a partitioned table is an error, `cannot create index on partitioned table ... concurrently`, and the tempting fallback, a plain `CREATE INDEX`, blocks writes to every partition. Create the index `ON ONLY` the parent, build each partition's index `CONCURRENTLY`, then `ALTER INDEX ... ATTACH PARTITION` each one. The parent's index turns valid when the last one is attached. `DROP INDEX CONCURRENTLY` doesn't work on a partitioned index either.
 
+An index that bloats again after a `REINDEX`. A rebuild does not change what bloated the index. Look at `pg_stat_user_tables` first. When `n_tup_del` is close to `n_tup_ins`, rows are being deleted and put back. Every put-back writes new index entries while the old ones wait for vacuum.
+
+In a test, one million rows were deleted and re-inserted over ten rounds. An index that started at 21.4 MB stayed at 21.4 MB when `VACUUM` ran after each round. It grew to 42.9 MB, with a leaf density of 45% against 90% when new, when `VACUUM` ran once at the end. Ten rounds of updating a column that no index covers left it at 21.4 MB, and 975,950 of the 1,000,000 updates were HOT, which writes no new index entries. So vacuum that keeps up, or an update in place instead of a delete and an insert, fixes the cause. The rebuild only resets the clock.
+
+Measure before you rebuild. `pgstatindex()`, from the `pgstattuple` extension, reports `avg_leaf_density` and `leaf_fragmentation` for a B-tree index. It took 11 ms on a 42.9 MB index and 242 ms on a 428 MB one, both in cache, so its time grows with the index. Time it against `statement_timeout` on a copy, or in a quiet hour, before you point it at your biggest index. The [docs](https://www.postgresql.org/docs/current/pgstattuple.html) say its results are not an instantaneous snapshot, and by default only members of `pg_stat_scan_tables` can run it.
+
 ## Evidence
 
 Demo code and measurements: [evidence/index-work-on-a-live-table.md](../evidence/index-work-on-a-live-table.md). Open it to quote a number or run the demo.
@@ -35,3 +41,4 @@ Demo code and measurements: [evidence/index-work-on-a-live-table.md](../evidence
 - [PostgreSQL documentation: CREATE INDEX (Building Indexes Concurrently)](https://www.postgresql.org/docs/current/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY)
 - [PostgreSQL documentation: REINDEX](https://www.postgresql.org/docs/current/sql-reindex.html)
 - [PostgreSQL 19 release notes](https://www.postgresql.org/docs/19/release-19.html)
+- [PostgreSQL documentation: pgstattuple](https://www.postgresql.org/docs/current/pgstattuple.html)

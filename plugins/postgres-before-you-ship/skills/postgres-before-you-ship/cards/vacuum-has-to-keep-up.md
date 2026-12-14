@@ -10,9 +10,13 @@ Big, busy tables usually need their own, lower threshold, set on the table itsel
 
 Vacuum's own I/O, more often. Autovacuum throttles itself so it doesn't swamp the server, and a lower threshold on a busy table means it runs more often against that table. That's usually the right trade: small, frequent vacuums are cheaper than large, rare ones.
 
+A vacuum that finds dead rows also has to clean them out of every index on the table. By default (`INDEX_CLEANUP AUTO`) it skips the indexes when there are very few dead rows. [The docs](https://www.postgresql.org/docs/current/sql-vacuum.html) expect the cost of processing all of them to greatly exceed the benefit. Past that point it goes through every index. On two million rows with five indexes, a vacuum after one deleted row took 1 ms and left the indexes alone. With `INDEX_CLEANUP ON` the same vacuum took 56 ms and read all 24,359 index pages to remove that one row, against 2 heap pages. On **Postgres 18**, a vacuum skipped the indexes while dead rows sat on 228 pages (1.00% of the table). It went through them at 455 pages (2.00%). The docs only say "very few", so take those two numbers as one test's result, not a rule.
+
 ## What it risks
 
 Changing the threshold server-wide. A setting that suits the hottest table makes autovacuum chase every small table too. Set it per table, with `ALTER TABLE ... SET`, on the tables that need it.
+
+Changing the threshold on many tables at once. Every table that is now due joins the same queue, and autovacuum works through it a few tables at a time (`autovacuum_max_workers`, 3 by default). In a test, eight tables of a million rows each, with a third of the rows dead, all became due in one go. The first worker started about half a minute later and the first table finished at 74 seconds. Three workers were running from 152 seconds. At 320 seconds five of the eight were vacuumed, and the other three still had 333,333 dead rows each. Lower the threshold on the worst tables first, and let the queue drain before the next batch.
 
 ## How fast it works
 
