@@ -28,6 +28,12 @@
       "source": "./plugins/postgres-before-you-ship"
     },
     {
+      "name": "postgres-query-plans",
+      "description": "Read PostgreSQL EXPLAIN (ANALYZE, BUFFERS) output and explain what is actually slow, and why. Prevents the standard wrong conclusions: per-loop averages read as totals, parallel per-worker numbers read as totals, estimates compared to actual rows without loops, cost read as time, and a Seq Scan called a defect.",
+      "version": "1.0.0",
+      "source": "./plugins/postgres-query-plans"
+    },
+    {
       "name": "sqlserver-tune-a-query",
       "description": "A skill that tunes one slow SQL Server query or procedure in order: find it, read the plan with a plan tool, reproduce it on a copy with the values that hurt, write a few variants, compare their results and their CPU and elapsed time, and recommend one.",
       "version": "1.1.0",

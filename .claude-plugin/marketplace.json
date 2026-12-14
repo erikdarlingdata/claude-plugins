@@ -122,6 +122,44 @@
       ]
     },
     {
+      "name": "postgres-query-plans",
+      "displayName": "Postgres Query Plans",
+      "source": "./plugins/postgres-query-plans",
+      "description": "Read PostgreSQL EXPLAIN (ANALYZE, BUFFERS) output and explain what is actually slow, and why. Prevents the standard wrong conclusions: per-loop averages read as totals, parallel per-worker numbers read as totals, estimates compared to actual rows without loops, cost read as time, and a Seq Scan called a defect.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "database",
+      "keywords": [
+        "postgres",
+        "postgresql",
+        "explain",
+        "explain-analyze",
+        "query-plan",
+        "execution-plan",
+        "performance",
+        "query-tuning",
+        "dba"
+      ],
+      "tags": [
+        "postgres",
+        "postgresql",
+        "explain",
+        "explain-analyze",
+        "query-plan",
+        "execution-plan",
+        "performance",
+        "query-tuning",
+        "dba"
+      ]
+    },
+    {
       "name": "subagent-fence",
       "displayName": "Subagent Fence",
       "source": "./plugins/subagent-fence",
