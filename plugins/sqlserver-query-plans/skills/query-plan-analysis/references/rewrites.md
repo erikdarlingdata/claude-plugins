@@ -184,6 +184,11 @@ sort or hash aggregate over the inflated row set.
 **Rewriting `IN` as `EXISTS` as a `JOIN`.** The optimizer normalizes them. Not why
 the plan is bad.
 
+**Adding a `GROUP BY` to an aggregate.** It changes the result when no row qualifies.
+`SELECT COUNT_BIG(*) FROM t WHERE 1 = 0` returns one row with 0. The same query with
+`GROUP BY ()` or `GROUP BY ROLLUP(...)` returns no rows (checked on SQL Server 2025).
+A test on data where rows always qualify does not see the difference.
+
 **The missing-index request, pasted as DDL.** See `indexes.md`.
 
 **Forcing a seek over a scan.** A scan of a small table is optimal. See `indexes.md`.
