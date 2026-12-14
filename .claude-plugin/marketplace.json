@@ -126,7 +126,7 @@
       "displayName": "Postgres Query Plans",
       "source": "./plugins/postgres-query-plans",
       "description": "Read PostgreSQL EXPLAIN (ANALYZE, BUFFERS) output and explain what is actually slow, and why. Prevents the standard wrong conclusions: per-loop averages read as totals, parallel per-worker numbers read as totals, estimates compared to actual rows without loops, cost read as time, and a Seq Scan called a defect.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
@@ -522,7 +522,7 @@
       "displayName": "SQL Server: Tune A Query",
       "source": "./plugins/sqlserver-tune-a-query",
       "description": "A skill that tunes one slow SQL Server query or procedure in order: find it, read the plan with a plan tool, reproduce it on a copy with the values that hurt, write a few variants, compare their results and their CPU and elapsed time, and recommend one.",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
@@ -556,7 +556,7 @@
       "displayName": "Postgres: Tune A Query",
       "source": "./plugins/postgres-tune-a-query",
       "description": "A skill that tunes one slow PostgreSQL query or function in order: find it with pg_stat_statements deltas, read its plan with EXPLAIN (ANALYZE, BUFFERS), reproduce it on a copy with the values and the role that hurt, compare variants by results and elapsed time, and prove the change on production.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
