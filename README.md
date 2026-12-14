@@ -157,6 +157,27 @@ required. It only reads production, and it runs its tests on the copy. It is an 
 `sqlserver-write-guard` and a login that cannot change production. See its
 [README](plugins/sqlserver-tune-a-query/README.md).
 
+### `postgres-tune-a-query`
+
+A skill that makes Claude tune one slow PostgreSQL query or function in a fixed order. It is the PostgreSQL
+counterpart of `sqlserver-tune-a-query`.
+
+```
+/plugin install postgres-tune-a-query@erikdarling
+```
+
+Claude ranks queries by the change in `pg_stat_statements` between two reads. It reads the plan with
+`EXPLAIN (ANALYZE, BUFFERS)`, and it reproduces the query on a copy of the database. It runs as the role that runs the query
+in production, with the parameter values that make it slow. Then Claude writes three to six variants, compares their
+results with the original's results, and times them in both orders. It recommends one variant, and after the change
+ships it checks the result on production against a baseline and a control. It stops and asks when the repro does not
+match production, or when the best variant needs a change on production.
+
+The skill uses the sources you have: `pg_stat_statements`, `pg_stat_activity`, the server log, the Performance Monitor
+MCP server, and the `postgres-before-you-ship` plugin. None of them is required. It only reads production, and it runs
+its tests on the copy. It is an instruction, not a lock, so run Claude with a role that cannot change production. See its
+[README](plugins/postgres-tune-a-query/README.md).
+
 ### `review-agents`
 
 Four general-purpose review subagents: `code-reviewer`, `code-simplifier`,
@@ -239,6 +260,7 @@ copilot plugin install sqlserver-query-plans@erikdarling
 copilot plugin install sqlserver-before-you-ship@erikdarling
 copilot plugin install postgres-before-you-ship@erikdarling
 copilot plugin install sqlserver-tune-a-query@erikdarling
+copilot plugin install postgres-tune-a-query@erikdarling
 ```
 
 Or add just the skill, without the marketplace:
