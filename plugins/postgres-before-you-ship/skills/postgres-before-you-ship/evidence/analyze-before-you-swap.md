@@ -68,7 +68,7 @@ JOIN public.ld_customers AS c
 WHERE n.status = 'open';
 ```
 
-Each run showed `Parallel Seq Scan on ld_new n (cost=0.00..18933.33 rows=2453 ...) (actual ... rows=600000.00 loops=3)` feeding a `Nested Loop` with an `Index Scan using ld_customers_pkey` run 1,800,000 times. Execution time: 4,148, 4,134 and 4,086 ms. An earlier pass of the same script gave 4,181, 4,179 and 4,143 ms.
+Each run showed `Parallel Seq Scan on ld_new n (cost=0.00..18933.33 rows=2453 ...) (actual ... rows=600000.00 loops=3)` feeding a `Nested Loop` with an `Index Scan using ld_customers_pkey` run 1,800,000 times. That is 600,000 rows in each of three processes, the leader and two workers, against an estimate of 2,453. Execution time: 4,148, 4,134 and 4,086 ms. An earlier pass of the same script gave 4,181, 4,179 and 4,143 ms.
 
 ```sql
 ANALYZE public.ld_new;
@@ -121,6 +121,121 @@ It was analyzed 81 seconds after the load. In the earlier pass, a table loaded t
 
 ```sql
 DROP TABLE public.ld_new, public.ld_live, public.ld_old, public.ld_customers, public.au_t; /*If you're following along*/
+```
+
+## What the rename leaves behind
+
+Run on **Postgres 19.0** and **18.7**, with the same results on both. A table with a primary key, a foreign key, a default, an index, a grant, a view on it, and another table's foreign key pointing at it:
+
+```sql
+CREATE ROLE swap_reader;
+
+CREATE TABLE public.customers
+(
+    id integer PRIMARY KEY
+);
+
+INSERT INTO
+    public.customers
+SELECT
+    g.i
+FROM GENERATE_SERIES(1, 10) AS g(i);
+
+CREATE TABLE public.orders
+(
+    id integer PRIMARY KEY,
+    customer_id integer NOT NULL REFERENCES public.customers (id),
+    status text NOT NULL DEFAULT 'open'
+);
+
+CREATE INDEX orders_customer_id ON public.orders (customer_id);
+
+CREATE TABLE public.order_lines
+(
+    id integer PRIMARY KEY,
+    order_id integer NOT NULL REFERENCES public.orders (id)
+);
+
+GRANT SELECT ON public.orders TO swap_reader;
+
+INSERT INTO
+    public.orders
+(
+    id,
+    customer_id
+)
+SELECT
+    g.i,
+    1 + g.i % 10
+FROM GENERATE_SERIES(1, 1000) AS g(i);
+
+CREATE VIEW public.open_orders AS
+SELECT
+    o.id,
+    o.customer_id
+FROM public.orders AS o
+WHERE o.status = 'open';
+```
+
+Then a 500-row copy, analyzed and swapped in:
+
+```sql
+CREATE TABLE public.orders_new AS
+SELECT
+    o.id,
+    o.customer_id,
+    o.status
+FROM public.orders AS o
+WHERE o.id <= 500;
+
+ANALYZE public.orders_new;
+
+BEGIN;
+ALTER TABLE public.orders RENAME TO orders_old;
+ALTER TABLE public.orders_new RENAME TO orders;
+COMMIT;
+```
+
+And a look at what points where:
+
+```sql
+SELECT
+    (SELECT COUNT(*) FROM public.orders) AS orders_rows,
+    (SELECT COUNT(*) FROM public.open_orders) AS view_rows;
+
+SELECT
+    PG_GET_VIEWDEF('public.open_orders'::regclass, true) AS view_definition;
+
+SELECT
+    c.conname,
+    c.conrelid::regclass AS on_table,
+    c.confrelid::regclass AS points_at
+FROM pg_constraint AS c
+WHERE c.contype = 'f'
+ORDER BY
+    c.conname;
+
+SELECT
+    i.tablename,
+    i.indexname
+FROM pg_indexes AS i
+WHERE i.schemaname = 'public'
+AND   i.tablename IN ('orders', 'orders_old')
+ORDER BY
+    i.tablename,
+    i.indexname;
+
+SELECT
+    HAS_TABLE_PRIVILEGE('swap_reader', 'public.orders', 'SELECT') AS can_read_orders,
+    HAS_TABLE_PRIVILEGE('swap_reader', 'public.orders_old', 'SELECT') AS can_read_orders_old;
+```
+
+The new `orders` had 500 rows, and the view still returned 1,000. Its definition now read `FROM orders_old o`. The foreign key on `order_lines` pointed at `orders_old`. Both indexes, `orders_pkey` and `orders_customer_id`, were on `orders_old`, and the new `orders` had none. It had no constraints, no `NOT NULL` columns and no default either. `swap_reader` could read `orders_old` and could not read `orders`.
+
+```sql
+DROP VIEW public.open_orders;
+DROP TABLE public.order_lines, public.orders, public.orders_old, public.customers;
+DROP ROLE swap_reader; /*If you're following along*/
 ```
 
 The card gives seconds where this file gives milliseconds: 4,086 to 4,148 ms is 4.09 to 4.15 seconds, and 369 to 412 ms is 0.37 to 0.41 seconds.

@@ -90,7 +90,7 @@ ALTER ROLE app_reports IN DATABASE wm_demo SET work_mem = '256MB';
 A session as `app_reports` opened before the `ALTER` and held open for four seconds showed `4MB` when it ran `SHOW work_mem` afterwards. New sessions:
 
 | Session | `SHOW work_mem` |
-|---|---|
+| --- | --- |
 | `app_reports` in `wm_demo` | 256MB |
 | `app_reports` in `wm_other` | 4MB |
 | `app_oltp` in `wm_demo` | 4MB |
@@ -113,7 +113,7 @@ OFFSET 1999990;
 Three runs each:
 
 | `work_mem` | Sort method | Time |
-|---|---|---|
+| --- | --- | --- |
 | 4MB | external merge, Disk: 246640kB | 1,385, 1,354, 1,356 ms |
 | 256MB | external merge, Disk: 246544kB | 1,354, 1,380, 1,355 ms |
 | 1GB | quicksort, Memory: 314777kB | 1,197, 1,202, 1,200 ms |
@@ -176,7 +176,7 @@ JOIN public.wm_orders_b AS b
 ```
 
 | Setting | Hash node | Time |
-|---|---|---|
+| --- | --- | --- |
 | `work_mem` 4MB, multiplier 1.0 | Batches: 32, Memory Usage: 3232kB | 837 ms |
 | 4MB, 2.0 (the default) | Batches: 16, Memory Usage: 6449kB | 816 ms |
 | 4MB, 4.0 | Batches: 8, Memory Usage: 12897kB | 819 ms |

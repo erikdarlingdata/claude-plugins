@@ -84,7 +84,7 @@ JOIN rows_wanted AS rw2
 WHERE rw1.id = 42;
 ```
 
-The plan gets a `CTE rows_wanted` node that reads all 100,000 rows: 2,942 buffers. Both references are CTE Scans that throw away 99,999 rows each. The stored result didn't fit in the default 4 MB of `work_mem`, so it went to disk. On **18** and later the plan says `Storage: Disk Maximum Storage: 21290kB`, about 21 MB, with 2,661 temp pages written and read back.
+The plan gets a `CTE rows_wanted` node that reads all 100,000 rows: 2,942 buffers. Both references are CTE Scans that throw away 99,999 rows each. The stored result didn't fit in the default 4 MB of `work_mem`, so it went to disk. On **18** and later the plan says `Storage: Disk  Maximum Storage: 21290kB`, about 21 MB, with 2,661 temp pages written and read back.
 
 Write `AS NOT MATERIALIZED` after the CTE's name and run it again. Each reference becomes its own index-only scan, and the query reads 6 buffers.
 

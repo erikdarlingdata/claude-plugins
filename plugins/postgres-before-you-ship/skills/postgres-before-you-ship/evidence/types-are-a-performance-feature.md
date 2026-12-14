@@ -95,7 +95,7 @@ SELECT
     CAST(2147483647 AS integer) + 1;
 ```
 
-That returned `ERROR: integer out of range`.
+That returned `ERROR:  integer out of range`.
 
 ```sql
 DROP TABLE public.type_demo; /*If you're following along*/
