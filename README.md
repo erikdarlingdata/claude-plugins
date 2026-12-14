@@ -95,6 +95,28 @@ what it costs, what it risks, how fast it works, and when it backfires. The
 skill walks the same questions as the web version, and reads the card for each
 one that applies before saying anything about it.
 
+### `postgres-query-plans`
+
+Teaches Claude to read PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` output and say what is actually slow, and why.
+
+```
+/plugin install postgres-query-plans@erikdarling
+```
+
+Paste a plan and ask. The skill is model-invoked.
+
+It is built out of the conclusions that sound right and are wrong:
+
+- **`actual time` and `rows` are averages per loop.** Multiply by `loops` for the total. On a parallel node they are
+  averages per process.
+- **Compare `Workers Planned` with `Workers Launched`.** A query can run with fewer workers than planned, or none.
+- **Estimated rows are compared with actual rows per execution**, and a parallel node's estimate is per process.
+- **`Buffers` hit, read, dirtied and written, and temp blocks**, tell a spill from a cache miss.
+- **Planning time and execution time** are different numbers, and neither includes sending the result.
+
+Each fact in it links to the PostgreSQL documentation and says which versions it applies to. The facts the docs do not
+state were measured on PostgreSQL 18.7 and are marked that way.
+
 ### `sqlserver-docs-first`
 
 A verifier agent for SQL Server claims. Model memory is unreliable for DDL syntax, version availability and
@@ -259,6 +281,7 @@ copilot plugin marketplace add erikdarlingdata/claude-plugins
 copilot plugin install sqlserver-query-plans@erikdarling
 copilot plugin install sqlserver-before-you-ship@erikdarling
 copilot plugin install postgres-before-you-ship@erikdarling
+copilot plugin install postgres-query-plans@erikdarling
 copilot plugin install sqlserver-tune-a-query@erikdarling
 copilot plugin install postgres-tune-a-query@erikdarling
 ```
