@@ -28,6 +28,8 @@ In a test, a covering index on two million orders took 138 MB uncompressed, 98 M
 
 Turning it on for a table that's mostly `nvarchar(max)` stored off-row, rebuilding it over a weekend, and saving 10 pages.
 
+A table with sparse columns can't be compressed, so a page compression standard fails there. Creating or rebuilding an index on it with `DATA_COMPRESSION` raises error 10622, and adding a sparse column to a compressed table raises 11418 (checked on SQL Server 2025).
+
 ## Evidence
 
 Demo code and measurements: [evidence/start-with-page-compression.md](../evidence/start-with-page-compression.md). Open it to quote a number or run the demo.
@@ -39,3 +41,4 @@ Demo code and measurements: [evidence/start-with-page-compression.md](../evidenc
 - [Creating SQL Server Indexes: Stored Options vs. Creation Options](https://erikdarling.com/creating-sql-server-indexes-stored-options-vs-creation-options/)
 - [Can Rowstore Compression Beat Columnstore Compression In SQL Server?](https://erikdarling.com/can-rowstore-compression-beat-columnstore-compression/) (Joe Obbish)
 - [Data compression](https://learn.microsoft.com/en-us/sql/relational-databases/data-compression/data-compression) (Microsoft)
+- [Use sparse columns](https://learn.microsoft.com/en-us/sql/relational-databases/tables/use-sparse-columns) (Microsoft)

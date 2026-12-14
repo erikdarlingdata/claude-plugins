@@ -95,6 +95,28 @@ what it costs, what it risks, how fast it works, and when it backfires. The
 skill walks the same questions as the web version, and reads the card for each
 one that applies before saying anything about it.
 
+### `postgres-query-plans`
+
+Teaches Claude to read PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` output and say what is actually slow, and why.
+
+```
+/plugin install postgres-query-plans@erikdarling
+```
+
+Paste a plan and ask. The skill is model-invoked.
+
+It is built out of the conclusions that sound right and are wrong:
+
+- **`actual time` and `rows` are averages per loop.** Multiply by `loops` for the total. On a parallel node they are
+  averages per process.
+- **Compare `Workers Planned` with `Workers Launched`.** A query can run with fewer workers than planned, or none.
+- **Estimated rows are compared with actual rows per execution**, and a parallel node's estimate is per process.
+- **`Buffers` hit, read, dirtied and written, and temp blocks**, tell a spill from a cache miss.
+- **Planning time and execution time** are different numbers, and neither includes sending the result.
+
+Each fact in it links to the PostgreSQL documentation and says which versions it applies to. The facts the docs do not
+state were measured on PostgreSQL 18.7 and are marked that way.
+
 ### `sqlserver-docs-first`
 
 A verifier agent for SQL Server claims. Model memory is unreliable for DDL syntax, version availability and
@@ -156,6 +178,27 @@ The skill uses the tools you have: the Performance Monitor MCP server, DarlingDa
 required. It only reads production, and it runs its tests on the copy. It is an instruction, not a lock, so pair it with
 `sqlserver-write-guard` and a login that cannot change production. See its
 [README](plugins/sqlserver-tune-a-query/README.md).
+
+### `postgres-tune-a-query`
+
+A skill that makes Claude tune one slow PostgreSQL query or function in a fixed order. It is the PostgreSQL
+counterpart of `sqlserver-tune-a-query`.
+
+```
+/plugin install postgres-tune-a-query@erikdarling
+```
+
+Claude ranks queries by the change in `pg_stat_statements` between two reads. It reads the plan with
+`EXPLAIN (ANALYZE, BUFFERS)`, and it reproduces the query on a copy of the database. It runs as the role that runs the query
+in production, with the parameter values that make it slow. Then Claude writes three to six variants, compares their
+results with the original's results, and times them in both orders. It recommends one variant, and after the change
+ships it checks the result on production against a baseline and a control. It stops and asks when the repro does not
+match production, or when the best variant needs a change on production.
+
+The skill uses the sources you have: `pg_stat_statements`, `pg_stat_activity`, the server log, the Performance Monitor
+MCP server, and the `postgres-before-you-ship` plugin. None of them is required. It only reads production, and it runs
+its tests on the copy. It is an instruction, not a lock, so run Claude with a role that cannot change production. See its
+[README](plugins/postgres-tune-a-query/README.md).
 
 ### `review-agents`
 
@@ -238,7 +281,9 @@ copilot plugin marketplace add erikdarlingdata/claude-plugins
 copilot plugin install sqlserver-query-plans@erikdarling
 copilot plugin install sqlserver-before-you-ship@erikdarling
 copilot plugin install postgres-before-you-ship@erikdarling
+copilot plugin install postgres-query-plans@erikdarling
 copilot plugin install sqlserver-tune-a-query@erikdarling
+copilot plugin install postgres-tune-a-query@erikdarling
 ```
 
 Or add just the skill, without the marketplace:
