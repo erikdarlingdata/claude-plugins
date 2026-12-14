@@ -1,7 +1,7 @@
 {
   "name": "sqlserver-tune-a-query",
   "description": "A skill that tunes one slow SQL Server query or procedure in order: find it, read the plan with a plan tool, reproduce it on a copy with the values that hurt, write a few variants, compare their results and their CPU and elapsed time, and recommend one.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": {
     "name": "Erik Darling",
     "email": "erik@erikdarling.com",
