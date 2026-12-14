@@ -34,7 +34,7 @@ The cards named below are in the `postgres-before-you-ship` plugin in this marke
 
 - Get the plan with `EXPLAIN (ANALYZE, BUFFERS, SETTINGS)`, on the copy after step 3. On production, only read a plan that `auto_explain` already logged. See [Look before you touch](https://github.com/erikdarlingdata/claude-plugins/blob/main/plugins/postgres-before-you-ship/skills/postgres-before-you-ship/cards/look-before-you-touch.md). If the `postgres-query-plans` plugin is installed, use it to read the plan.
 - Write down where the time goes. Look at the actual time of each node, estimated rows against actual rows, `Rows Removed by Filter`, buffers, and sorts or hashes that went to disk.
-- Actual rows and actual time are averages per loop. Multiply by `loops` before you compare them with the estimate. Node times include the time of their children.
+- Actual rows and actual time are averages per loop, the same basis as the estimate, so compare them with the estimate directly. Multiply by `loops` only for the node's total rows and total time. An estimate of 1 against an actual of 1 with `loops=1000` is a correct estimate. Node times include the time of their children.
 - Costs are unitless estimates and `EXPLAIN` never recalculates them after the run. When the plan has actual times, ignore the costs.
 - A node's timing costs time. If two plans differ by a small amount, confirm it with `TIMING OFF`. The total execution time is still measured.
 - Plain `EXPLAIN` and a plan from a different set of values are not the plan the app got. After step 3, get the plan for the app's values.

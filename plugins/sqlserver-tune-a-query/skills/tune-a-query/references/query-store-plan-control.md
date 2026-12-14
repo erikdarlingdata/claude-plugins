@@ -77,7 +77,7 @@ Source: [Query Store hints](https://learn.microsoft.com/en-us/sql/relational-dat
 
 - A Query Store hint attaches to one `query_id`. Query Store is a per-database store, so the hint applies in that database only.
 - Set it with `sys.sp_query_store_set_hints` and clear it with `sys.sp_query_store_clear_hints`. The hint text has the form `N'OPTION (...)'`. A new call replaces the earlier hint text for that `query_id`.
-- If a hint makes the query fail, the engine ignores the hint and the query still runs. The failure shows only in `sys.query_store_query_hints` (`last_query_hint_failure_reason_desc`, `query_hint_failure_count`). Read it after you set a hint, because the call itself succeeds.
+- If a hint makes the query fail, the engine ignores the hint and the query still runs. The exception is `ABORT_QUERY_EXECUTION` (SQL Server 2025), which blocks the query on purpose. A statement that never runs can have that hint, so check for it. The failure shows only in `sys.query_store_query_hints` (`last_query_hint_failure_reason_desc`, `query_hint_failure_count`). Read it after you set a hint, because the call itself succeeds.
 - Query Store hints are not supported for a statement that qualifies for simple parameterization.
 - Query Store hints override a hard-coded statement hint and a plan guide.
 - Microsoft ships a sample procedure that sets or clears hints for every `query_id` that has one `query_hash` (`sp_query_store_modify_hints_by_query_hash`, linked from the page above). Use it when one statement appears under many `query_id` values.
