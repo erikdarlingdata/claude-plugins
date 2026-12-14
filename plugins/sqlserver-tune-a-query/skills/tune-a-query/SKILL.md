@@ -55,7 +55,7 @@ This skill is for queries that read data. If the slow statement changes data (`I
 
 ## 5. Compare the variants
 
-Use `sp_CompareQueryVariants` from Erik Darling's DarlingData repository (https://github.com/erikdarlingdata/DarlingData). It installs into `master`, and it runs the variants in the database that you call it from.
+Use `sp_CompareQueryVariants` from Erik Darling's DarlingData repository (https://github.com/erikdarlingdata/DarlingData). It installs into `master`, and it runs the variants in the database that you call it from. Call it as `dbo.sp_CompareQueryVariants` from the database that the queries belong to. A call as `master.dbo.sp_CompareQueryVariants` runs every variant in `master`, so a variant that reads `DB_NAME()` or system views compares the wrong database. If you pass `@result_columns`, every column must allow NULL.
 
 If it is not on the server of the copy, install it there if you have permission. Install the file `sp_CompareQueryVariants/sp_CompareQueryVariants.sql` from the DarlingData repository. Until the procedure is in a monthly release, the file is on the `dev` branch. The `DarlingData.sql` file in the `dev-latest` pre-release also installs it, together with every other DarlingData procedure. The copy is a server that no user depends on, so this does not break the rule about installing on production.
 
