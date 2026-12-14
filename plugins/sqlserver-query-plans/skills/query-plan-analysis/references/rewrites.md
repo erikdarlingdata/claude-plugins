@@ -159,6 +159,22 @@ the source. See `warnings.md`.
 the optimizer doing something without explaining why it did it. Legitimate once you
 understand the cause. Say what the cause was.
 
+Fine print on hints, before you add one:
+
+- A join hint in `OPTION` (`LOOP JOIN`, `MERGE JOIN`, `HASH JOIN`) applies to every
+  join in the statement, including joins inside `EXISTS` and `APPLY`. If one of them
+  can only be a nested loops join, the statement fails with error 8622. That error
+  means the hints left the optimizer no valid plan. See [Query hints](https://learn.microsoft.com/en-us/sql/t-sql/queries/hints-transact-sql-query).
+- `NO_PERFORMANCE_SPOOL` is an `OPTION` hint. Inside `USE HINT` it fails with Msg
+  10715 (checked on SQL Server 2025). Removing a spool does not remove the nested
+  loops join above it, which can then read its inner side again for every outer row.
+- `OPTIMIZE FOR` is defined per variable it names. To pin a plan shape, name every
+  parameter that drives it, because we expect an unnamed parameter to still be
+  compiled from its sniffed value.
+- `DISABLE_OPTIMIZER_ROWGOAL` changes only operators under a row goal (`TOP`,
+  `FAST N`, `IN`, `EXISTS`). Before you try it, look for `EstimateRowsWithoutRowGoal`
+  on the operators you want to change. Without it, the hint has nothing to change there.
+
 **`NOLOCK`.** It is `READ UNCOMMITTED`. Dirty reads, missing rows, duplicated rows.
 It reads no fewer pages. It fixes nothing in a plan.
 
@@ -167,6 +183,11 @@ sort or hash aggregate over the inflated row set.
 
 **Rewriting `IN` as `EXISTS` as a `JOIN`.** The optimizer normalizes them. Not why
 the plan is bad.
+
+**Adding a `GROUP BY` to an aggregate.** It changes the result when no row qualifies.
+`SELECT COUNT_BIG(*) FROM t WHERE 1 = 0` returns one row with 0. The same query with
+`GROUP BY ()` or `GROUP BY ROLLUP(...)` returns no rows (checked on SQL Server 2025).
+A test on data where rows always qualify does not see the difference.
 
 **The missing-index request, pasted as DDL.** See `indexes.md`.
 
