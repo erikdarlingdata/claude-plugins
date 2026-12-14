@@ -21,6 +21,7 @@ This skill is for queries that read data. If the slow statement changes data (`I
   - The Query Store views: `sys.query_store_query`, `sys.query_store_plan` and `sys.query_store_runtime_stats`.
 - Record how often it runs, how long it takes, and whether that changed recently.
 - If it got slow on a specific day, look for what changed that day before you rewrite anything. Examples are a new plan, a deployment, a statistics update and a large data load. A query that got slow last Tuesday is a different problem from a query that was always slow.
+- Read `references/sources.md` before you trust a number. It covers what each source cannot see, the time zones, and the check for a force or a hint on the statement.
 
 ## 2. Read the plan
 
@@ -92,6 +93,7 @@ For the comparison:
 - If `types_match` is `not checked`, the procedure cannot describe the variant. Its match comes from the values only, so compare its column types yourself.
 - Recommend one variant and give the reason.
 - Say what the recommendation needs on production: a code change, a new index, or a hint. For an index, say what it costs on writes and storage. Do not make the change on production.
+- If the recommendation is a forced plan or a Query Store hint, or the statement already has one, read `references/query-store-plan-control.md` first.
 - Read the plan of the winning variant and say where the remaining time goes. That is the next round.
 
 ## Stop and ask when
