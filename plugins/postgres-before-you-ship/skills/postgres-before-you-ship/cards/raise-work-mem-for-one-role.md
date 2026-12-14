@@ -34,7 +34,7 @@ For the next session, and only if the spill was the problem. With `log_temp_file
 
 It did not run faster. At 4 MB the sort took 1.03 to 1.05 seconds, and in memory it took 1.21. On a second pass of the same test the times were 1.41 to 1.48 and 1.52 to 1.54 seconds. The spill wrote 48,968 kB to a fast disk that the operating system cached, and the in-memory sort was no quicker than that.
 
-Wider rows showed a gain. `SELECT *` sorted at 4 MB took 1.35 to 1.38 seconds and wrote 246,640 kB. At 256 MB it still spilled (246,544 kB, same time), and at 1 GB it sorted in memory in 1.20 seconds. The same 4 MB sort took 1.41 to 1.48 seconds on the other pass, so a tenth of a second between two settings is noise. Raise it where the log shows files and the timing shows a gain, and measure the gain.
+Wider rows showed a small gain. `SELECT *` sorted at 4 MB took 1.35 to 1.38 seconds and wrote 246,640 kB. At 256 MB it still spilled (246,544 kB, same time), and at 1 GB it sorted in memory in 1.20 seconds. Two passes of the same test differed by up to 40%, so compare settings inside one run, and treat a gain this small as noise until it repeats. Raise it where the log shows files and the timing shows a gain, and measure the gain.
 
 Hash joins move the same way, in steps. A hash join at 4 MB split into 32 batches at `hash_mem_multiplier = 1.0`. It used 16 at the default 2.0 and 8 at 4.0, with the hash table at 3,232, 6,449 and 12,897 kB. A `work_mem` of 8 MB with a multiplier of 1.0 gave the same 16 batches as the default. The join's time barely moved (798 to 837 ms in all four runs). One hash join at the defaults left 30 temporary files, 30 log lines at `log_temp_files = 0`.
 
