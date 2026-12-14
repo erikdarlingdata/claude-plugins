@@ -46,6 +46,7 @@ Scan the code for these and read the cards they point to. One statement can matc
 ### Queries that read
 
 - `SELECT *`, or more columns than the caller uses → [Ask for less](cards/ask-for-less.md)
+- `work_mem` raised for the whole server, a plan with `Sort Method: external merge  Disk:` or a Hash node with more than one batch, `temporary file` lines in the log → [Raise work_mem for one role](cards/raise-work-mem-for-one-role.md)
 - `OFFSET ... LIMIT` deep into a result, `ROW_NUMBER()` paging, `COUNT(*) OVER ()` next to a page of rows → [Find the page, then fetch the rows](cards/find-the-page-then-fetch-the-rows.md)
 - A function or cast on a column in `WHERE` or `ON` (`LOWER(col)`, `COALESCE(col, ...)`, `CAST(col AS ...)`), `LIKE '%...'` or `ILIKE`, a column compared to a value of another type → [Filter so indexes can help you](cards/filter-so-indexes-can-help-you.md)
 - `col = $1 OR $1 IS NULL`, one query that handles every combination of optional filters → [Only search what was asked for](cards/only-search-what-was-asked-for.md)
@@ -84,6 +85,7 @@ Scan the code for these and read the cards they point to. One statement can matc
 - `text` or `varchar` for numbers and dates, `numeric` where `integer` or `bigint` fits, `timestamp` where `timestamptz` was meant, a column type that doesn't match what it's compared to → [Types are a performance feature](cards/types-are-a-performance-feature.md)
 - `serial` or `integer` identity on a table that could reach billions of rows, random `uuid` keys (`gen_random_uuid()`), `CLUSTER` → [Choose your key on purpose](cards/choose-your-key-on-purpose.md)
 - A table that's loaded, worked on and emptied over and over, `UNLOGGED`, `TRUNCATE` and reload → [Staging tables can skip the WAL](cards/staging-tables-can-skip-the-wal.md)
+- A new table filled with `CREATE TABLE ... AS`, `COPY` or `INSERT ... SELECT` and renamed into place with `ALTER TABLE ... RENAME`, no `ANALYZE` before the rename → [Analyze before you swap](cards/analyze-before-you-swap.md)
 - A big table that only grows, queried by date ranges, with a B-tree on the date column → [Big append-only tables want BRIN](cards/big-append-only-tables-want-brin.md)
 - Columns left nullable or unconstrained, `CHECK` constraints expected to speed up queries, `NOT VALID` constraints never validated, foreign key columns with no index → [Constraints help the planner](cards/constraints-help-the-optimizer.md)
 - One very wide table, or a table split into several narrow ones → [Normalize until it hurts, then measure](cards/normalize-until-it-hurts-then-measure.md)
@@ -92,11 +94,11 @@ Scan the code for these and read the cards they point to. One statement can matc
 - `jsonb` or `json` columns, queries that filter on keys inside them → [jsonb is a column, not a schema](cards/jsonb-is-a-column-not-a-schema.md)
 - `ALTER TABLE ... ADD COLUMN`, especially with a volatile default → [Some ALTERs are free. Some aren't.](cards/some-alters-are-free-some-aren-t.md)
 - `ALTER TABLE ... ALTER COLUMN ... TYPE` → [The most dangerous ALTER](cards/the-most-dangerous-alter.md)
-- Autovacuum settings, `VACUUM FULL`, a table with millions of updates or deletes a day → [Vacuum has to keep up](cards/vacuum-has-to-keep-up.md)
+- Autovacuum settings, `VACUUM FULL`, `INDEX_CLEANUP`, a table with millions of updates or deletes a day → [Vacuum has to keep up](cards/vacuum-has-to-keep-up.md)
 
 ### Indexes
 
-- `CREATE INDEX` without `CONCURRENTLY`, `REINDEX`, or `DROP INDEX` in a deploy script for a live table → [Index work on a live table](cards/index-work-on-a-live-table.md)
+- `CREATE INDEX` without `CONCURRENTLY`, `REINDEX`, or `DROP INDEX` in a deploy script for a live table, an index rebuilt on a schedule because it keeps bloating → [Index work on a live table](cards/index-work-on-a-live-table.md)
 - A new index from a tool's suggestion → [Audit before you add](cards/audit-before-you-add.md), [Key order decides the seek](cards/key-order-decides-the-seek.md), [Widen before you add](cards/widen-before-you-add.md)
 - A new index whose leading keys match an existing one → [Widen before you add](cards/widen-before-you-add.md), [Merge the near-duplicates](cards/merge-the-near-duplicates.md)
 - An equality and a range predicate on the same index's keys, or a range column first → [Key order decides the seek](cards/key-order-decides-the-seek.md)
@@ -136,6 +138,7 @@ Check for an open transaction first (see above).
 #### It reads data: a new query
 
 - How much data are you asking for? *(SELECT *, wide rows)* → [Ask for less](cards/ask-for-less.md)
+- Does a sort or hash spill to disk? *(Sort Method: external merge, Batches above 1, temp files in the log)* → [Raise work_mem for one role](cards/raise-work-mem-for-one-role.md)
 - Showing results a page at a time? *(OFFSET and LIMIT, ROW_NUMBER, page 1 of 10,000)* → [Find the page, then fetch the rows](cards/find-the-page-then-fetch-the-rows.md)
 - How are you filtering? *(Functions on columns, mismatched types, wildcards)* → [Filter so indexes can help you](cards/filter-so-indexes-can-help-you.md)
 - Is it a search with optional filters? *(Any combination of parameters, where NULL means "don't filter on this")* → [Only search what was asked for](cards/only-search-what-was-asked-for.md)
@@ -186,6 +189,7 @@ Check for an open transaction first (see above).
 - What types are these columns, really? *(Numbers as text, numeric everywhere, dates as strings)* → [Types are a performance feature](cards/types-are-a-performance-feature.md)
 - What's the key? *(Identity or UUID, integer or bigint)* → [Choose your key on purpose](cards/choose-your-key-on-purpose.md)
 - Is it a staging table? *(Loaded, worked on, emptied, loaded again)* → [Staging tables can skip the WAL](cards/staging-tables-can-skip-the-wal.md)
+- Loading a new table to swap in? *(CREATE TABLE AS, COPY, then a rename)* → [Analyze before you swap](cards/analyze-before-you-swap.md)
 - Will it mostly be summed and counted? *(Big date ranges over a table that only grows)* → [Big append-only tables want BRIN](cards/big-append-only-tables-want-brin.md)
 - NULLs, defaults, constraints? *(They help plans too, some of them)* → [Constraints help the planner](cards/constraints-help-the-optimizer.md)
 - One wide table or several narrow ones? *(When denormalizing is honest vs lazy)* → [Normalize until it hurts, then measure](cards/normalize-until-it-hurts-then-measure.md)

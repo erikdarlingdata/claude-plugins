@@ -90,7 +90,7 @@ Ask for a review of a query, a PL/pgSQL function, a table, or an index change,
 or point Claude at a pull request that touches Postgres. The skill is
 model-invoked.
 
-It has 61 cards, tested on PostgreSQL 19 and 18. Each one gives one action and
+It has 63 cards, tested on PostgreSQL 19 and 18 (the numbers added in 1.2.0 only on 18.7). Each one gives one action and
 what it costs, what it risks, how fast it works, and when it backfires. The
 skill walks the same questions as the web version, and reads the card for each
 one that applies before saying anything about it.

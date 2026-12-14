@@ -116,3 +116,101 @@ DROP TABLE public.live_demo; /*If you're following along*/
 ```
 
 **Postgres 18** doesn't have `REPACK`, and rejects it as a syntax error.
+
+## An index that bloats again after REINDEX
+
+Measured on **Postgres 18.7** with `CREATE EXTENSION pgstattuple`. Three tables of one million rows (`fillfactor = 90`, a primary key and a B-tree on `k`, autovacuum off, built and then `REINDEX`ed), each a different churn pattern for ten rounds of 100,000 rows:
+
+```sql
+CREATE TABLE public.rb_di
+(
+    id integer PRIMARY KEY,
+    k integer NOT NULL,
+    v integer NOT NULL,
+    filler char(50) NOT NULL DEFAULT 'x'
+)
+WITH (fillfactor = 90, autovacuum_enabled = off);
+
+INSERT INTO
+    public.rb_di
+(
+    id,
+    k,
+    v
+)
+SELECT
+    g.i,
+    (CAST(g.i AS bigint) * 7919) % 1000003,
+    0
+FROM GENERATE_SERIES(1, 1000000) AS g(i);
+
+CREATE INDEX rb_di_k ON public.rb_di (k);
+
+VACUUM (ANALYZE) public.rb_di;
+REINDEX TABLE public.rb_di;
+```
+
+Round `r` from 0 to 9, on three copies of that table:
+
+```sql
+/*rb_di: delete and put the same rows back, then VACUUM*/
+WITH d AS
+(
+    DELETE FROM public.rb_di WHERE id % 10 = 0 RETURNING *
+)
+INSERT INTO public.rb_di SELECT * FROM d;
+
+VACUUM public.rb_di;
+
+/*rb_up: change a column no index covers, then VACUUM*/
+UPDATE public.rb_up SET v = v + 1 WHERE id % 10 = 0;
+
+VACUUM public.rb_up;
+
+/*rb_dv: delete and put the same rows back, VACUUM once after round 9*/
+WITH d AS
+(
+    DELETE FROM public.rb_dv WHERE id % 10 = 0 RETURNING *
+)
+INSERT INTO public.rb_dv SELECT * FROM d;
+```
+
+The sizes and the counters after the ten rounds (`pg_stat_reset_single_table_counters` ran before round 0):
+
+```sql
+SELECT
+    pg_relation_size('public.rb_dv_k') AS k_bytes,
+    s.index_size,
+    s.avg_leaf_density,
+    s.leaf_fragmentation
+FROM pgstatindex('public.rb_dv_k') AS s;
+
+SELECT
+    t.n_tup_ins,
+    t.n_tup_upd,
+    t.n_tup_hot_upd,
+    t.n_tup_del
+FROM pg_stat_user_tables AS t
+WHERE t.relname = 'rb_dv';
+```
+
+| Table | Index `k` after `REINDEX` | After ten rounds | Leaf density | `n_tup_ins` / `n_tup_del` | `n_tup_upd` / HOT |
+|---|---|---|---|---|---|
+| `rb_di` (vacuum each round) | 22,487,040 bytes | 22,487,040 | 90.01 | 1,000,000 / 1,000,000 | 0 / 0 |
+| `rb_up` (update, vacuum each round) | 22,487,040 | 22,487,040 | 90.01 | 0 / 0 | 1,000,000 / 975,950 |
+| `rb_dv` (one vacuum at the end) | 22,487,040 | 44,941,312 | 45.14 (fragmentation 49.99) | 1,000,000 / 1,000,000 | 0 / 0 |
+
+`REINDEX INDEX public.rb_dv_k` took 314 ms and put it back at 22,487,040 bytes and a density of 90.01. The delete and insert counters match whether vacuum kept up or not. They point at the pattern, and the index size says whether vacuum is keeping up with it.
+
+`pgstatindex` timings, `\timing on`, index in cache: 10.6 ms the first time and 1.8 ms the second on the 44,941,312-byte `rb_dv_k`, and 242 ms for a 428 MB index (449,249,280 bytes) on a 20 million row table, built just before:
+
+```sql
+CREATE TABLE public.pgsi_big AS SELECT g.i AS id FROM GENERATE_SERIES(1, 20000000) AS g(i);
+CREATE INDEX pgsi_big_id ON public.pgsi_big (id);
+
+SELECT index_size, avg_leaf_density FROM pgstatindex('public.pgsi_big_id');
+```
+
+Its `avg_leaf_density` was 90.04. Cold-cache timings were not measured.
+
+The card rounds sizes the way `pg_size_pretty` does, in units of 1,048,576 bytes: 22,487,040 bytes is 21.4 MB, 44,941,312 is 42.9 MB and 449,249,280 is 428 MB. It rounds 10.6 ms to 11 ms.
