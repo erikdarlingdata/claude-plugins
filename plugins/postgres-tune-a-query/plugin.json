@@ -1,0 +1,26 @@
+{
+  "name": "postgres-tune-a-query",
+  "description": "A skill that tunes one slow PostgreSQL query or function in order: find it with pg_stat_statements deltas, read its plan with EXPLAIN (ANALYZE, BUFFERS), reproduce it on a copy with the values and the role that hurt, compare variants by results and elapsed time, and prove the change on production.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Erik Darling",
+    "email": "erik@erikdarling.com",
+    "url": "https://erikdarling.com"
+  },
+  "homepage": "https://erikdarling.com",
+  "repository": "https://github.com/erikdarlingdata/claude-plugins",
+  "license": "MIT",
+  "category": "database",
+  "keywords": [
+    "postgres",
+    "postgresql",
+    "performance",
+    "query-tuning",
+    "query-plans",
+    "explain",
+    "pg-stat-statements"
+  ],
+  "skills": [
+    "skills/"
+  ]
+}
