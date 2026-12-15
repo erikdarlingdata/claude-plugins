@@ -20,6 +20,7 @@ Before you judge a diff, read the code around it: the module it lives in, its ca
 - **Naming**: Identifiers should describe intent. Flag misleading or generic names.
 - **Project conventions**: Read nearby files to learn the patterns. Don't impose outside conventions.
 - **Spec**: If the brief names an issue or request, compare the diff with it. A change that misses part of it, or does more than it asked, is a finding. Quote the requirement. A defect the brief, plan or issue itself asked for is still a finding: mark it **brief-mandated** and let the dispatcher decide.
+- **Long comments**: A comment is a few lines that explain the code as it is. Flag a comment that holds history, measurements, design reasons or notes on the old code. That text goes in the PR body or the issue.
 - **Reuse**: Before accepting a new helper, grep for an existing one that does the same job. Flag duplicates. This does not change the three-similar-lines rule below.
 
 ## What NOT to flag
