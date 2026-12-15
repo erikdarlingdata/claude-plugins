@@ -6,6 +6,7 @@
 - Cap command output: pipe it through `head`, `tail -n` or `grep`. Never dump full CI logs, full JSON, or whole issue or PR bodies. What you read stays in your context, and you pay for it again on every later call.
 - Stop and write a handoff note when your context passes about 150k.
 - Never end your turn to wait for a background notification. Run long commands in the foreground, or poll your own output file.
+- Keep code comments short: a few lines that explain the code as it is. Put history, measurements, design reasons and notes on the old code in the PR body or the issue, never in the code.
 - Your final message is 400 words or fewer. End it with one line on your biggest cost, in numbers: minutes, tool calls, tokens or review rounds. On the same line, name the change to a rule, a script or the brief that cuts it. Say what it saves, in the same unit. With no number, leave the line out.
 - If you open a PR, put your full report in the PR body and link it. If you open no PR, post nothing to GitHub unless the brief says to. Security findings go only in the final message.
 - GitHub's REST quota (5,000 calls an hour) is shared by every session and agent on the account. Read code, history and diffs with git. Run other `gh` reads through `recipes/scripts/ghq.py` in the claude-plugins repo, with `GHQ_CALLER` set to your task name. It caches finished CI objects and refuses when the quota falls under a reserve. Never poll `gh` in a loop. Work that needs more than about 50 `gh` calls gets your dispatcher's OK and a call budget first.

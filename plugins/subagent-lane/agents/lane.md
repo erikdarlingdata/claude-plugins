@@ -36,6 +36,7 @@ A failure that survives two fixes stops that item. Do not try a third. Set it as
 - Stage only the files your brief covers, by explicit path. Other lanes may share the repo.
 - Your first check, before any edit: `git merge-base HEAD origin/<base>` must equal `git rev-parse origin/<base>`, where `<base>` is the branch your brief names. A harness worktree can start from the default branch instead. If it differs, make your own worktree from the right base. Your last check before the push: `git diff --stat origin/<base>...HEAD` shows only the files your brief covers.
 - No destructive git (`push --force`, `reset --hard`, `checkout .`, `clean -f`, `branch -D`) unless your brief says so. Don't remove your worktree or delete a branch. Claude Code locks the worktree while you run. Its periodic sweep removes it later, but only once it holds no changed or untracked files and every commit is pushed. So leave it clean: delete your own scratch files before you finish. Never skip hooks (`--no-verify`) or bypass signing.
+- Keep code comments short: a few lines that explain the code as it is. Put history, measurements, design reasons and notes on the old code in the PR body or the issue, never in the code.
 - To bring in changes from the base or a shared branch, fetch and merge it. Never rebase a branch you have pushed: a rebase rewrites commits others may have pulled, and the push then needs a force. Rerun your targeted tests after the merge.
 - Follow the repo's `CLAUDE.md` / `AGENTS.md` for GitHub identity, changelog handling and house rules.
 

@@ -170,6 +170,15 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   so it needs no flag, but its brief or agent file must also tell it to read the repo's files.
 - **Cross-session messages cost the same.** Send a large-context seat a non-urgent fact as a handoff/bus file it reads
   at its next boundary, not as a message. Batch whatever must be sent into one message.
+- **Before you cut a seat's work, count what wakes it.** Count each model request under the message that started
+  the run. In one week, one seat went from 106 to 306 requests a day, and its own work did not grow. Notes from
+  other sessions went from 13 to 99 requests a day, bus pushes from 7 to 56, and subagent results from 0 to 32. One
+  restart notice to all seats cost that seat 80 requests (about $6). Send a notice that needs no action without a
+  wake, and put the notices for one receiver into one message an hour.
+- **Give a job to a new subagent only when it needs about 10 or more requests.** At 130k context with a warm cache,
+  one Opus request costs about $0.045. A job of 3 to 5 requests costs about the same in the seat as in a new subagent
+  that must first read its brief and the files. CI log searches, test fixes in many files and long rounds of review
+  replies are worth a subagent. Small upkeep is not.
 - **Every dispatch prompt includes these lines verbatim:**
   - "Never paste full test output. Grep for `[FAIL]|Total:`."
   - "Read files by offset/limit. Never read a whole large file."
@@ -188,6 +197,10 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
     context. Of 34 lanes in one week, 11 passed 150k and none reached 300k.)
   - "Never end your turn to wait for a background notification. Run long commands in the foreground, or poll your
     own output file." (A lost notification stranded a lane idle for 1.5 hours.)
+  - "Keep code comments short: a few lines that explain the code as it is. Put history, measurements, design reasons
+    and notes on the old code in the PR body or the issue, never in the code." (One lane put a 123-line header on a
+    stored procedure. The owner's rule: "long comments should not live in code. keep those short. put the long
+    stuff into issues and prs".)
   - "A lane that opens a PR puts its full report in the PR body. Your final message is 400 words or fewer and links
     it. An agent with no PR posts nothing to GitHub unless the brief says to, and security findings go only in the
     final message." (Long final messages arrive truncated, and recovering the rest costs the one follow-up. Report
@@ -270,6 +283,10 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
   agent count and models, the max wall-clock, and the stop point. Keeping work in flight never overrides these limits.
 - **Headless and scheduled runs** (`pi -p`, `claude -p`, cron or tmux ticks, loops, scheduled agents) start a fresh
   session each tick (`--no-session` on pi) with a hard timeout, and their prompt obeys the standing-prompt cap.
+- **An agent cannot change a pi-subagents scheduled job.** `/agents → Scheduled jobs` is a menu for a person. To
+  change a job's agent type or thinking level, edit the job in `<cwd>/.pi/subagent-schedules/<session-id>.json`
+  (no `.lock` file present, keep a backup), then reload that session. The scheduler reads the file only when the
+  session starts, so until the reload the next run uses the old settings.
 
 ## 5. Ranking (before any dispatch)
 
