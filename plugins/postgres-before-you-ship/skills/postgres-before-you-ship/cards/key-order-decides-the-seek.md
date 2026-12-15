@@ -10,7 +10,7 @@ Selectivity (how few rows a value matches) is a reasonable place to start, but i
 
 ## What it costs
 
-Maintenance cost is identical regardless of column order. The benefit depends entirely on getting the order right, so a wrong order is full price for a fraction of the payoff.
+The entries are the same in any order, but the upkeep isn't. A million rows inserted in date order left an index that leads with the date at 30 MB, with its pages 90% full. The same rows in an index that leads with the owner landed all over it: 38 MB, 71% full, and about a fifth more WAL for the index. That's a tiebreaker. The benefit still depends on getting the order right for the queries, so a wrong order is full price for a fraction of the payoff.
 
 ## What it risks
 

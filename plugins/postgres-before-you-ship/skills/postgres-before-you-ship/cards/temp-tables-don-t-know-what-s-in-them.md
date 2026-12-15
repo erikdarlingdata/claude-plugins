@@ -18,7 +18,7 @@ Code that runs constantly and creates a temp table every time. Each one adds row
 
 ## How fast it works
 
-The next query. A filter that kept 12,548 of 1.4 million rows was estimated at 489,600, so Postgres merge-joined them against all 3.35 million comments, in 460 to 670 ms on **Postgres 19** and 660 ms to 2 seconds on **Postgres 18**. After `ANALYZE`, the estimate was 12,042, and a Nested Loop that seeks the comments index took 80 to 110 ms on both.
+The next query. A filter that kept 12,548 of 1.4 million rows was estimated at 489,600, so Postgres merge-joined them against all 3.35 million comments, in 460 to 670 ms on **Postgres 19** and 660 ms to 2 seconds on **Postgres 18**. After `ANALYZE`, the estimate was 12,042, and a Nested Loop into the comments index took 80 to 110 ms on both.
 
 ## When it backfires
 

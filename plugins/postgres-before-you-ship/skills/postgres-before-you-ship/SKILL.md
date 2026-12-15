@@ -51,7 +51,7 @@ Scan the code for these and read the cards they point to. One statement can matc
 - A function or cast on a column in `WHERE` or `ON` (`LOWER(col)`, `COALESCE(col, ...)`, `CAST(col AS ...)`), `LIKE '%...'` or `ILIKE`, a column compared to a value of another type → [Filter so indexes can help you](cards/filter-so-indexes-can-help-you.md)
 - `col = $1 OR $1 IS NULL`, one query that handles every combination of optional filters → [Only search what was asked for](cards/only-search-what-was-asked-for.md)
 - A PL/pgSQL variable in `WHERE`, `plan_cache_mode`, prepared statements that run fast then slow → [Variables don't hide their values. Generic plans do.](cards/variables-don-t-hide-their-values.md)
-- `DATE_TRUNC`, `EXTRACT`, `AT TIME ZONE` or a cast to `date` on a column, `BETWEEN` on a timestamp column, `timestamp` mixed with `timestamptz` → [Convert the search value, not the column](cards/convert-the-search-value-not-the-column.md)
+- `DATE_TRUNC`, `EXTRACT`, `AT TIME ZONE` or a cast to `date` on a column, `BETWEEN` on a timestamp column → [Convert the search value, not the column](cards/convert-the-search-value-not-the-column.md)
 - `STRING_TO_ARRAY`, comma-separated list parameters, `IN` lists built in the app, a temp table loaded just to hold a list → [Pass lists as arrays](cards/pass-lists-as-arrays.md)
 - `OR` in a join's `ON` clause → [Index both sides of an OR join, then split it](cards/index-both-sides-of-an-or-join-then-split-it.md)
 - `LEFT JOIN ... WHERE x.col IS NULL`, `NOT IN (SELECT ...)` → [NOT EXISTS says what you mean](cards/not-exists-says-what-you-mean.md)
@@ -60,7 +60,7 @@ Scan the code for these and read the cards they point to. One statement can matc
 - `CREATE TEMPORARY TABLE` followed by queries against it with no `ANALYZE` → [Temp tables don't know what's in them](cards/temp-tables-don-t-know-what-s-in-them.md)
 - PL/pgSQL functions in a `SELECT` list or `WHERE`, `LANGUAGE sql` functions, missing or wrong `IMMUTABLE`/`STABLE` labels → [Most functions hide their work](cards/most-functions-hide-their-work.md)
 - A plan with a Seq Scan on the inner side of a Nested Loop, or a Limit over an Index Scan with a big `Rows Removed by Filter` → [A Seq Scan inside a loop is an index you didn't create](cards/a-seq-scan-inside-a-loop-is-an-index-you-didn-t-create.md), [A Limit over a filtered index scan means a missing index](cards/a-limit-over-a-filtered-index-scan-means-a-missing-index.md)
-- Application code that builds parameters: driver type choices, `text` parameters against `integer` or `varchar` columns, Python `datetime` against `timestamptz` → [The app picks your parameter types](cards/the-app-picks-your-parameter-types.md)
+- Application code that builds parameters: driver type choices, `text` parameters against `integer` or `varchar` columns, Python `datetime` against `timestamptz`, `timestamp` mixed with `timestamptz` → [The app picks your parameter types](cards/the-app-picks-your-parameter-types.md)
 - A filter on two columns that move together (city and zip, make and model) with a bad row estimate, `CREATE STATISTICS` → [Correlated columns need extended statistics](cards/correlated-columns-need-extended-statistics.md)
 - A connection per request, a pool size in the hundreds, `SET`, `PREPARE`, `LISTEN` or advisory locks behind PgBouncer → [Every connection is a process](cards/every-connection-is-a-process.md)
 - `pg_hint_plan` comments, `SET enable_*` in application code, `pg_plan_advice` → [Plan advice, not hints](cards/plan-advice-instead-of-hints.md)
@@ -82,7 +82,7 @@ Scan the code for these and read the cards they point to. One statement can matc
 
 ### Tables
 
-- `text` or `varchar` for numbers and dates, `numeric` where `integer` or `bigint` fits, `timestamp` where `timestamptz` was meant, a column type that doesn't match what it's compared to → [Types are a performance feature](cards/types-are-a-performance-feature.md)
+- `text` or `varchar` for numbers and dates, `numeric` where `integer` or `bigint` fits, a column type that doesn't match what it's compared to → [Types are a performance feature](cards/types-are-a-performance-feature.md)
 - `serial` or `integer` identity on a table that could reach billions of rows, random `uuid` keys (`gen_random_uuid()`), `CLUSTER` → [Choose your key on purpose](cards/choose-your-key-on-purpose.md)
 - A table that's loaded, worked on and emptied over and over, `UNLOGGED`, `TRUNCATE` and reload → [Staging tables can skip the WAL](cards/staging-tables-can-skip-the-wal.md)
 - A new table filled with `CREATE TABLE ... AS`, `COPY` or `INSERT ... SELECT` and renamed into place with `ALTER TABLE ... RENAME`, no `ANALYZE` before the rename → [Analyze before you swap](cards/analyze-before-you-swap.md)
@@ -94,11 +94,11 @@ Scan the code for these and read the cards they point to. One statement can matc
 - `jsonb` or `json` columns, queries that filter on keys inside them → [jsonb is a column, not a schema](cards/jsonb-is-a-column-not-a-schema.md)
 - `ALTER TABLE ... ADD COLUMN`, especially with a volatile default → [Some ALTERs are free. Some aren't.](cards/some-alters-are-free-some-aren-t.md)
 - `ALTER TABLE ... ALTER COLUMN ... TYPE` → [The most dangerous ALTER](cards/the-most-dangerous-alter.md)
-- Autovacuum settings, `VACUUM FULL`, `INDEX_CLEANUP`, a table with millions of updates or deletes a day → [Vacuum has to keep up](cards/vacuum-has-to-keep-up.md)
+- Autovacuum settings, `INDEX_CLEANUP`, a table with millions of updates or deletes a day → [Vacuum has to keep up](cards/vacuum-has-to-keep-up.md)
 
 ### Indexes
 
-- `CREATE INDEX` without `CONCURRENTLY`, `REINDEX`, or `DROP INDEX` in a deploy script for a live table, an index rebuilt on a schedule because it keeps bloating → [Index work on a live table](cards/index-work-on-a-live-table.md)
+- `CREATE INDEX` without `CONCURRENTLY`, `REINDEX`, or `DROP INDEX` in a deploy script for a live table, `VACUUM FULL`, an index rebuilt on a schedule because it keeps bloating → [Index work on a live table](cards/index-work-on-a-live-table.md)
 - A new index from a tool's suggestion → [Audit before you add](cards/audit-before-you-add.md), [Key order decides the seek](cards/key-order-decides-the-seek.md), [Widen before you add](cards/widen-before-you-add.md)
 - A new index whose leading keys match an existing one → [Widen before you add](cards/widen-before-you-add.md), [Merge the near-duplicates](cards/merge-the-near-duplicates.md)
 - An equality and a range predicate on the same index's keys, or a range column first → [Key order decides the seek](cards/key-order-decides-the-seek.md)
@@ -190,7 +190,7 @@ Check for an open transaction first (see above).
 - What's the key? *(Identity or UUID, integer or bigint)* → [Choose your key on purpose](cards/choose-your-key-on-purpose.md)
 - Is it a staging table? *(Loaded, worked on, emptied, loaded again)* → [Staging tables can skip the WAL](cards/staging-tables-can-skip-the-wal.md)
 - Loading a new table to swap in? *(CREATE TABLE AS, COPY, then a rename)* → [Analyze before you swap](cards/analyze-before-you-swap.md)
-- Will it mostly be summed and counted? *(Big date ranges over a table that only grows)* → [Big append-only tables want BRIN](cards/big-append-only-tables-want-brin.md)
+- Does it only grow, and get read by date range? *(Events, orders, logs: a month at a time out of years)* → [Big append-only tables want BRIN](cards/big-append-only-tables-want-brin.md)
 - NULLs, defaults, constraints? *(They help plans too, some of them)* → [Constraints help the planner](cards/constraints-help-the-optimizer.md)
 - One wide table or several narrow ones? *(When denormalizing is honest vs lazy)* → [Normalize until it hurts, then measure](cards/normalize-until-it-hurts-then-measure.md)
 - Will old data get archived or purged in bulk? *(Months of history that age out on a schedule)* → [Move partitions, not rows](cards/move-partitions-not-rows.md)

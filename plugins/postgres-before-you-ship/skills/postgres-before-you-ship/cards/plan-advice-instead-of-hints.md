@@ -6,6 +6,8 @@ Postgres has never had query hints in core, and the usual advice is to fix what 
 
 Load it, and `EXPLAIN (PLAN_ADVICE)` prints the plan it chose as advice strings, like `INDEX_SCAN(v public.pk_votes__id)` or `JOIN_ORDER(f d)`. Set `pg_plan_advice.advice` to the parts you want kept, and the planner sticks to them. Its companion, `pg_stash_advice`, stores advice by query ID, so nobody has to set it for each query. It only applies in sessions that load the module and name the stash in `pg_stash_advice.stash_name`. That setting is empty by default, which turns the module off: in a test, stashed advice changed nothing until the session named the stash. `ALTER ROLE ... SET` or `ALTER DATABASE ... SET` can name it for you. On 18 and earlier, the closest thing is the `pg_hint_plan` extension, which isn't part of core.
 
+`SET enable_nestloop = off` and its relatives aren't hints. They apply to every query in the session until someone sets them back, and they discourage a plan shape without forbidding it.
+
 ## What it costs
 
 Loading the module (`shared_preload_libraries`, `session_preload_libraries`, or `LOAD` in one session), and owning every piece of advice from then on. It doesn't cover everything: aggregation methods and set operations like `UNION` are out of its reach.
