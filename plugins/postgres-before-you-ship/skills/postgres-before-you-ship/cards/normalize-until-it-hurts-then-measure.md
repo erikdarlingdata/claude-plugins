@@ -22,7 +22,7 @@ Finding the 3,430 posts tagged `postgresql` with `LIKE '%<postgresql>%'` read ev
 
 ## When it backfires
 
-We looked. There isn't one.
+The narrow table isn't free. Every row in Postgres carries a header of about 24 bytes, so a table of two integers is mostly header, and it needs an index in each direction. It also backfires when the app still wants the wide row and pivots the pieces back together on a hot path.
 
 ## Evidence
 

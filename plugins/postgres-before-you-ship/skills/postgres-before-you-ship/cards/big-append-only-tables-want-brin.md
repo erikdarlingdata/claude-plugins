@@ -1,6 +1,6 @@
 # Big append-only tables want BRIN
 
-Where it sits in the chart: A table > A new table > "Will it mostly be summed and counted?" (Big date ranges over a table that only grows)
+Where it sits in the chart: A table > A new table > "Does it only grow, and get read by date range?" (Events, orders, logs: a month at a time out of years)
 
 Core Postgres has no columnstore. For reporting over a big table that mostly grows at the end, like posts, orders, or events, the closest built-in tool is a BRIN index (block range index). It stores the lowest and highest value for each range of 128 pages, so it's tiny, and a query for one month skips every range whose values can't include that month.
 

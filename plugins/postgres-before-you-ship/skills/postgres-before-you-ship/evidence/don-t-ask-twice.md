@@ -166,6 +166,15 @@ SELECT
 
 The same `LASTVAL()` call that returned the order's id, 6, returned the audit row's id, 1000, once the trigger was on the table. `RETURNING` kept returning the order's id.
 
+`CURRVAL()` takes the name of a sequence, so the trigger's insert doesn't change what it returns:
+
+```sql
+SELECT
+    CURRVAL(PG_GET_SERIAL_SEQUENCE('public.orders_demo', 'order_id')) AS currval_after_trigger; /*7, the order's id*/
+```
+
+It returned 7, the order's id, on **Postgres 19** and **18**. It is still a second statement for a value `RETURNING` had already returned.
+
 ```sql
 /*If you're following along*/
 DROP TABLE public.orders_demo, public.orders_archive, public.orders_audit;

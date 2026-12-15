@@ -28,7 +28,7 @@ WHERE NOT EXISTS
 );
 ```
 
-Both count 39,174 users. On **Postgres 19**, both got a Nested Loop Anti Join that seeks the `owneruserid` index once per user. On **Postgres 18**, the LEFT JOIN got a Parallel Hash Right Join over a Seq Scan of the posts, and only a filter after the join removed the users who had any. Changing its test to `WHERE p.owneruserid IS NULL`, the join column, got 18 to plan an anti join, in 480 ms.
+Both count 39,174 users. On **Postgres 19**, both got a Nested Loop Anti Join that searches the `owneruserid` index once per user. On **Postgres 18**, the LEFT JOIN got a Parallel Hash Right Join over a Seq Scan of the posts, and only a filter after the join removed the users who had any. Changing its test to `WHERE p.owneruserid IS NULL`, the join column, got 18 to plan an anti join, in 480 ms.
 
 The timings, from the runs behind those plans: on **Postgres 18**, the LEFT JOIN that tested `p.id IS NULL` took 1.8 to 2.1 seconds, and `NOT EXISTS` took 580 to 740 ms. On **Postgres 19**, with the Nested Loop Anti Join for both, each took 200 to 280 ms.
 

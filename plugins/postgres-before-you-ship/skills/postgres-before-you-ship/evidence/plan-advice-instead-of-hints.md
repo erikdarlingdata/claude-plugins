@@ -143,3 +143,87 @@ SELECT pg_drop_advice_stash('votes_stash'); /*If you're following along*/
 
 DROP EXTENSION pg_stash_advice;
 ```
+
+The planner's `enable_` settings, on two new tables of 100,000 rows each and not the Stack Overflow database:
+
+```sql
+CREATE TABLE
+    public.small_a
+(
+    id integer PRIMARY KEY,
+    v integer NOT NULL
+);
+
+CREATE TABLE
+    public.small_b
+(
+    id integer PRIMARY KEY,
+    a_id integer NOT NULL,
+    v integer NOT NULL
+);
+
+INSERT INTO
+    public.small_a
+SELECT
+    g.i,
+    g.i
+FROM GENERATE_SERIES(1, 100000) AS g(i);
+
+INSERT INTO
+    public.small_b
+SELECT
+    g.i,
+    g.i,
+    g.i
+FROM GENERATE_SERIES(1, 100000) AS g(i);
+
+VACUUM ANALYZE public.small_a;
+
+VACUUM ANALYZE public.small_b;
+
+EXPLAIN (COSTS OFF)
+SELECT
+    a.v,
+    b.v
+FROM public.small_b AS b
+JOIN public.small_a AS a
+  ON a.id = b.a_id
+WHERE b.id BETWEEN 1 AND 10;
+
+SET enable_nestloop = off;
+
+EXPLAIN (COSTS OFF)
+SELECT
+    a.v,
+    b.v
+FROM public.small_b AS b
+JOIN public.small_a AS a
+  ON a.id = b.a_id
+WHERE b.id BETWEEN 1 AND 10;
+
+EXPLAIN (COSTS OFF)
+SELECT
+    COUNT(*) AS pairs
+FROM public.small_b AS b
+JOIN public.small_a AS a
+  ON a.v < b.v
+WHERE b.id BETWEEN 1 AND 10;
+
+BEGIN;
+
+SELECT
+    COUNT(*) AS other_work
+FROM public.small_a AS a;
+
+COMMIT;
+
+SHOW enable_nestloop;
+
+RESET enable_nestloop;
+```
+
+The first plan was a Nested Loop with an Index Scan on each primary key. After the `SET`, the same query got a Hash Join over a Seq Scan of all of `small_a`. The third query joins on `<`, which only a nested loop can do, so its plan was still a Nested Loop, marked `Disabled: true`. After another transaction in the session had committed, `SHOW` still said `off`. Results were the same on **Postgres 19** and **18**.
+
+```sql
+DROP TABLE public.small_a, public.small_b; /*If you're following along*/
+```

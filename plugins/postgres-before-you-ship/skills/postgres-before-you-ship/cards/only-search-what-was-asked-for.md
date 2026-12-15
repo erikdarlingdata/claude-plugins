@@ -32,6 +32,6 @@ Demo code and measurements: [evidence/only-search-what-was-asked-for.md](../evid
 
 ## Reading
 
+- [PostgreSQL documentation: PREPARE (custom and generic plans)](https://www.postgresql.org/docs/current/sql-prepare.html)
 - [The Only Thing Worse Than Optional Parameters For SQL Server Query Performance](https://erikdarling.com/the-only-thing-worse-than-optional-parameters/)
 - [Dynamic Search Conditions in T-SQL](https://www.sommarskog.se/dyn-search.html)
-- [PostgreSQL documentation: PREPARE (custom and generic plans)](https://www.postgresql.org/docs/current/sql-prepare.html)

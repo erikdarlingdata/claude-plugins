@@ -132,3 +132,77 @@ FROM public.users AS u;
 ```sql
 DROP INDEX public.users_displayname_pattern; /*If you're following along*/
 ```
+
+`ILIKE`, on a new table of 200,000 names and not the Stack Overflow database. The index has the pattern operator class, so a prefix `LIKE` can use it:
+
+```sql
+CREATE TABLE
+    public.people
+(
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    displayname text NOT NULL
+);
+
+INSERT INTO
+    public.people
+(
+    displayname
+)
+SELECT
+    (ARRAY['Jon', 'jon', 'JON', 'Erik', 'Sam', '123 Main', 'Ann', 'Bob', 'Cy', 'Dee'])[1 + (g.i % 10)]
+    || ' '
+    || CAST(g.i AS text)
+FROM GENERATE_SERIES(1, 200000) AS g(i);
+
+CREATE INDEX
+    people_displayname_pattern
+ON public.people
+    (displayname text_pattern_ops);
+
+VACUUM ANALYZE public.people;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    COUNT(*) AS people
+FROM public.people AS p
+WHERE p.displayname LIKE 'Jon 1999%';
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    COUNT(*) AS people
+FROM public.people AS p
+WHERE p.displayname ILIKE 'Jon 1999%';
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    COUNT(*) AS people
+FROM public.people AS p
+WHERE p.displayname ILIKE '123 Main 1999%';
+```
+
+- `LIKE 'Jon 1999%'` put the prefix under `Index Cond` and read 4 buffers for 11 rows.
+- `ILIKE 'Jon 1999%'` got a Seq Scan, 1,099 buffers, with the pattern under `Filter`. It found 33 rows, because it also matches `jon` and `JON`.
+- `ILIKE '123 Main 1999%'` got an `Index Cond`, but only on `'123 '`, the characters before the first letter. It read 80 buffers and threw away 19,989 entries to keep 11.
+
+An index on the lowercased column, searched with a lowercased value, covers every case of the name:
+
+```sql
+CREATE INDEX
+    people_displayname_lower
+ON public.people
+    (LOWER(displayname) text_pattern_ops);
+
+ANALYZE public.people;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    COUNT(*) AS people
+FROM public.people AS p
+WHERE LOWER(p.displayname) LIKE 'jon 1999%';
+```
+
+The same 33 rows, with the prefix under `Index Cond`, in 9 buffers. Results were the same on **Postgres 19** and **18**.
+
+```sql
+DROP TABLE public.people; /*If you're following along*/
+```

@@ -128,4 +128,4 @@ JOIN public.posts AS p
 WHERE u.id BETWEEN 1 AND 1000;
 ```
 
-The `OR` join switched to the `= ANY` plan, one scan of the posts, in about 2 seconds (2.0 to 2.2). The split version's second half had no index to seek, so it became a Seq Scan inside the loop, reading all 3.68 million posts for each user, and it hit a 10-minute timeout.
+The `OR` join switched to the `= ANY` plan, one scan of the posts, in about 2 seconds (2.0 to 2.2). The split version's second half had no index to use, so it became a Seq Scan inside the loop, reading all 3.68 million posts for each user, and it hit a 10-minute timeout.
