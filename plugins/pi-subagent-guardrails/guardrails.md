@@ -53,6 +53,8 @@ wakes is the bill.
 
 ## 2. Model choice
 
+**Use Sonnet as much as possible, Opus only when required, Fable only in extreme cases** (Erik, 2026-12-15: "use sonnet as much as possible. only use opus when required. only use fable in extreme circumstances."). Give the reason in the brief whenever you pick Opus or Fable. This applies to every seat, pi or Claude Code, and to every subagent it dispatches.
+
 Name models by tier and moving alias, never by an explicit version. A pinned version strands a seat a release behind.
 
 | Tier | pi (OpenRouter) | Claude Code | Use for |
