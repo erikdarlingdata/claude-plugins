@@ -399,6 +399,12 @@ owner more than any mistake it prevents, and an ask repeated by several sessions
 - **Start the next step that you name.** When a reply names a next step that is yours, approved and not blocked,
   start it in the same turn. When the step waits for a time, a session or a merge, set a timer, a watcher or a
   follow-up in the same turn. If you cannot set one, do not name the step: start it, or put it on your ranked list.
+- **Ask a question once.** On later turns that only handle an event, do not repeat it. List it again in one
+  "waiting on the owner" line only when the owner writes or a deadline moves.
+- **Keep what a later step needs where a restart cannot remove it.** Baselines, query files, snapshots, scripts
+  and outputs go in your seat's own folder, never in a session scratch folder or `/tmp`: a reboot clears those.
+- **Put a dated or repeating step in a scheduler that survives a restart,** not in a timer that lives only in
+  the session. After a restart, the only thing to start again is the watcher that wakes you for new messages.
 - **A finding is a report line or an issue, never a question to the owner.** An offer of more work is not a
   question either: do the work if it is small and clearly wanted, or leave the offer out.
 - **Before you ask, read your own notes.** If a note already says who decides, or says that the item is noise, do
