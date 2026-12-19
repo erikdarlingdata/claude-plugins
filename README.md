@@ -700,6 +700,28 @@ ask with Approve, Deny or Reply. Python standard library only; it has no plugin
 manifest. The page needs a secret token, and it refuses foreign Origin and Host
 headers. See [`plugins/seat-dashboard/README.md`](plugins/seat-dashboard/README.md).
 
+## Not a plugin: quiet watchers
+
+For long-running sessions in Claude Code or pi. A watcher (new PR comments, new bus messages, a lab queue)
+belongs in a script that keeps running while nothing changes and wakes the session only on a real change. Two
+habits cost a model turn every time and find nothing most of the time: a timer that wakes the model just to look,
+and a watcher that exits on "nothing new" so the model must start it again. Each such turn re-reads the whole
+session context. In one week, one session spent 179M tokens (10.8% of its total) on 350 empty 20-minute checks.
+
+[`recipes/scripts/quiet-loop.sh`](recipes/scripts/quiet-loop.sh) wraps a one-shot watcher so that its quiet rounds cost no turn:
+
+```
+quiet-loop.sh rc3 -- ./check-prs.sh            # exit 3 means nothing yet
+quiet-loop.sh timeout -- ./wait-inbox.sh {SINCE}  # last line TIMEOUT means nothing yet
+```
+
+It exits with the watcher's own output and exit code on the first real event or error, and with exit 3 and
+`LOOP_CAP` after 12 hours (`MAX_HOURS`). Run it as a background task. Rounds shorter than 60 seconds
+(`MIN_ROUND_SECONDS`) wait out the rest. `{SINCE}` becomes the UTC start of the previous round minus 5 minutes, so
+nothing between rounds is missed. For a watcher that must survive a restart, run the same loop from the
+operating system's scheduler (launchd, systemd, a Windows scheduled task) and have it post to the session's
+inbox instead.
+
 ## Not a plugin: the pi setup guide
 
 [`pi-setup-guide.md`](pi-setup-guide.md) — a distilled ~15-minute setup for

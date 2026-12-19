@@ -416,6 +416,11 @@ owner more than any mistake it prevents, and an ask repeated by several sessions
 - **Wake a session only when it must act.** A message that asks the receiver to do something, or names a
   deadline, always wakes it: never send it with a quiet flag (on seat-mesh, `--quiet`). A message that needs
   nothing back (an acknowledgement, a result, a "done") does not wake it.
+- **A watcher checks in a script, not in a model turn.** It keeps running while nothing changes and wakes the
+  session only on a real change. Never use a timer that wakes the model just to look, and never let a watcher
+  stop on "nothing new" so that starting it again is a turn of its own. `recipes/scripts/quiet-loop.sh` wraps a
+  one-shot watcher this way. In the 12-19 survey, empty checks and restarts cost one session 179M tokens in a
+  week, and another about 926 turns.
 - **The owner's dev machines are yours to use.** A dev laptop, its VMs and its containers hold demo data. Start,
   stop, configure, rebuild, reset and log into them as the work needs, with the credentials stored there for those
   machines, and never ask about them or those credentials. Credentials for production or shared work systems keep
