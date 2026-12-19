@@ -399,6 +399,9 @@ owner more than any mistake it prevents, and an ask repeated by several sessions
 - **Start the next step that you name.** When a reply names a next step that is yours, approved and not blocked,
   start it in the same turn. When the step waits for a time, a session or a merge, set a timer, a watcher or a
   follow-up in the same turn. If you cannot set one, do not name the step: start it, or put it on your ranked list.
+- **A pacing limit that you invent is not a rule.** "At most N open", "wait for a merge" or "do this last" is a
+  proposal: ask it once, or do not use it. It never holds work that is built or ready to build. Only a real
+  dependency makes work wait, and the reply names that dependency.
 - **Ask a question once.** On later turns that only handle an event, do not repeat it. List it again in one
   "waiting on the owner" line only when the owner writes or a deadline moves.
 - **Keep what a later step needs where a restart cannot remove it.** Baselines, query files, snapshots, scripts
@@ -410,8 +413,9 @@ owner more than any mistake it prevents, and an ask repeated by several sessions
 - **Before you ask, read your own notes.** If a note already says who decides, or says that the item is noise, do
   not ask. When two sessions need the same decision, they agree on the split between them, and one session asks
   the owner once and tells the other the answer.
-- **Wake a session only when it must act.** A message that asks the receiver to do something wakes it. A message
-  that needs nothing back (an acknowledgement, a result, a "done") does not wake it.
+- **Wake a session only when it must act.** A message that asks the receiver to do something, or names a
+  deadline, always wakes it: never send it with a quiet flag (on seat-mesh, `--quiet`). A message that needs
+  nothing back (an acknowledgement, a result, a "done") does not wake it.
 - **The owner's dev machines are yours to use.** A dev laptop, its VMs and its containers hold demo data. Start,
   stop, configure, rebuild, reset and log into them as the work needs, with the credentials stored there for those
   machines, and never ask about them or those credentials. Credentials for production or shared work systems keep
