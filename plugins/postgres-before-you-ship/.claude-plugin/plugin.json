@@ -1,8 +1,8 @@
 {
   "name": "postgres-before-you-ship",
   "displayName": "Postgres: Before You Ship That",
-  "description": "Trade-offs to check before shipping Postgres code: 63 cards from the Before You Ship That chart for Postgres, each with one action and what it costs, what it risks, how fast it works, and when it backfires. Covers new and existing queries, tables, and indexes.",
-  "version": "1.2.2",
+  "description": "Trade-offs to check before shipping Postgres code: 63 cards from the Before You Ship That chart for Postgres, each with one action and what it costs, what it risks, how fast it works, and when it backfires. Covers new and existing queries, tables, and indexes. A second skill maps T-SQL patterns to the cards for code that is moving from SQL Server.",
+  "version": "1.3.0",
   "author": {
     "name": "Erik Darling",
     "email": "erik@erikdarling.com",

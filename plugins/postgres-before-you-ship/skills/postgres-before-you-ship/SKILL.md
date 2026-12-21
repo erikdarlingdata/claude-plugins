@@ -7,6 +7,8 @@ description: Trade-offs to check before shipping Postgres code, from Erik Darlin
 
 This is the agent version of the Postgres chart at https://erikdarling.com/before-you-ship/postgres/. The chart walks a developer through questions about the code they're working on, and each question leads to a card with one action and its trade-offs. The cards are in `cards/`, and each card's demo code and measurements are in `evidence/`, both next to this file.
 
+For T-SQL that is moving from SQL Server, start with the [sqlserver-to-postgres](../sqlserver-to-postgres/SKILL.md) skill next to this one. It points each T-SQL pattern at one of these cards.
+
 ## How to use it
 
 1. If you have code to review (a diff, a script, a function), start with [Start from the code](#start-from-the-code) and note every card it points to. If you're helping someone design something, start with [the map](#the-map): work out whether it's a query (reads or changes data, new or already running), a table (new or already in use), or an index (new, or the ones already there), and go through that path's questions.
