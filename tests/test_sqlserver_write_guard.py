@@ -426,6 +426,40 @@ cases += [
      f"python {TG}/upd_hidden_prod.py", "UPDATE"),
     ("deny", "runs a .ps1 with a copy string and a second connection from a file", PS,
      f'& "{T}/upd_hidden_prod.ps1"', "UPDATE"),
+    ("deny", "uv run a .py that DELETEs on prod", B, f"uv run {TG}/del_prod.py", "DELETE"),
+    ("deny", "uv run --with, a .py that DELETEs on prod", B, f"uv run --with pyodbc -q {TG}/del_prod.py", "DELETE"),
+    ("allow", "uv run a .py that reads prod", B, f"uv run {TG}/read_prod.py", None),
+]
+
+
+def py(code):
+    return f"python - <<'EOF'\n{code}\nEOF"
+
+
+ODBC_COPY = f"cs = 'DRIVER={{ODBC Driver 18 for SQL Server}};SERVER={C};Trusted_Connection=yes'\n"
+ENGINE = "from sqlalchemy import create_engine, text\ne = create_engine('mssql+pyodbc://%s/db?driver=x')\n"
+BEGIN = f"with e.begin() as c: c.execute(text('{UPD}'))"
+cases += [
+    ("allow", "two connections from one copy variable", B,
+     py(f"import pyodbc\n{ODBC_COPY}a = pyodbc.connect(cs)\nb = pyodbc.connect(cs, autocommit=True)\nb.execute('{UPD}')"), None),
+    ("deny", "two connections, the variable is set again from a file", B,
+     py(f"import pyodbc\n{ODBC_COPY}a = pyodbc.connect(cs)\ncs = open('cs.txt').read()\n"
+        f"b = pyodbc.connect(cs)\nb.execute('{UPD}')"), "UPDATE"),
+    ("deny", "two connections, a loop sets the variable", B,
+     py(f"import pyodbc\n{ODBC_COPY}a = pyodbc.connect(cs)\nfor cs in open('cs.txt'):\n"
+        f"    b = pyodbc.connect(cs)\n    b.execute('{UPD}')"), "UPDATE"),
+    ("allow", "two SqlConnections from one copy variable", PS,
+     f"$cs = 'Server={C};Integrated Security=SSPI'\n$a = New-Object System.Data.SqlClient.SqlConnection $cs\n"
+     f"$b = New-Object System.Data.SqlClient.SqlConnection($cs)\n$b.Open(); $k = $b.CreateCommand(); "
+     f"$k.CommandText = '{UPD}'; $k.ExecuteNonQuery()", None),
+    ("deny", "SQLAlchemy UPDATE on prod", B, py(ENGINE % P + BEGIN), "UPDATE"),
+    ("deny", "SQLAlchemy UPDATE on prod, user and port", B, py(ENGINE % f"u:p@{P}:1433" + BEGIN), "UPDATE"),
+    ("allow", "SQLAlchemy UPDATE on the copy", B, py(ENGINE % C + BEGIN), None),
+    ("allow", "SQLAlchemy on the copy, connect() twice", B,
+     py(ENGINE % C + f"a = e.connect()\nb = e.connect()\nb.execute(text('{UPD}'))"), None),
+    ("deny", "SQLAlchemy UPDATE, host in URL.create", B,
+     py("from sqlalchemy import create_engine, text, URL\n"
+        f"e = create_engine(URL.create('mssql+pyodbc', host='{P}'))\n" + BEGIN), "UPDATE"),
 ]
 
 atexit.register(shutil.rmtree, T, True)
