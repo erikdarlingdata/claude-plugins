@@ -131,7 +131,11 @@ CONN_SERVER = re.compile(r"(?<![\w$.-])(?:Server|Data\s+Source|Address|Addr|Netw
                          r"([^;'\"\r\n]*)", re.IGNORECASE)
 PS_VAR = re.compile(r"^\$(?:\{(\w+)\}|(\w+))$")
 # Driver code that connects, not a search that names a driver (grep SqlCommand).
-CONNECTS = re.compile(r"\.(?:Open|OpenAsync|connect)\s*\(", re.IGNORECASE)
+CONNECTS = re.compile(r"(?:\.(?:Open|OpenAsync)|\bconnect)\s*\(", re.IGNORECASE)
+# Each place the code opens a connection. One with no connection string of its
+# own (a string read from a file) still goes somewhere.
+OPENS = re.compile(r"\bconnect\s*\(|\bNew-Object\s+(?:-TypeName\s+)?[\w.]*Connection\b(?!\w)"
+                   r"|\[[\w.]*Connection\]::new\s*\(", re.IGNORECASE)
 # A .ps1 or .py file the command runs: python x.py, py -3 x.py, pwsh -File x.ps1,
 # & .\x.ps1, . .\x.ps1, or .\x.ps1 at the start of a command. Its code is checked
 # like inline code. cat x.py or git diff x.py don't run it, so they aren't read.
@@ -540,6 +544,8 @@ def driver_calls(text):
             calls.append([value])
         else:
             calls.append([])
+    # More connections opened than connection strings: the rest count as prod.
+    calls += [[] for _ in range(len(OPENS.findall(text)) - len(calls))]
     return calls or [[]]
 
 

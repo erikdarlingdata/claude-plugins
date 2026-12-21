@@ -75,6 +75,17 @@ files = {
     f"{T}/read_prod.py": ("import pyodbc\n"
                           f"c = pyodbc.connect('DRIVER={{ODBC Driver 18 for SQL Server}};SERVER={P};Trusted_Connection=yes')\n"
                           "print(c.execute('SELECT TOP (10) name FROM sys.databases').fetchall())\n"),
+    f"{T}/del_from_import.py": ("from pyodbc import connect\n"
+                                "c = connect(open('cs.txt').read())\n"
+                                "c.execute('DELETE FROM dbo.Users')\n"),
+    f"{T}/upd_hidden_prod.py": ("import pyodbc\n"
+                                "prod = pyodbc.connect(open('cs.txt').read())\n"
+                                f"copy = pyodbc.connect('DRIVER={{ODBC Driver 18 for SQL Server}};SERVER={C};Trusted_Connection=yes')\n"
+                                "prod.execute('UPDATE dbo.Users SET Reputation = 1')\n"),
+    f"{T}/upd_hidden_prod.ps1": ('$p = New-Object System.Data.SqlClient.SqlConnection (Get-Content cs.txt)\n'
+                                 f'$c = New-Object System.Data.SqlClient.SqlConnection "Server={C};Integrated Security=SSPI"\n'
+                                 '$p.Open(); $cmd = $p.CreateCommand()\n'
+                                 '$cmd.CommandText = "UPDATE dbo.Users SET Reputation = 1;"; $cmd.ExecuteNonQuery()\n'),
     f"{TMP_DIR}/{TMP_NAME}_read.sql".replace("\\", "/"): "SELECT 1;\n",
     f"{TMP_DIR}/{TMP_NAME}_drop.sql".replace("\\", "/"): "DROP TABLE dbo.Users;\n",
 }
@@ -409,6 +420,12 @@ cases += [
     ("allow", "runs a .py that reads prod", B, f"python {TG}/read_prod.py", None),
     ("allow", "cat of a .ps1 that UPDATEs prod doesn't run it", B, f"cat {TG}/upd_prod.ps1", None),
     ("allow", "git diff of a .py doesn't run it", B, f"git diff -- {TG}/del_prod.py", None),
+    ("deny", "runs a .py that DELETEs through from pyodbc import connect", B,
+     f"python {TG}/del_from_import.py", "DELETE"),
+    ("deny", "runs a .py with a copy string and a second connection from a file", B,
+     f"python {TG}/upd_hidden_prod.py", "UPDATE"),
+    ("deny", "runs a .ps1 with a copy string and a second connection from a file", PS,
+     f'& "{T}/upd_hidden_prod.ps1"', "UPDATE"),
 ]
 
 atexit.register(shutil.rmtree, T, True)
