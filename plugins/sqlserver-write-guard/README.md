@@ -43,9 +43,9 @@ command writes that file from text in the command. It follows `:connect` too.
 ## Code that opens its own connection
 
 It also checks PowerShell and Python code that connects through a driver: `System.Data.SqlClient`,
-`Microsoft.Data.SqlClient`, ODBC and OLE DB in PowerShell, and `pyodbc`, `pymssql` and `mssql_python` in Python. It
-checks that code when it's written in the command, and when the command runs a `.ps1` or `.py` file (`python x.py`,
-`pwsh -File x.ps1`, `& .\x.ps1`). A command that only names a file (`cat x.py`, `git diff x.py`) doesn't make it read
+`Microsoft.Data.SqlClient`, ODBC and OLE DB in PowerShell, and `pyodbc`, `pymssql`, `mssql_python` and SQLAlchemy
+(`mssql+pyodbc://`) in Python. It checks that code when it's written in the command, and when the command runs a `.ps1`
+or `.py` file (`python x.py`, `uv run x.py`, `pwsh -File x.ps1`, `& .\x.ps1`). A command that only names a file (`cat x.py`, `git diff x.py`) doesn't make it read
 the file.
 
 - Each connection string is one call, and its `Server=` (or `Data Source=`, `Address=`) is that call's server.
@@ -54,12 +54,14 @@ the file.
 - The one exception is a PowerShell variable whose every value in the command is written out: `$s = 'DEV-SQL01'`,
   or `foreach ($s in 'DEV-SQL01', 'DEV-SQL02')`.
 - Driver code with no connection string it can find counts as not the copy. So does each connection the code opens
-  beyond the connection strings it can find, such as one whose string comes from a file.
+  beyond the connection strings it can find, such as one whose string comes from a file. Connections that use the same
+  variable count once, when the code sets that variable once.
 
 ## What it does not look at
 
 - `bcp in`, and anything else that is not on the lists above. The login is the lock.
 - A script file it can't read when the command runs it, such as one the command itself creates first.
+- Code in other languages, such as a Node script that uses `mssql`.
 - A module that a script imports or dot-sources. When the driver code is only in `db.py` and the script runs
   `import db`, nothing is checked.
 - Stopping or starting a SQL Server service any other way, such as `net stop` or `Stop-Service`.

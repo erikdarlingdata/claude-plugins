@@ -124,24 +124,30 @@ HERESTRING = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.DOTALL)
 # Code that opens its own connection: .NET drivers in PowerShell, Python drivers.
 DRIVER = re.compile(r"\b(?:System\.Data\.SqlClient|Microsoft\.Data\.SqlClient|SqlConnection|SqlCommand"
                     r"|System\.Data\.Odbc|OdbcConnection|System\.Data\.OleDb|OleDbConnection"
-                    r"|pyodbc|pymssql|mssql_python)\b", re.IGNORECASE)
+                    r"|pyodbc|pymssql|mssql_python|mssql\+\w+)\b", re.IGNORECASE)
 # The server in a connection string. One match is one call.
 # Not $server = or $b.Server =, which are code, not a connection string.
 CONN_SERVER = re.compile(r"(?<![\w$.-])(?:Server|Data\s+Source|Address|Addr|Network\s+Address)\s*=\s*"
                          r"([^;'\"\r\n]*)", re.IGNORECASE)
+# The host in a SQLAlchemy URL: mssql+pyodbc://user:pw@HOST:1433/db.
+URL_SERVER = re.compile(r"\bmssql\+\w+://(?:[^@/\s'\"]*@)?([^/:?\s'\"]*)", re.IGNORECASE)
 PS_VAR = re.compile(r"^\$(?:\{(\w+)\}|(\w+))$")
 # Driver code that connects, not a search that names a driver (grep SqlCommand).
-CONNECTS = re.compile(r"(?:\.(?:Open|OpenAsync)|\bconnect)\s*\(", re.IGNORECASE)
+CONNECTS = re.compile(r"(?:\.(?:Open|OpenAsync)|\bconnect|\bcreate_engine)\s*\(", re.IGNORECASE)
 # Each place the code opens a connection. One with no connection string of its
 # own (a string read from a file) still goes somewhere.
-OPENS = re.compile(r"\bconnect\s*\(|\bNew-Object\s+(?:-TypeName\s+)?[\w.]*Connection\b(?!\w)"
-                   r"|\[[\w.]*Connection\]::new\s*\(", re.IGNORECASE)
-# A .ps1 or .py file the command runs: python x.py, py -3 x.py, pwsh -File x.ps1,
+OPENS = re.compile(r"(?:\b(?P<owner>\w+)\s*\.\s*)?\bconnect\s*\(\s*(?P<py>\w*)(?=\s*[,)])"
+                   r"|\bconnect\s*\("
+                   r"|(?:\bNew-Object\s+(?:-TypeName\s+)?[\w.]*Connection\b(?!\w)"
+                   r"|\[[\w.]*Connection\]::new\b)(?:[ \t]*\(?[ \t]*(?P<ps>\$\w+)(?=[ \t]*(?:[;)\r\n]|$)))?",
+                   re.IGNORECASE)
+# A .ps1 or .py file the command runs: python x.py, py -3 x.py, uv run x.py, pwsh -File x.ps1,
 # & .\x.ps1, . .\x.ps1, or .\x.ps1 at the start of a command. Its code is checked
 # like inline code. cat x.py or git diff x.py don't run it, so they aren't read.
 _SCRIPT = r"""(?P<path>"[^"\r\n]+\.(?:ps1|py)"|'[^'\r\n]+\.(?:ps1|py)'|[^\s;|&()'"]+\.(?:ps1|py))(?=$|[\s;|&)])"""
 RUNS_SCRIPT = re.compile(
     r"(?:\b(?:python[\d.]*|py)(?:\.exe)?\s+(?:-[\w.-]+\s+)*"
+    r"|\buv(?:\.exe)?\s+run\s+(?:-[\w.-]+(?:=\S+)?(?:\s+[^\s-]\S*)?\s+)*"
     r"|(?<![\w-])-File\s+"
     r"|(?:^|[;|{(]|&&|\|\|)\s*(?:[&.]\s+)?"
     r"|(?<![\w&])&\s*)" + _SCRIPT, re.IGNORECASE | re.MULTILINE)
@@ -530,6 +536,24 @@ def ps_var_values(text, name):
     return [v for v in values if v.strip()] or None
 
 
+def connections_opened(text):
+    # How many different connections the code opens. Two connect(cs) calls are
+    # one, when cs is set once. So are two engine.connect() calls.
+    seen, count = set(), 0
+    for m in OPENS.finditer(text):
+        name = m.group("py") or m.group("ps") or (m.group("owner") if m.group("py") == "" else None)
+        if name:
+            n = re.escape(name)
+            sets = re.findall(rf"(?<![\w.$]){n}\s*[-+*/%]?=(?!=)", text, re.IGNORECASE)
+            if len(sets) == 1 and not re.search(rf"\bfor(?:each)?\b[^\r\n:]*(?<!\w){n}\s*(?:,[^\r\n:]*)?\bin\b",
+                                                text, re.IGNORECASE):
+                if name.lower() in seen:
+                    continue
+                seen.add(name.lower())
+        count += 1
+    return count
+
+
 def driver_calls(text):
     # One server list per connection string in code that uses a driver. A
     # server it can't read counts as prod (an empty list), the same as a
@@ -544,8 +568,12 @@ def driver_calls(text):
             calls.append([value])
         else:
             calls.append([])
+    for m in URL_SERVER.finditer(text):
+        host = m.group(1)
+        if host:
+            calls.append([] if re.search(r"[$`{}%+(]", host) else [host])
     # More connections opened than connection strings: the rest count as prod.
-    calls += [[] for _ in range(len(OPENS.findall(text)) - len(calls))]
+    calls += [[] for _ in range(connections_opened(text) - len(calls))]
     return calls or [[]]
 
 
@@ -573,7 +601,8 @@ def script_texts(command, base):
 def uses_driver(text):
     # Code that names a driver and connects with it: a connection string, or
     # an Open() or connect() call.
-    return bool(DRIVER.search(text) and (CONN_SERVER.search(text) or CONNECTS.search(text)))
+    return bool(DRIVER.search(text) and (CONN_SERVER.search(text) or URL_SERVER.search(text)
+                                      or CONNECTS.search(text)))
 
 
 def read_sql(path, bases, written):
