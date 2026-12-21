@@ -603,6 +603,23 @@ notifications too. So the first time one does, the plugin clears its ring once m
 toast, and stops for the rest of the session. It works only in interactive sessions, not in `-p`
 or SDK runs.
 
+### `model-effort`
+
+Shows the model and the effort level of the session, for example `Opus 5.6 high`, at the right of the
+footer under the prompt.
+
+```
+/plugin install model-effort@erikdarling
+```
+
+The label comes from the last request that the main session sent. If Claude Code falls back to another
+model or lowers the effort level, the label shows what the request used. Requests from subagents do
+not change it. Before the first request, and after `/model`, it shows your saved settings. After
+`/effort` it shows the level that you set.
+
+The label shows in the terminal and in the desktop app. The mobile app does not draw this part of the
+footer. A model that takes no effort level shows its name alone. The plugin has no options.
+
 ## Claude Code agents
 
 ### `subagent-lane`
