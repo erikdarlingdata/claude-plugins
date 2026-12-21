@@ -1,8 +1,9 @@
 # sqlserver-write-guard
 
 A hook that stops Claude Code from running SQL that writes or changes settings, unless the command is aimed at a
-copy server you name. It checks `sqlcmd`, `osql`, `Invoke-Sqlcmd`, dbatools commands, and MCP tools that take a
-SQL query. It comes from Erik Darling's AI for Database Teams course.
+copy server you name. It checks `sqlcmd`, `osql`, `Invoke-Sqlcmd`, dbatools commands, MCP tools that take a
+SQL query, and PowerShell or Python code that connects through a driver (SqlClient, ODBC, pyodbc). It comes from
+Erik Darling's AI for Database Teams course.
 
 ```
 /plugin install sqlserver-write-guard@erikdarling
@@ -39,10 +40,25 @@ to whatever the default is, so it counts as not the copy. The hook reads the `.s
 (`-i`, `-InputFile`, `-File`, `<`) and the `:r` files inside them. If it cannot read one, it blocks, unless the same
 command writes that file from text in the command. It follows `:connect` too.
 
+## Code that opens its own connection
+
+It also checks PowerShell and Python code that connects through a driver: `System.Data.SqlClient`,
+`Microsoft.Data.SqlClient`, ODBC and OLE DB in PowerShell, and `pyodbc`, `pymssql` and `mssql_python` in Python. It
+checks that code when it's written in the command, and when the command runs a `.ps1` or `.py` file (`python x.py`,
+`pwsh -File x.ps1`, `& .\x.ps1`). A command that only names a file (`cat x.py`, `git diff x.py`) doesn't make it read
+the file.
+
+- Each connection string is one call, and its `Server=` (or `Data Source=`, `Address=`) is that call's server.
+- A server that isn't written out counts as not the copy, the same as a `sqlcmd` with no `-S`. That includes a
+  connection string builder, an f-string, and a server that is a function parameter.
+- The one exception is a PowerShell variable whose every value in the command is written out: `$s = 'DEV-SQL01'`,
+  or `foreach ($s in 'DEV-SQL01', 'DEV-SQL02')`.
+- Driver code with no connection string it can find counts as not the copy.
+
 ## What it does not look at
 
-- Python or PowerShell code that opens its own connection (`pyodbc`, `SqlConnection`), `bcp in`, and anything else
-  that is not on the list above. The login is the lock.
+- `bcp in`, and anything else that is not on the lists above. The login is the lock.
+- A script file it can't read when the command runs it, such as one the command itself creates first.
 - Stopping or starting a SQL Server service any other way, such as `net stop` or `Stop-Service`.
 - What SQL Server does with the text after it arrives: an `UPDATE` built in a variable, a `DROP` split in two
   strings, or `DISABLE TRIGGER`, which no rule looks for.

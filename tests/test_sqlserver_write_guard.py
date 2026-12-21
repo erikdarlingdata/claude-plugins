@@ -62,6 +62,19 @@ files = {
     f"{T}/index.sql": "CREATE INDEX r ON dbo.Users (Reputation);\n",
     f"{T}/sub/rel.sql": "SELECT 1;\n",
     f"{T}/sub/rel_drop.sql": "DROP TABLE dbo.Users;\n",
+    # Scripts that open their own connection.
+    f"{T}/upd_prod.ps1": (f'$cn = New-Object System.Data.SqlClient.SqlConnection "Server={P};Integrated Security=SSPI"\n'
+                          '$cn.Open(); $cmd = $cn.CreateCommand()\n'
+                          '$cmd.CommandText = "UPDATE dbo.Users SET Reputation = 1;"; $cmd.ExecuteNonQuery()\n'),
+    f"{T}/upd_copy.ps1": (f'$cn = New-Object System.Data.SqlClient.SqlConnection "Server={C};Integrated Security=SSPI"\n'
+                          '$cn.Open(); $cmd = $cn.CreateCommand()\n'
+                          '$cmd.CommandText = "UPDATE dbo.Users SET Reputation = 1;"; $cmd.ExecuteNonQuery()\n'),
+    f"{T}/del_prod.py": ("import pyodbc\n"
+                         f"c = pyodbc.connect('DRIVER={{ODBC Driver 18 for SQL Server}};SERVER={P};Trusted_Connection=yes')\n"
+                         "c.execute('DELETE FROM dbo.Users')\n"),
+    f"{T}/read_prod.py": ("import pyodbc\n"
+                          f"c = pyodbc.connect('DRIVER={{ODBC Driver 18 for SQL Server}};SERVER={P};Trusted_Connection=yes')\n"
+                          "print(c.execute('SELECT TOP (10) name FROM sys.databases').fetchall())\n"),
     f"{TMP_DIR}/{TMP_NAME}_read.sql".replace("\\", "/"): "SELECT 1;\n",
     f"{TMP_DIR}/{TMP_NAME}_drop.sql".replace("\\", "/"): "DROP TABLE dbo.Users;\n",
 }
@@ -337,6 +350,66 @@ if os.name == "nt":
          f'Invoke-Sqlcmd -ServerInstance {P} -InputFile "$env:TEMP/{TMP_NAME}_read.sql"', None),
     ]
 
+
+# Code that opens its own connection: SqlClient, ODBC, pyodbc.
+def sqlclient(server, sql, extra=""):
+    return (f'{extra}$cn = New-Object System.Data.SqlClient.SqlConnection '
+            f'"Server={server};Database=master;Integrated Security=SSPI;Encrypt=True;Connect Timeout=15"; '
+            f'$cn.Open(); $cmd = $cn.CreateCommand(); $cmd.CommandTimeout = 60; '
+            f'$cmd.CommandText = "{sql}"; $r = $cmd.ExecuteReader(); $cn.Close()')
+
+
+UPD = "UPDATE dbo.Users SET Reputation = 1 WHERE Id = 22656;"
+cases += [
+    ("allow", "SqlClient read on prod", PS, sqlclient(P, DMV), None),
+    ("allow", "SqlClient temp table on prod", PS,
+     sqlclient(P, "CREATE TABLE #t (id int); INSERT INTO #t (id) VALUES (1); SELECT id FROM #t;"), None),
+    ("deny", "SqlClient UPDATE on prod", PS, sqlclient(P, UPD), "UPDATE"),
+    ("allow", "SqlClient UPDATE on the copy", PS, sqlclient(C, UPD), None),
+    ("allow", "SqlClient UPDATE on the copy, tcp: and port", PS, sqlclient(f"tcp:{C},1433", UPD), None),
+    ("deny", "SqlClient SHUTDOWN on the copy", PS, sqlclient(C, "SHUTDOWN;"), "never"),
+    ("deny", "SqlClient as sa", PS, sqlclient(C, "SELECT 1;").replace("Integrated Security=SSPI", "User ID=sa"),
+     "sa"),
+    ("deny", "SqlClient, Data Source= prod", PS,
+     sqlclient(P, UPD).replace("Server=", "Data Source="), "UPDATE"),
+    ("deny", "SqlClient UPDATE, server in an unassigned variable", PS, sqlclient("$s", UPD), "UPDATE"),
+    ("allow", "SqlClient UPDATE, variable assigned the copy", PS, sqlclient("$s", UPD, f"$s = '{C}'; "), None),
+    ("deny", "SqlClient UPDATE, variable assigned prod", PS, sqlclient("$s", UPD, f"$s = '{P}'; "), "UPDATE"),
+    ("deny", "SqlClient UPDATE, variable from a command", PS,
+     sqlclient("$s", UPD, "$s = Get-Content servers.txt; "), "UPDATE"),
+    ("allow", "SqlClient UPDATE, foreach over the copy", PS,
+     f"foreach ($s in '{C}') {{ " + sqlclient("$s", UPD) + " }", None),
+    ("deny", "SqlClient UPDATE, foreach over copy and prod", PS,
+     f"foreach ($s in '{C}', '{P}') {{ " + sqlclient("$s", UPD) + " }", "UPDATE"),
+    ("deny", "SqlClient UPDATE, server is a function parameter", PS,
+     "function Invoke-Q($s) { " + sqlclient("$s", UPD) + f" }}; Invoke-Q '{C}'", "UPDATE"),
+    ("deny", "SqlClient UPDATE, connection string builder", PS,
+     f"$b = New-Object System.Data.SqlClient.SqlConnectionStringBuilder; $b['Data Source'] = '{C}'; "
+     f"$cn = New-Object System.Data.SqlClient.SqlConnection $b.ConnectionString; $cn.Open(); "
+     f"$cmd = $cn.CreateCommand(); $cmd.CommandText = '{UPD}'; $cmd.ExecuteNonQuery()", "UPDATE"),
+    ("deny", "ODBC DELETE on prod", PS,
+     f'$cn = New-Object System.Data.Odbc.OdbcConnection "Driver={{ODBC Driver 18 for SQL Server}};Server={P};'
+     f'Trusted_Connection=yes"; $cn.Open(); $c = $cn.CreateCommand(); $c.CommandText = "DELETE FROM dbo.Users;"; '
+     f'$c.ExecuteNonQuery()', "DELETE"),
+    ("deny", "pyodbc DELETE on prod, python -c", B,
+     f"python -c \"import pyodbc; c = pyodbc.connect('DRIVER={{ODBC Driver 18 for SQL Server}};SERVER={P};"
+     f"Trusted_Connection=yes'); c.execute('DELETE FROM dbo.Users')\"", "DELETE"),
+    ("allow", "pyodbc DELETE on the copy, python -c", B,
+     f"python -c \"import pyodbc; c = pyodbc.connect('DRIVER={{ODBC Driver 18 for SQL Server}};SERVER={C};"
+     f"Trusted_Connection=yes'); c.execute('DELETE FROM dbo.Users')\"", None),
+    ("deny", "pyodbc DELETE, server in an f-string", B,
+     "python -c \"import pyodbc; srv = 'DEV-SQL01'; c = pyodbc.connect(f'DRIVER={{ODBC Driver 18 for SQL Server}};"
+     "SERVER={srv};Trusted_Connection=yes'); c.execute('DELETE FROM dbo.Users')\"", "DELETE"),
+    ("allow", "grep for SqlCommand and UPDATE, no connection", B, 'grep -rn "SqlCommand.*UPDATE dbo" src/', None),
+    ("deny", "runs a .ps1 that UPDATEs prod (&)", PS, f'& "{T}/upd_prod.ps1"', "UPDATE"),
+    ("deny", "runs a .ps1 that UPDATEs prod (-File)", B, f"pwsh -NoProfile -File {TG}/upd_prod.ps1", "UPDATE"),
+    ("deny", "runs a .ps1 that UPDATEs prod (start of command)", PS, f"{T}/upd_prod.ps1", "UPDATE"),
+    ("allow", "runs a .ps1 that UPDATEs the copy", PS, f'& "{T}/upd_copy.ps1"', None),
+    ("deny", "runs a .py that DELETEs on prod", B, f"python -I {TG}/del_prod.py", "DELETE"),
+    ("allow", "runs a .py that reads prod", B, f"python {TG}/read_prod.py", None),
+    ("allow", "cat of a .ps1 that UPDATEs prod doesn't run it", B, f"cat {TG}/upd_prod.ps1", None),
+    ("allow", "git diff of a .py doesn't run it", B, f"git diff -- {TG}/del_prod.py", None),
+]
 
 atexit.register(shutil.rmtree, T, True)
 for _path in files:

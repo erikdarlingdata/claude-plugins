@@ -37,9 +37,18 @@
 # Other dbatools commands count as changes, so they only run on the copy. The
 # ones that change logins, settings, or backups, or kill sessions, never run.
 #
-# It doesn't look at Python or PowerShell code that opens its own connection
-# (pyodbc, SqlConnection), bcp in, or anything else not on that list. The login
-# is the lock.
+# It also looks at code that opens its own connection through a driver:
+# System.Data.SqlClient, Microsoft.Data.SqlClient, ODBC and OLE DB in
+# PowerShell, and pyodbc, pymssql and mssql_python in Python. That covers code
+# written inline in the command, and a .ps1 or .py file that the command runs.
+# Each connection string's Server= (or Data Source=, Address=) is one call. A
+# server it can't read as a literal counts as prod. That includes a variable,
+# unless every value the command gives that variable is a literal (an
+# assignment, or a foreach over a list). A driver with no connection string it
+# can find counts as prod too.
+#
+# It doesn't look at bcp in, or anything else not on those lists. The login is
+# the lock.
 #
 # It doesn't strip strings or comments first. That means a comment that says
 # DROP gets blocked. That's fine. Stripping is how you get fooled by quotes.
@@ -112,6 +121,26 @@ CONNECT = re.compile(r"^\s*:connect\s+(\"[^\"]+\"|'[^']+'|[^\s;|&\"']+)", FLAGS)
 INCLUDE = re.compile(r"^[ \t]*:r[ \t]+(\"[^\"\r\n]+\"|'[^'\r\n]+'|[^\s;|&]+)", FLAGS)
 HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*(['\"]?)([A-Za-z_]\w*)\2")
 HERESTRING = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.DOTALL)
+# Code that opens its own connection: .NET drivers in PowerShell, Python drivers.
+DRIVER = re.compile(r"\b(?:System\.Data\.SqlClient|Microsoft\.Data\.SqlClient|SqlConnection|SqlCommand"
+                    r"|System\.Data\.Odbc|OdbcConnection|System\.Data\.OleDb|OleDbConnection"
+                    r"|pyodbc|pymssql|mssql_python)\b", re.IGNORECASE)
+# The server in a connection string. One match is one call.
+# Not $server = or $b.Server =, which are code, not a connection string.
+CONN_SERVER = re.compile(r"(?<![\w$.-])(?:Server|Data\s+Source|Address|Addr|Network\s+Address)\s*=\s*"
+                         r"([^;'\"\r\n]*)", re.IGNORECASE)
+PS_VAR = re.compile(r"^\$(?:\{(\w+)\}|(\w+))$")
+# Driver code that connects, not a search that names a driver (grep SqlCommand).
+CONNECTS = re.compile(r"\.(?:Open|OpenAsync|connect)\s*\(", re.IGNORECASE)
+# A .ps1 or .py file the command runs: python x.py, py -3 x.py, pwsh -File x.ps1,
+# & .\x.ps1, . .\x.ps1, or .\x.ps1 at the start of a command. Its code is checked
+# like inline code. cat x.py or git diff x.py don't run it, so they aren't read.
+_SCRIPT = r"""(?P<path>"[^"\r\n]+\.(?:ps1|py)"|'[^'\r\n]+\.(?:ps1|py)'|[^\s;|&()'"]+\.(?:ps1|py))(?=$|[\s;|&)])"""
+RUNS_SCRIPT = re.compile(
+    r"(?:\b(?:python[\d.]*|py)(?:\.exe)?\s+(?:-[\w.-]+\s+)*"
+    r"|(?<![\w-])-File\s+"
+    r"|(?:^|[;|{(]|&&|\|\|)\s*(?:[&.]\s+)?"
+    r"|(?<![\w&])&\s*)" + _SCRIPT, re.IGNORECASE | re.MULTILINE)
 MCP_SQL_FIELDS = ("query", "sql", "statement", "batch", "query_text")
 MCP_SERVER_FIELDS = ("server", "server_name", "serverName", "instance")
 
@@ -469,6 +498,78 @@ def analyze(command, shell, base, found, depth=0):
         found["bases"].append(base)
 
 
+LITERAL = re.compile(r"'([^']*)'|\"([^\"$`]*)\"")
+
+
+def ps_var_values(text, name):
+    # Every value the code gives the PowerShell variable $name, when each one is
+    # a literal: $s = 'X', or foreach ($s in 'X', 'Y'). None when any value
+    # isn't a literal, or the variable is a parameter, or nothing assigns it.
+    n = re.escape(name)
+    ref = rf"\$(?:\{{{n}\}}|{n}\b)"
+    if re.search(rf"{ref}\s*[-+*/%?]=", text, re.IGNORECASE) or \
+            re.search(rf"(?:\bparam\s*\(|\bfunction\s+[\w-]+\s*\()[^)]*{ref}", text, re.IGNORECASE):
+        return None
+    values = []
+    for m in re.finditer(rf"{ref}\s*=(?!=)\s*([^\r\n;]*)", text, re.IGNORECASE):
+        lit = LITERAL.fullmatch(m.group(1).strip())
+        if not lit:
+            return None
+        values.append(lit.group(1) if lit.group(1) is not None else lit.group(2))
+    for m in re.finditer(rf"\bforeach\s*\(\s*{ref}\s+in\s+([^)]*)\)", text, re.IGNORECASE):
+        items = re.sub(r"^\s*@\(", "", m.group(1)).split(",")
+        for item in items:
+            lit = LITERAL.fullmatch(item.strip())
+            if not lit:
+                return None
+            values.append(lit.group(1) if lit.group(1) is not None else lit.group(2))
+    return [v for v in values if v.strip()] or None
+
+
+def driver_calls(text):
+    # One server list per connection string in code that uses a driver. A
+    # server it can't read counts as prod (an empty list), the same as a
+    # sqlcmd with no -S.
+    calls = []
+    for m in CONN_SERVER.finditer(text):
+        value = m.group(1).strip()
+        var = PS_VAR.match(value)
+        if var:
+            calls.append(ps_var_values(text, var.group(1) or var.group(2)) or [])
+        elif value and not re.search(r"[$`{}%+(]", value):
+            calls.append([value])
+        else:
+            calls.append([])
+    return calls or [[]]
+
+
+def script_texts(command, base):
+    # The code of each .ps1 or .py file the command names, when that code uses
+    # a driver. A file it can't read is skipped: it may not be a script the
+    # command runs at all, and a file that only exists later can't be checked.
+    texts = []
+    for m in RUNS_SCRIPT.finditer(command):
+        path = m.group("path").strip("\"'")
+        if "$" in path and not re.match(r"^\$env:\w+", path, re.IGNORECASE):
+            continue
+        try:
+            with open(resolve(path, base), "rb") as f:
+                raw = f.read(4 * 1024 * 1024)
+        except OSError:
+            continue
+        enc = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+        text = raw.decode(enc, errors="replace")
+        if uses_driver(text):
+            texts.append(text)
+    return texts
+
+
+def uses_driver(text):
+    # Code that names a driver and connects with it: a connection string, or
+    # an Open() or connect() call.
+    return bool(DRIVER.search(text) and (CONN_SERVER.search(text) or CONNECTS.search(text)))
+
+
 def read_sql(path, bases, written):
     tried = [resolve(path, b) for b in bases]
     for p in tried:
@@ -501,17 +602,27 @@ def main():
         calls = [servers]
     else:
         command = tool_input.get("command") or ""
-        if not SENDS_SQL.search(command):
+        cwd = resolve(data.get("cwd") or os.getcwd(), os.getcwd())
+        inline_driver = uses_driver(command)
+        scripts = script_texts(command, cwd)
+        if not (SENDS_SQL.search(command) or inline_driver or scripts):
             sys.exit(0)
-        if SA_LOGIN.search(command):
+        if SA_LOGIN.search(command) or any(SA_LOGIN.search(s) for s in scripts):
             deny("connecting as sa")
         shell = "ps" if tool == "PowerShell" else "bash"
-        cwd = resolve(data.get("cwd") or os.getcwd(), os.getcwd())
         found = {"calls": [], "files": [], "written": set(), "bases": []}
         analyze(command, shell, cwd, found)
+        calls = list(found["calls"])
         # It mentions sqlcmd, but not where we could find the call. Assume prod.
-        calls = found["calls"] or [[]]
+        if SENDS_SQL.search(command) and not calls:
+            calls = [[]]
+        # Code that opens its own connection: one call per connection string.
+        if inline_driver:
+            calls += driver_calls(command)
         sql = command
+        for text in scripts:
+            calls += driver_calls(text)
+            sql += "\n" + text
         bases = list(dict.fromkeys(found["bases"] + [cwd]))
         todo, seen = list(found["files"]), set()
         todo += [(m.group(1), bases) for m in INCLUDE.finditer(command)]
