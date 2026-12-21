@@ -53,12 +53,15 @@ the file.
   connection string builder, an f-string, and a server that is a function parameter.
 - The one exception is a PowerShell variable whose every value in the command is written out: `$s = 'DEV-SQL01'`,
   or `foreach ($s in 'DEV-SQL01', 'DEV-SQL02')`.
-- Driver code with no connection string it can find counts as not the copy.
+- Driver code with no connection string it can find counts as not the copy. So does each connection the code opens
+  beyond the connection strings it can find, such as one whose string comes from a file.
 
 ## What it does not look at
 
 - `bcp in`, and anything else that is not on the lists above. The login is the lock.
 - A script file it can't read when the command runs it, such as one the command itself creates first.
+- A module that a script imports or dot-sources. When the driver code is only in `db.py` and the script runs
+  `import db`, nothing is checked.
 - Stopping or starting a SQL Server service any other way, such as `net stop` or `Stop-Service`.
 - What SQL Server does with the text after it arrives: an `UPDATE` built in a variable, a `DROP` split in two
   strings, or `DISABLE TRIGGER`, which no rule looks for.
