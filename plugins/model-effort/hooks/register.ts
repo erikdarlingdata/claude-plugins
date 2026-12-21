@@ -23,6 +23,14 @@ const savedLevel = (settings: EffortSettings, model: string) => {
   return typeof level === 'string' ? level : null
 }
 
+type Engine = { session: { model: () => Promise<string> }; settings: { read: () => Promise<unknown> } }
+
+/** What a picker can change: the model and the saved levels. */
+const chosen = async ($: Engine) => {
+  const { effortLevel, modelSettings } = (await $.settings.read()) as EffortSettings
+  return JSON.stringify([await $.session.model(), effortLevel, modelSettings])
+}
+
 export const register: Register = on => {
   // A request carries the model and effort really used, after any fallback or cap.
   on('turn.step', async function* ($, e, next) {
@@ -38,16 +46,15 @@ export const register: Register = on => {
 
   // Between requests, /model and /effort are the only news of a change.
   on('command.run', async ($, e, next) => {
+    if (e.command !== 'effort' && e.command !== 'model') return next(e)
+
+    const before = await chosen($)
     const ran = await next(e)
-    if (e.command === 'effort') {
-      const level = SET.exec(ran.text ?? '')?.[1]
-      if (level) {
-        await update($, current, c => ({ ...c, level, changes: c.changes + 1 }))
-      } else if (ran.text === undefined) {
-        // The picker may print nothing, so the saved level is the best answer until the next request.
-        await update($, current, c => ({ seen: null, level: null, changes: c.changes + 1 }))
-      }
-    } else if (e.command === 'model') {
+    const level = e.command === 'effort' ? SET.exec(ran.text ?? '')?.[1] : undefined
+    if (level) {
+      await update($, current, c => ({ ...c, level, changes: c.changes + 1 }))
+    } else if ((await chosen($)) !== before) {
+      // A picker may print nothing. One closed without a choice changes nothing, so the label stays.
       await update($, current, c => ({ seen: null, level: null, changes: c.changes + 1 }))
     }
 

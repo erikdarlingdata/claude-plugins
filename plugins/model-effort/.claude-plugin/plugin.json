@@ -1,6 +1,6 @@
 {
   "name": "model-effort",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Shows the session's model and effort level at the right of the footer under the prompt, as the last request used them",
   "types": "./types/index.d.ts",
   "author": {

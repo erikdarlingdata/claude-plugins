@@ -10,11 +10,16 @@ const effortText = (args: string) =>
   : ['low', 'medium', 'high', 'xhigh', 'max'].includes(args) ? `Set effort level to ${args} (this session only): how it works`
   : `Unknown option: ${args}. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]`
 
-const engine = (on: any, model: { value: string }) => {
+// `picked` is what a picker saves when it runs without arguments; without it the picker is closed.
+const engine = (on: any, model: { value: string }, picked?: object) => {
+  let settings: object = SETTINGS
   on('session.model', () => ({ value: model.value }))
-  on('settings.read', () => ({ value: SETTINGS }))
+  on('settings.read', () => ({ value: settings }))
   on('turn.step', async function* (_: any, e: any) { return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as any })
-  on('command.run', (_: any, e: any) => ({ text: e.command === 'effort' ? effortText(e.args) : undefined }))
+  on('command.run', (_: any, e: any) => {
+    if (e.args === '' && picked) settings = picked
+    return { text: e.command === 'effort' ? effortText(e.args) : undefined }
+  })
   on('ui.render', ($: any, e: any) => { const { Text } = $.ui.resolve(e); return h(Text, null, e.props.modes.join(' & ')) })
 }
 const label = async ($: any) => {
@@ -53,6 +58,22 @@ test('/effort with a mistyped level changes nothing, and auto shows as auto', as
   expect(await label($)).toBe('focus & Opus 5.6 high')
   await $.command.run({ command: 'effort', args: 'auto' } as any)
   expect(await label($)).toBe('focus & Opus 5.6 auto')
+})
+
+test('a picker closed without a choice keeps the level of the session', async ($, on) => {
+  engine(on, { value: 'claude-opus-5-6' })
+  await $.command.run({ command: 'effort', args: 'max' } as any)
+  await $.command.run({ command: 'model', args: '' } as any)
+  expect(await label($)).toBe('focus & Opus 5.6 max')
+  await $.command.run({ command: 'effort', args: '' } as any)
+  expect(await label($)).toBe('focus & Opus 5.6 max')
+})
+
+test('a level saved in a picker that prints nothing shows at once', async ($, on) => {
+  engine(on, { value: 'claude-opus-5-6' }, { effortLevel: 'low' })
+  await step($, { effort: 'high' })
+  await $.command.run({ command: 'effort', args: '' } as any)
+  expect(await label($)).toBe('focus & Opus 5.6 low')
 })
 
 test('an id with a dotted version keeps its minor version', async ($, on) => {
