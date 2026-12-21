@@ -684,7 +684,7 @@
       "displayName": "Model and Effort",
       "source": "./plugins/model-effort",
       "description": "Shows the session's model and effort level at the right of the footer under the prompt, as the last request used them.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",

@@ -5,11 +5,12 @@ import type { Current } from '../types'
 
 const current = atom({ plugin: 'model-effort', key: 'current' } as const, { seen: null, level: null, changes: 0 } as Current)
 
-const LEVEL = /\b(low|medium|high|xhigh|max)\b/
+// Only what /effort prints once it has set a level. Its error and usage texts list every level.
+const SET = /(?:Set effort level|Effort level set) to (low|medium|high|xhigh|max|auto)\b/
 
 /** `claude-opus-5-6[1m]` reads "Opus 5.6"; anything of another shape is shown as it is. */
 const modelName = (id: string) => {
-  const m = /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(id)
+  const m = /claude-([a-z]+)-(\d+)(?:[-.](\d{1,2}))?(?!\d)/.exec(id)
   if (!m) return id
   return `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
 }
@@ -39,8 +40,13 @@ export const register: Register = on => {
   on('command.run', async ($, e, next) => {
     const ran = await next(e)
     if (e.command === 'effort') {
-      const level = LEVEL.exec(ran.text ?? '')?.[1] ?? LEVEL.exec(e.args)?.[1] ?? null
-      await update($, current, c => ({ seen: level ? c.seen : null, level, changes: c.changes + 1 }))
+      const level = SET.exec(ran.text ?? '')?.[1]
+      if (level) {
+        await update($, current, c => ({ ...c, level, changes: c.changes + 1 }))
+      } else if (ran.text === undefined) {
+        // The picker may print nothing, so the saved level is the best answer until the next request.
+        await update($, current, c => ({ seen: null, level: null, changes: c.changes + 1 }))
+      }
     } else if (e.command === 'model') {
       await update($, current, c => ({ seen: null, level: null, changes: c.changes + 1 }))
     }
