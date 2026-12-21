@@ -617,8 +617,9 @@ model or lowers the effort level, the label shows what the request used. Request
 not change it. Before the first request, and after `/model`, it shows your saved settings. After
 `/effort` it shows the level that you set.
 
-The label shows in the terminal and in the desktop app. The mobile app does not draw this part of the
-footer. A model that takes no effort level shows its name alone. The plugin has no options.
+The label is tested in the terminal. The desktop app has this part of the footer too, but the label is
+not tested there. The mobile app does not draw this part of the footer. A model that takes no effort
+level shows its name alone. The plugin has no options.
 
 ## Claude Code agents
 

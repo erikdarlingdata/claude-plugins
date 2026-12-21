@@ -3,11 +3,18 @@ import { expect, test } from 'claude-code/testing'
 const FOOTER = { plugin: 'model-effort', surface: 'terminal', component: 'SessionMode', props: { modes: ['focus'] } } as const
 const SETTINGS = { effortLevel: 'xhigh', modelSettings: { 'claude-opus-5-6': { effortLevel: 'high' } } }
 
+// The words /effort prints in Claude Code 2.1.354.
+const effortText = (args: string) =>
+  args === '' ? undefined
+  : args === 'auto' ? 'Effort level set to auto (this session only)'
+  : ['low', 'medium', 'high', 'xhigh', 'max'].includes(args) ? `Set effort level to ${args} (this session only): how it works`
+  : `Unknown option: ${args}. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]`
+
 const engine = (on: any, model: { value: string }) => {
   on('session.model', () => ({ value: model.value }))
   on('settings.read', () => ({ value: SETTINGS }))
   on('turn.step', async function* (_: any, e: any) { return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as any })
-  on('command.run', (_: any, e: any) => ({ text: e.command === 'effort' && e.args ? `Set effort level to ${e.args}` : undefined }))
+  on('command.run', (_: any, e: any) => ({ text: e.command === 'effort' ? effortText(e.args) : undefined }))
   on('ui.render', ($: any, e: any) => { const { Text } = $.ui.resolve(e); return h(Text, null, e.props.modes.join(' & ')) })
 }
 const label = async ($: any) => {
@@ -37,6 +44,20 @@ test('/effort shows at once, before the next request', async ($, on) => {
   await step($, { effort: 'high' })
   await $.command.run({ command: 'effort', args: 'max' } as any)
   expect(await label($)).toBe('focus & Opus 5.6 max')
+})
+
+test('/effort with a mistyped level changes nothing, and auto shows as auto', async ($, on) => {
+  engine(on, { value: 'claude-opus-5-6' })
+  await step($, { effort: 'high' })
+  await $.command.run({ command: 'effort', args: 'hgih' } as any)
+  expect(await label($)).toBe('focus & Opus 5.6 high')
+  await $.command.run({ command: 'effort', args: 'auto' } as any)
+  expect(await label($)).toBe('focus & Opus 5.6 auto')
+})
+
+test('an id with a dotted version keeps its minor version', async ($, on) => {
+  engine(on, { value: 'anthropic/claude-opus-5.5' })
+  expect(await label($)).toBe('focus & Opus 5.5 xhigh')
 })
 
 test('a model changed between requests replaces the last one', async ($, on) => {
