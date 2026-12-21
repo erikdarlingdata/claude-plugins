@@ -139,8 +139,9 @@ stable idioms, treats fetched pages as data, and has no write tools. See its
 ### `sqlserver-write-guard`
 
 A hook that stops Claude from running SQL that writes or changes settings, unless the command is aimed at a copy
-server you name. It checks `sqlcmd`, `Invoke-Sqlcmd`, dbatools commands and MCP SQL tools. It comes from Erik
-Darling's AI for Database Teams course.
+server you name. It checks `sqlcmd`, `Invoke-Sqlcmd`, dbatools commands, MCP SQL tools, and PowerShell or Python
+code that connects through a driver (SqlClient, ODBC, pyodbc). It comes from Erik Darling's AI for Database Teams
+course.
 
 ```
 /plugin install sqlserver-write-guard@erikdarling
@@ -153,8 +154,8 @@ users, roles and databases, and connecting as `sa`. Allowed only on the copy: `I
 temp tables and table variables, are fine anywhere.
 
 It is a seatbelt, and the login is the lock. It reads the text of a command, so dynamic SQL built from pieces, a
-procedure that writes, code that opens its own connection (`pyodbc`, `SqlConnection`) and linked servers get past
-it. Run Claude with a login that cannot write.
+procedure that writes, connection code that is not in the command or in a script the command runs, and linked
+servers get past it. Run Claude with a login that cannot write.
 
 Name the copy in `.claude/sqlserver-write-guard.json` in your project, like `{"copy_servers": ["DEV-SQL01"]}`, or
 in the plugin's `copy_servers` setting. With neither, writes are blocked on every server. The hook needs Python 3.7
