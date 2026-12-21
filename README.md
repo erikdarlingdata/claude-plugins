@@ -95,6 +95,10 @@ what it costs, what it risks, how fast it works, and when it backfires. The
 skill walks the same questions as the web version, and reads the card for each
 one that applies before saying anything about it.
 
+A second skill, `sqlserver-to-postgres`, is for code that is moving from SQL Server. Give it the T-SQL, or the
+T-SQL and what it was converted to. It maps T-SQL patterns to the Postgres card that covers each one, and says
+what is different. It is not a syntax or data type converter.
+
 ### `postgres-query-plans`
 
 Teaches Claude to read PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` output and say what is actually slow, and why.
