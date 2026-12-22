@@ -148,9 +148,9 @@ course.
 ```
 
 Blocked everywhere, the copy included: `SHUTDOWN`, `KILL`, `RECONFIGURE`, `sp_configure` with a value,
-`xp_cmdshell`, clearing caches, `BACKUP` and `RESTORE`, `GRANT`, `REVOKE` and `DENY`, creating or dropping logins,
-users, roles and databases, and connecting as `sa`. Allowed only on the copy: `INSERT`, `UPDATE`, `DELETE`,
-`MERGE`, `TRUNCATE`, `CREATE`, `ALTER`, `DROP`, `SELECT INTO`, and dbatools commands that change things. Reads, and
+`xp_cmdshell`, `BACKUP` and `RESTORE`, `GRANT`, `REVOKE` and `DENY`, creating or dropping logins, users, roles and
+databases, and connecting as `sa`. Allowed only on the copy: `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `TRUNCATE`,
+`CREATE`, `ALTER`, `DROP`, `SELECT INTO`, clearing caches, and dbatools commands that change things. Reads, and
 temp tables and table variables, are fine anywhere.
 
 It is a seatbelt, and the login is the lock. It reads the text of a command, so dynamic SQL built from pieces, a

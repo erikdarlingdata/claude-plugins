@@ -20,7 +20,7 @@ permission the login does not have. Run Claude with a login that can only read, 
 - `SHUTDOWN`, `Stop-DbaService`, `Start-DbaService` and `Restart-DbaService`, `KILL` and `Stop-DbaProcess`
 - `RECONFIGURE`, `sp_configure` with a value (reading it is fine), and dbatools commands that change settings
 - `xp_cmdshell` and `!!` in a script
-- `DBCC SHRINK*`, `WRITEPAGE`, `TRACEON` and `TRACEOFF`, and clearing caches (`DBCC FREEPROCCACHE` and friends)
+- `DBCC SHRINK*`, `WRITEPAGE`, `TRACEON` and `TRACEOFF`
 - `BACKUP` and `RESTORE`
 - `GRANT`, `REVOKE` and `DENY`, and creating, altering or dropping logins, users, roles, servers, databases,
   credentials, endpoints and availability groups
@@ -30,6 +30,8 @@ permission the login does not have. Run Claude with a login that can only read, 
 
 - `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `TRUNCATE`, `CREATE`, `ALTER`, `DROP` and `SELECT INTO`
 - `sp_recompile`, `sp_updatestats`, `sp_rename`, plan guides, and Query Store changes
+- clearing caches (`DBCC FREEPROCCACHE`, `DROPCLEANBUFFERS`, `FREESYSTEMCACHE` and `FREESESSIONCACHE`, and
+  `Clear-DbaPlanCache`), so a cold-cache test can run on the copy
 - pandas `to_sql()`, unless it writes to a SQLite or DuckDB file, and .NET `SqlBulkCopy`
 - dbatools commands that change things (`Get-`, `Test-`, `Find-` and similar read-only ones are fine anywhere)
 
@@ -212,10 +214,6 @@ project's `.claude/settings.json`. The hook is the second layer on top of these.
       "Bash(* -U sa *)",
       "PowerShell(* -U sa)",
       "PowerShell(* -U sa *)",
-      "Bash(*DBCC FREEPROCCACHE*)",
-      "Bash(*DBCC DROPCLEANBUFFERS*)",
-      "PowerShell(*DBCC FREEPROCCACHE*)",
-      "PowerShell(*DBCC DROPCLEANBUFFERS*)",
       "Bash(*sp_configure*)",
       "PowerShell(*sp_configure*)",
       "Bash(*SHUTDOWN*)",
