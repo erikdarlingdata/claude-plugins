@@ -56,6 +56,7 @@
 # 'BACKUP DATABASE'), LIKE N'%UPDATE dbo.Users%', and command = N'UPDATE
 # STATISTICS' all look like the real thing. Rewrite the search
 # (LIKE N'%UPDATE%dbo.Users%' gets through), or run that one yourself.
+import collections
 import sys, json, re, os, shutil, subprocess, tempfile
 
 # Blocked everywhere, copy included.
@@ -101,6 +102,7 @@ NOT_ON_PROD = [
     (r"\b(?:CREATE|ALTER|DROP)\s+(?!\s|TABLE\s+(?:IF\s+EXISTS\s+)?#)", "CREATE, ALTER, or DROP"),
     (r"\bINTO\s+(?![\s#@])", "SELECT INTO"),
     (r"\bsp_(?:recompile|updatestats|rename|create_plan_guide|control_plan_guide)\b", "a procedure that changes things"),
+    (r"\.to_sql\s*\(|\.WriteToServer\s*\(", "a bulk write from code"),
     (r"\bsp_query_store_(?:force|unforce|remove|reset|set|clear|flush)", "changing Query Store"),
     (r"\b(?!(?:Get|Test|Find|Measure|Compare|Export|Select|Show|Watch|Read|Resolve|Format"
      r"|ConvertTo|ConvertFrom|Connect|Disconnect)-Dba|Invoke-Dba(?:Query|DiagnosticQuery|WhoIsActive)\b)"
@@ -116,41 +118,77 @@ PS_TOOL = re.compile(r"^(?:Invoke-Sqlcmd2?|[a-z]+-Dba\w+)$", re.IGNORECASE)
 SA_LOGIN = re.compile(
     r"(?:(?<!\S)-U[\s=:]*|(?<!\S)(?i:--user-name|-Username|-SqlCredential|-Credential)[\s=:]+)"
     r"['\"]?(?i:sa)['\"]?(?=[\s;|&)]|$)"
-    r"|(?i:\b(?:User\s*ID|UID|SQLCMDUSER)\s*=\s*['\"]?sa['\"]?(?=[\s;|&)'\"]|$))")
-CONNECT = re.compile(r"^\s*:connect\s+(\"[^\"]+\"|'[^']+'|[^\s;|&\"']+)", FLAGS)
+    r"|(?i:\b(?:User\s*ID|UID|SQLCMDUSER)\s*=\s*['\"]?sa['\"]?(?=[\s;|&)'\"]|$))"
+    r"|(?i:[(,]\s*user(?:name)?\s*=\s*['\"]sa['\"])|(?i:\bmssql(?:\+\w+)?://sa[:@])")
+CONNECT = re.compile(r"^[ \t]*:connect\s+(\"[^\"]+\"|'[^']+'|[^\s;|&\"']+)", FLAGS)
 INCLUDE = re.compile(r"^[ \t]*:r[ \t]+(\"[^\"\r\n]+\"|'[^'\r\n]+'|[^\s;|&]+)", FLAGS)
 HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*(['\"]?)([A-Za-z_]\w*)\2")
 HERESTRING = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.DOTALL)
 # Code that opens its own connection: .NET drivers in PowerShell, Python drivers.
 DRIVER = re.compile(r"\b(?:System\.Data\.SqlClient|Microsoft\.Data\.SqlClient|SqlConnection|SqlCommand"
                     r"|System\.Data\.Odbc|OdbcConnection|System\.Data\.OleDb|OleDbConnection"
-                    r"|pyodbc|pymssql|mssql_python|mssql\+\w+)\b", re.IGNORECASE)
+                    r"|pyodbc|pymssql|mssql_python|mssql\+\w+|mssql(?=://))\b", re.IGNORECASE)
 # The server in a connection string. One match is one call.
 # Not $server = or $b.Server =, which are code, not a connection string.
 CONN_SERVER = re.compile(r"(?<![\w$.-])(?:Server|Data\s+Source|Address|Addr|Network\s+Address)\s*=\s*"
                          r"([^;'\"\r\n]*)", re.IGNORECASE)
 # The host in a SQLAlchemy URL: mssql+pyodbc://user:pw@HOST:1433/db.
-URL_SERVER = re.compile(r"\bmssql\+\w+://(?:[^@/\s'\"]*@)?([^/:?\s'\"]*)", re.IGNORECASE)
+URL_SERVER = re.compile(r"\bmssql(?:\+\w+)?://(?:[^@/\s'\"]*@)?([^/:?\s'\"]*)", re.IGNORECASE)
+# A URL that code connects with, not one that prose names: it starts a string, or
+# follows an =, an option (--url) or a script name.
+URL_USED = re.compile(r"(?:['\"=]\s{0,20}|(?:\s--?[\w-]{1,40}|\.py)[ \t]{1,20})mssql(?:\+\w+)?://", re.IGNORECASE)
+# The host given as an argument: pymssql.connect(server='X'), URL.create(..., host='X').
+HOST_CALL = re.compile(r"(?:\b(?:pymssql|pyodbc|mssql_python)\s*\.\s*connect|\bURL\s*\.\s*create|(?P<set>\.\s*set))\s*\(", re.IGNORECASE)
+HOST_ARG = re.compile(r"(?P<text>'[^']*'|\"[^\"]*\")|\b(?:server|host)\s*=(?!=)\s*(?:'(?P<a>[^']*)'|\"(?P<b>[^\"]*)\")(?=\s*(?:,|#|\Z))|\b(?:server|host)\s*=(?!=)|\*\*", re.IGNORECASE)
+_PLAIN = r"[^()'\"]|'[^']*'|\"[^\"]*\""
+ARGS = re.compile(rf"(?:{_PLAIN}|\((?:{_PLAIN})*\))*(?=\))")
+# What stands before a literal that is only the fallback: environ.get('X', 'Server=...'), x or 'Server=...'.
+FALLBACK = re.compile(r"(?:(?:environ\.get|getenv)\s*\([^()]*|(?:\bor|\?\?)\s*\(?\w{0,2}['\"][^'\"]*)$", re.IGNORECASE)
+# What stands after one: 'Server=...' if DEV else os.environ['X'].
+CHOICE = re.compile(r"[^'\"\r\n]{0,500}['\"]\s*(?:\)\s*)?if\b[^\r\n]{0,300}?\belse\b", re.IGNORECASE)
+ELSE = re.compile(r"(?:\bif\b[^\r\n]*\belse\s+\w{0,2}|\belse\s*\{\s*)['\"][^'\"]*$", re.IGNORECASE)
 PS_VAR = re.compile(r"^\$(?:\{(\w+)\}|(\w+))$")
 # Driver code that connects, not a search that names a driver (grep SqlCommand).
-CONNECTS = re.compile(r"(?:\.(?:Open|OpenAsync)|\bconnect|\bcreate_engine)\s*\(", re.IGNORECASE)
+CONNECTS = re.compile(r"(?:\.(?:Open|OpenAsync|to_sql|read_sql\w*)|\bconnect|\bcreate_(?:async_)?engine)\s*\(", re.IGNORECASE)
 # Each place the code opens a connection. One with no connection string of its
 # own (a string read from a file) still goes somewhere.
-OPENS = re.compile(r"(?:\b(?P<owner>\w+)\s*\.\s*)?\bconnect\s*\(\s*(?P<py>\w*)(?=\s*[,)])"
-                   r"|\bconnect\s*\("
+OPENS = re.compile(r"(?:\b(?P<owner>\w+)\s*\.\s*)?\b(?:connect|(?P<engine>create_(?:async_)?engine))\s*\("
+                   r"(?:\s*(?P<py>\w*)(?=\s*[,)]))?"
                    r"|(?:\bNew-Object\s+(?:-TypeName\s+)?[\w.]*Connection\b(?!\w)"
-                   r"|\[[\w.]*Connection\]::new\b)(?:[ \t]*\(?[ \t]*(?P<ps>\$\w+)(?=[ \t]*(?:[;)\r\n]|$)))?",
+                   r"|\[[\w.]*Connection\]::new\b)(?:[ \t]*(?:-ArgumentList[ \t]+)?\(?[ \t]*(?P<ps>\$\w+)(?=[ \t]*(?:[;)\r\n]|$)))?",
                    re.IGNORECASE)
+ENGINE = re.compile(r"\b(\w+)\s*(?::\s*\w+\s*)?=\s*(?:\w+\s*\.\s*)?create_(?:async_)?engine\s*\(")
+_DRIVER_CONNECT = r"(?:pyodbc|pymssql|mssql_python)\s*\.\s*connect\s*\("
+CREATOR = re.compile(r"\bcreator\s*=\s*(?:(?P<direct>lambda\s*:\s*" + _DRIVER_CONNECT + r")|(?P<name>\w+))")
+# A connection string that comes from outside the code, so no string in the code says where it goes.
+OUTSIDE = re.compile(r"[\s(]*(?:os\s*\.\s*(?:environ|getenv)\b|(?:environ|getenv|open|input)\s*[\[(.]"
+                     r"|sys\s*\.\s*argv\b|\$env:|\[Environment\]|Get-Content\b|Read-Host\b)", re.IGNORECASE)
+# The first name in an expression such as PROD, cfg.prod, cfg['prod'] or prod_cs().
+ROOT = re.compile(r"[\s(]*([A-Za-z_]\w*)[ \t]*(?:[.\[(,);\r\n]|\Z)")
+KNOWN_ROOTS = {"url", "sa", "sqlalchemy", "make_url", "urllib", "quote", "quote_plus", "str", "pyodbc", "create_engine", "lambda"}
+LOCAL_TARGET = re.compile(r"(?:sqlite3|duckdb)\s*\.\s*connect\s*\(|(?:(?:\w+\s*\.\s*)?create_engine\s*\(\s*)?"
+                          r"\w{0,2}['\"](?:sqlite|duckdb):", re.IGNORECASE)
+WITH_LOCAL = re.compile(r"\bwith\s+(closing\s*\(\s*)?((?:sqlite3|duckdb)\s*\.\s*connect\s*\([^\r\n]{0,300}?\))\s+as\s+(\w+)\s*:")
+TO_SQL = re.compile(r"\.to_sql\s*\(")
+OTHER_DATABASES = ("sqlite3", "aiosqlite", "duckdb", "psycopg", "psycopg2", "asyncpg", "pymysql")
+# Text right before a name that makes the name a parameter or a loop variable, not a use of it.
+BINDS = re.compile(r"(?:\b(?:def|function)\s+[\w:-]+\s*\([^()]*|\bparam\s*\([^()]*|\blambda\b[^:\r\n]*"
+                   r"|\bfor\b(?:(?!\bin\b)[^\r\n])*)$", re.IGNORECASE)
 # A .ps1 or .py file the command runs: python x.py, py -3 x.py, uv run x.py, pwsh -File x.ps1,
 # & .\x.ps1, . .\x.ps1, or .\x.ps1 at the start of a command. Its code is checked
 # like inline code. cat x.py or git diff x.py don't run it, so they aren't read.
-_SCRIPT = r"""(?P<path>"[^"\r\n]+\.(?:ps1|py)"|'[^'\r\n]+\.(?:ps1|py)'|[^\s;|&()'"]+\.(?:ps1|py))(?=$|[\s;|&)])"""
+_SCRIPT = r"""(?P<path>"[^"\r\n]+\.(?:ps1|py)"|'[^'\r\n]+\.(?:ps1|py)'|[^\s;|&()'"]+\.(?:ps1|py))(?=$|[\s;|&)'"])"""
+_UV_OPTIONS = r"""(?:-[\w.-]+(?:=\S+)?(?:\s+(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s'"-]\S*))?\s+)*"""
 RUNS_SCRIPT = re.compile(
-    r"(?:\b(?:python[\d.]*|py)(?:\.exe)?\s+(?:-[\w.-]+\s+)*"
-    r"|\buv(?:\.exe)?\s+run\s+(?:-[\w.-]+(?:=\S+)?(?:\s+[^\s-]\S*)?\s+)*"
+    r"(?:\b(?:python[\d.]*|py)(?:\.exe)?\s+(?:-[WX]\s+\S+\s+|-[\w.-]+\s+){0,20}"
+    r"|\buv(?:\.exe)?\s+" + _UV_OPTIONS + r"run\s+" + _UV_OPTIONS +
     r"|(?<![\w-])-File\s+"
-    r"|(?:^|[;|{(]|&&|\|\|)\s*(?:[&.]\s+)?"
+    r"|(?:^|[;|{(]|&&|\|\|)[ \t]*(?:(?:[A-Za-z_]\w*=(?:'[^'\n]*'|\"[^\"\n]*\"|[^\s;|&(){}'\"])*|time|env|exec|nohup)\s+)*(?:[&.]\s+)?"
     r"|(?<![\w&])&\s*)" + _SCRIPT, re.IGNORECASE | re.MULTILINE)
+# The folders a script path can be relative to: cd sub, Set-Location sub, uv run --directory sub.
+CHANGES_DIR = re.compile(
+    r"""(?:(?:^|[;|&({"'])[ \t]*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:(?:-\w+|--|/d)\s+)*"""
+    r"""|--(?:directory|project)[=\s]\s*)("[^"\r\n]+"|'[^'\r\n]+'|[^\s;|&()'"]+)""", re.IGNORECASE | re.MULTILINE)
 MCP_SQL_FIELDS = ("query", "sql", "statement", "batch", "query_text")
 MCP_SERVER_FIELDS = ("server", "server_name", "serverName", "instance")
 
@@ -536,22 +574,158 @@ def ps_var_values(text, name):
     return [v for v in values if v.strip()] or None
 
 
+def set_once(text, name):
+    return times_set(text, name) == 1
+
+
+def times_set(text, name, parameters=False):
+    # How many plain assignments set the variable, when the code otherwise only
+    # passes it on: an argument, or name.something. Any other use may give it
+    # another value, and then this is -1. With parameters=True, a function
+    # parameter of the same name is taken to be the same thing.
+    n = re.escape(name.lstrip("$"))
+    ref = rf"[$:]{n}\b" if name.startswith("$") else rf"(?<![\w.$]){n}\b"
+    sets = 0
+    for m in re.finditer(ref, text, re.IGNORECASE):
+        before, after = text[max(0, m.start() - 300):m.start()], text[m.end():m.end() + 80]
+        if re.search(r"(?:^|\n)[^\n'\"]*#[^\n'\"]*\Z" if m.start() <= 300 else r"\n[^\n'\"]*#[^\n'\"]*\Z", before) \
+                or (before.endswith("{") and re.match(r"[}!:](?!=)", after)):
+            continue  # in a comment, or {name} in an f-string
+        if re.search(r"(?:^|[;\r\n{'\"])\s*(?:\[[\w.]+\]\s*)?$", before) and \
+                re.match(r"\s*(?::\s*[\w.]+\s*)?=(?!=)", after):
+            sets += 1
+        elif parameters and re.search(r"\bdef\s+\w+\s*\([^()]*\Z", before):
+            continue
+        elif BINDS.search(before) or m.group(0).startswith(":") or not (
+                re.match(r"\s*\.\s*\w", after)
+                or re.search(r"(?:[(,=]|Connection|-ArgumentList)\s*$", before, re.IGNORECASE)
+                and re.match(r"[ \t]*(?:[,);\r\n]|$)", after)
+                or re.search(r"\b(?:assert|if|not|return)[ \t]+\Z", before)
+                and re.match(r"[ \t]*(?:[:,);\r\n]|$)", after)):
+            return -1
+    return sets
+
+
+def call_args(text, start):
+    # The arguments of a call, from just after its "(". None when they are too long or odd to read.
+    m = ARGS.match(text, start, start + 3000)
+    return m.group(0) if m else None
+
+
+def is_outside(text, at, known):
+    # True when the expression here is read from outside the code: the
+    # environment, a file, or a name the code uses but never sets.
+    if OUTSIDE.match(text, at):
+        return True
+    root = ROOT.match(text, at)
+    if not root or root.group(1).lower() in KNOWN_ROOTS:
+        return False
+    line = re.compile(r"[^\r\n]{0,500}").match(text, at).group(0)
+    if CONN_SERVER.search(line) or URL_SERVER.search(line):
+        return False
+    name = root.group(1)
+    if name not in known:
+        n = re.escape(name)
+        known[name] = bool(re.search(
+            rf"(?<![\w.]){n}\s*(?::\s*[\w.]+\s*)?=(?!=)|\b(?:def|class|as)\s+{n}\b"
+            rf"|\b(?:for|def|lambda)\b[^\r\n]{{0,300}}\b{n}\b", text))
+    return not known[name]
+
+
+def never_used(text, at, counts):
+    # True for a string whose variable the code sets and never mentions again,
+    # and for one in a comment.
+    line = text[max(text.rfind("\n", 0, at) + 1, at - 300):at]
+    if re.match(r"\s*#", line):
+        return True
+    m = re.match(r"\s*(?:\$|(?=\w))(\w+)\s*(?::\s*\w+\s*)?=(?!=)", line)
+    if not m or CONNECTS.search(line + "("):
+        return False
+    name = m.group(1).lower()
+    if not counts:
+        counts.update(collections.Counter(w.lower() for w in re.findall(r"(?<![\w-])\w+(?![\w-])", text)))
+    return counts[name] == 1
+
+
+def from_outside(text, name, known):
+    # True when a line sets the variable from the environment, a file, an argument or an import.
+    n = re.escape(name)
+    if re.search(rf"\bimport\b(?:[^\r\n'\";]{{0,300}}|\s*\([^()]{{0,1000}})(?<![\w.]){n}\b", text):
+        return True
+    return any(is_outside(text, m.end(), known) for m in re.finditer(
+        rf"(?<![\w.]){n}\s*(?::\s*[\w.]+\s*)?=(?!=)", text, re.IGNORECASE))
+
+
+def without_local_to_sql(text):
+    # The same code, less each to_sql() that writes to a SQLite or DuckDB file.
+    plain = WITH_LOCAL.sub(r"\3 = \2 ", text)
+    local = {}
+
+    def swap(m):
+        args = call_args(text, m.end()) or ""
+        target = re.search(r",\s*(?:con\s*=\s*)?(?:(\w+)\s*(?=,|$)|(?=\w+\s*\.|create_engine|\w{0,2}['\"]))", args)
+        if not target:
+            return m.group(0)
+        name = target.group(1)
+        if not name:
+            return ".to_local(" if LOCAL_TARGET.match(args, target.end()) else m.group(0)
+        if name not in local:
+            sets = [s.end() for s in re.finditer(rf"(?<![\w.]){name}\s*=(?!=)\s*", plain)]
+            local[name] = (times_set(plain, name) == len(sets) > 0
+                           and all(LOCAL_TARGET.match(plain, at) for at in sets))
+        return ".to_local(" if local[name] else m.group(0)
+    return TO_SQL.sub(swap, text)
+
+
 def connections_opened(text):
-    # How many different connections the code opens. Two connect(cs) calls are
-    # one, when cs is set once. So are two engine.connect() calls.
-    seen, count = set(), 0
+    # How many different connections the code opens, and whether one gets its
+    # connection string from outside the code. Two connect(cs) calls are
+    # one, when cs is set once. So are two engine.connect() calls. An engine and
+    # the connect() on it are one. An engine nothing connects by name may be the
+    # one that some other x.connect() uses, so the larger of those counts is added.
+    once, seen, known, outside = {}, set(), {}, False
+    count = made = other = 0
+    by_name = set()
+    engines = {n.lower() for n in {m.group(1) for m in ENGINE.finditer(text)} 
+               if times_set(text, n, parameters=True) == 1}
+    own_connect = re.search(r"\bdef\s+connect\s*\(\s*\)", text) and not re.search(
+        r"\bimport\b[^\r\n]*\bconnect\b|(?<![\w.])connect\s*=(?!=)", text)
     for m in OPENS.finditer(text):
-        name = m.group("py") or m.group("ps") or (m.group("owner") if m.group("py") == "" else None)
+        owner = (m.group("owner") or "").lower()
+        if owner in engines:
+            by_name.add(owner)
+            continue
+        if owner in OTHER_DATABASES \
+                or re.search(r"\bdef\s+$", text[max(0, m.start() - 10):m.start()]) \
+                or (own_connect and not owner and m.group("py") == ""):
+            continue
+        name = None
+        if m.group("engine"):
+            args = call_args(text, text.index("(", m.end("engine")) + 1) or ""
+            creator = CREATOR.search(args)
+            # An engine with a creator opens through it, and that connect() is counted.
+            if creator and (creator.group("direct") or re.search(
+                    rf"\bdef\s+{creator.group('name')}\s*\(\s*\)[^:\n]*:\s*(?:return\s+)?" + _DRIVER_CONNECT, text)):
+                continue
+            quoted = "odbc_connect" in args and re.search(r"\bquote(?:_plus)?\s*\(\s*(\w+)\s*\)", args)
+            name = quoted and quoted.group(1)
+        name = name or m.group("py") or m.group("ps") or (m.group("owner") if m.group("py") == "" else None)
+        outside = outside or is_outside(text, m.end(), known)
         if name:
-            n = re.escape(name)
-            sets = re.findall(rf"(?<![\w.$]){n}\s*[-+*/%]?=(?!=)", text, re.IGNORECASE)
-            if len(sets) == 1 and not re.search(rf"\bfor(?:each)?\b[^\r\n:]*(?<!\w){n}\s*(?:,[^\r\n:]*)?\bin\b",
-                                                text, re.IGNORECASE):
-                if name.lower() in seen:
-                    continue
-                seen.add(name.lower())
-        count += 1
-    return count
+            key = name.lower()
+            if key not in once:
+                once[key] = set_once(text, name)
+                outside = outside or from_outside(text, name, known)
+            if once[key] and key in seen:
+                continue
+            seen.add(key)
+        if m.group("engine"):
+            made += 1
+        elif m.group("py") == "":
+            other += 1
+        else:
+            count += 1
+    return count + max(made, other + len(by_name)), outside
 
 
 def driver_calls(text):
@@ -559,50 +733,94 @@ def driver_calls(text):
     # server it can't read counts as prod (an empty list), the same as a
     # sqlcmd with no -S.
     calls = []
+    # A string the code never uses still has to name the copy, but it doesn't
+    # stand for a connection. Nor does url.set(host='X'), which changes a URL
+    # that is already counted.
+    extra, counts = [], {}
+    in_host_call = set()
+
+    def add(servers, at):
+        (extra if never_used(text, at, counts) else calls).append(servers)
+
+    for call in HOST_CALL.finditer(text):
+        inside = call_args(text, call.end()) or ""
+        args = [m for m in HOST_ARG.finditer(inside) if not m.group("text")]
+        in_host_call.update(call.end() + m.start() for m in args)
+        if any(m.group(0) != "**" for m in args):
+            names = [m.group("a") or m.group("b") for m in args]
+            # pymssql.connect('X', host='Y'): the first argument is a server too.
+            if "connect" in call.group(0).lower() and not re.match(r"\s*(?:\w+\s*=|\*\*)", inside):
+                names = [None]
+            names = names if all(names) else []
+            if call.group("set"):
+                extra.append(names)
+            else:
+                add(names, call.end())
+
+    def only_one_choice(m):
+        # False when the literal is one of two values, and the code picks.
+        before = text[max(0, m.start() - 300):m.start()]
+        return not (FALLBACK.search(before) or ELSE.search(before) or CHOICE.match(text, m.end()))
+
     for m in CONN_SERVER.finditer(text):
         value = m.group(1).strip()
+        if not only_one_choice(m):
+            calls.append([])
+            continue
+        if m.start() in in_host_call:
+            continue  # pymssql.connect(server='X'), read below
         var = PS_VAR.match(value)
         if var:
-            calls.append(ps_var_values(text, var.group(1) or var.group(2)) or [])
+            add(ps_var_values(text, var.group(1) or var.group(2)) or [], m.start())
         elif value and not re.search(r"[$`{}%+(]", value):
-            calls.append([value])
+            add([value], m.start())
         else:
             calls.append([])
     for m in URL_SERVER.finditer(text):
-        host = m.group(1)
-        if host:
-            calls.append([] if re.search(r"[$`{}%+(]", host) else [host])
+        name = m.group(1)
+        if name:
+            add([] if re.search(r"[$`{}%+(]", name) or not only_one_choice(m) else [name], m.start())
     # More connections opened than connection strings: the rest count as prod.
-    calls += [[] for _ in range(connections_opened(text) - len(calls))]
-    return calls or [[]]
+    count, outside = connections_opened(text)
+    calls += [[] for _ in range(max(count - len(calls), int(outside)))]
+    return calls + extra or [[]]
 
 
 def script_texts(command, base):
     # The code of each .ps1 or .py file the command names, when that code uses
-    # a driver. A file it can't read is skipped: it may not be a script the
-    # command runs at all, and a file that only exists later can't be checked.
+    # a driver. It looks in every folder the command changes to. A file it can't
+    # read is skipped: it may not be a script the command runs at all, and a
+    # file that only exists later can't be checked.
     texts = []
+    command = re.sub(r"[\\`]\r?\n", " ", command)
+    bases = [base]
+    for m in CHANGES_DIR.finditer(command):
+        bases += [resolve(m.group(1).strip("\"'"), b) for b in [base] + bases[-1:]]
+    seen = set()
     for m in RUNS_SCRIPT.finditer(command):
         path = m.group("path").strip("\"'")
         if "$" in path and not re.match(r"^\$env:\w+", path, re.IGNORECASE):
             continue
-        try:
-            with open(resolve(path, base), "rb") as f:
-                raw = f.read(4 * 1024 * 1024)
-        except OSError:
-            continue
-        enc = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
-        text = raw.decode(enc, errors="replace")
-        if uses_driver(text):
-            texts.append(text)
+        for full in dict.fromkeys(resolve(path, b) for b in bases):
+            if full in seen:
+                continue
+            seen.add(full)
+            try:
+                with open(full, "rb") as f:
+                    raw = f.read(4 * 1024 * 1024)
+            except OSError:
+                continue
+            enc = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+            text = raw.decode(enc, errors="replace")
+            if uses_driver(text):
+                texts.append(text)
     return texts
 
 
 def uses_driver(text):
     # Code that names a driver and connects with it: a connection string, or
-    # an Open() or connect() call.
-    return bool(DRIVER.search(text) and (CONN_SERVER.search(text) or URL_SERVER.search(text)
-                                      or CONNECTS.search(text)))
+    # a URL in a string, or an Open(), connect() or create_engine() call.
+    return bool(DRIVER.search(text) and (CONN_SERVER.search(text) or URL_USED.search(text) or CONNECTS.search(text)))
 
 
 def read_sql(path, bases, written):
@@ -654,10 +872,10 @@ def main():
         # Code that opens its own connection: one call per connection string.
         if inline_driver:
             calls += driver_calls(command)
-        sql = command
+        sql = without_local_to_sql(command) if inline_driver else command
         for text in scripts:
             calls += driver_calls(text)
-            sql += "\n" + text
+            sql += "\n" + without_local_to_sql(text)
         bases = list(dict.fromkeys(found["bases"] + [cwd]))
         todo, seen = list(found["files"]), set()
         todo += [(m.group(1), bases) for m in INCLUDE.finditer(command)]
