@@ -119,7 +119,7 @@ SA_LOGIN = re.compile(
     r"['\"]?(?i:sa)['\"]?(?=[\s;|&)]|$)"
     r"|(?i:\b(?:User\s*ID|UID|SQLCMDUSER)\s*=\s*['\"]?sa['\"]?(?=[\s;|&)'\"]|$))"
     r"|(?i:[(,]\s*user(?:name)?\s*=\s*['\"]sa['\"])|(?i:\bmssql(?:\+\w+)?://sa[:@])")
-CONNECT = re.compile(r"^\s*:connect\s+(\"[^\"]+\"|'[^']+'|[^\s;|&\"']+)", FLAGS)
+CONNECT = re.compile(r"^[ \t]*:connect\s+(\"[^\"]+\"|'[^']+'|[^\s;|&\"']+)", FLAGS)
 INCLUDE = re.compile(r"^[ \t]*:r[ \t]+(\"[^\"\r\n]+\"|'[^'\r\n]+'|[^\s;|&]+)", FLAGS)
 HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*(['\"]?)([A-Za-z_]\w*)\2")
 HERESTRING = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.DOTALL)
@@ -133,28 +133,37 @@ CONN_SERVER = re.compile(r"(?<![\w$.-])(?:Server|Data\s+Source|Address|Addr|Netw
                          r"([^;'\"\r\n]*)", re.IGNORECASE)
 # The host in a SQLAlchemy URL: mssql+pyodbc://user:pw@HOST:1433/db.
 URL_SERVER = re.compile(r"\bmssql(?:\+\w+)?://(?:[^@/\s'\"]*@)?([^/:?\s'\"]*)", re.IGNORECASE)
+# A URL that code connects with, not one that prose names: it starts a string, or follows an =.
+URL_USED = re.compile(r"['\"=]\s{0,20}mssql(?:\+\w+)?://", re.IGNORECASE)
 # The host given as an argument: pymssql.connect(server='X'), URL.create(..., host='X').
-_ARGS = r"(?:[^()'\"]|'[^']*'|\"[^\"]*\")*"
-ARG_SERVER = re.compile(r"\b(?:connect|URL\.create)\s*\(" + _ARGS + r"?\b(?:server|host)\s*=\s*(?:'([^']*)'|\"([^\"]*)\"|)",
-                        re.IGNORECASE)
-IN_CONNECT = re.compile(r"\bconnect\s*\(" + _ARGS + "$", re.IGNORECASE)
+HOST_CALL = re.compile(r"(?:\b(?:pymssql|pyodbc|mssql_python)\s*\.\s*connect|\bURL\s*\.\s*create|(?P<set>\.\s*set))\s*\(", re.IGNORECASE)
+HOST_ARG = re.compile(r"(?P<text>'[^']*'|\"[^\"]*\")|\b(?:server|host)\s*=(?!=)\s*(?:'(?P<a>[^']*)'|\"(?P<b>[^\"]*)\")?|\*\*", re.IGNORECASE)
+_PLAIN = r"[^()'\"]|'[^']*'|\"[^\"]*\""
+ARGS = re.compile(rf"(?:{_PLAIN}|\((?:{_PLAIN})*\))*(?=\))")
 # What stands before a literal that is only the fallback: environ.get('X', 'Server=...'), x or 'Server=...'.
 FALLBACK = re.compile(r"(?:(?:environ\.get|getenv)\s*\([^()]*|(?:\bor|\?\?)\s*\(?\w{0,2}['\"][^'\"]*)$", re.IGNORECASE)
 # What stands after one: 'Server=...' if DEV else os.environ['X'].
-CHOICE = re.compile(r"[^'\"\r\n]*['\"]\s*\)?\s*if\b[^\r\n]*\belse\b", re.IGNORECASE)
-ELSE = re.compile(r"\bif\b[^\r\n]*\belse\s+\w{0,2}['\"][^'\"]*$", re.IGNORECASE)
+CHOICE = re.compile(r"[^'\"\r\n]{0,500}['\"]\s*(?:\)\s*)?if\b[^\r\n]{0,300}?\belse\b", re.IGNORECASE)
+ELSE = re.compile(r"(?:\bif\b[^\r\n]*\belse\s+\w{0,2}|\belse\s*\{\s*)['\"][^'\"]*$", re.IGNORECASE)
 PS_VAR = re.compile(r"^\$(?:\{(\w+)\}|(\w+))$")
 # Driver code that connects, not a search that names a driver (grep SqlCommand).
-CONNECTS = re.compile(r"(?:\.(?:Open|OpenAsync|to_sql|read_sql\w*)|\bconnect|\bcreate_engine)\s*\(", re.IGNORECASE)
+CONNECTS = re.compile(r"(?:\.(?:Open|OpenAsync|to_sql|read_sql\w*)|\bconnect|\bcreate_(?:async_)?engine)\s*\(", re.IGNORECASE)
 # Each place the code opens a connection. One with no connection string of its
 # own (a string read from a file) still goes somewhere.
-# create_engine(..., creator=...) opens through the creator, so it isn't one.
-OPENS = re.compile(r"(?:\b(?P<owner>\w+)\s*\.\s*)?\b(?:connect|create_engine(?![^\r\n]*\bcreator\s*=))\s*\("
+OPENS = re.compile(r"(?:\b(?P<owner>\w+)\s*\.\s*)?\b(?:connect|(?P<engine>create_(?:async_)?engine))\s*\("
                    r"(?:\s*(?P<py>\w*)(?=\s*[,)]))?"
                    r"|(?:\bNew-Object\s+(?:-TypeName\s+)?[\w.]*Connection\b(?!\w)"
                    r"|\[[\w.]*Connection\]::new\b)(?:[ \t]*(?:-ArgumentList[ \t]+)?\(?[ \t]*(?P<ps>\$\w+)(?=[ \t]*(?:[;)\r\n]|$)))?",
                    re.IGNORECASE)
-ENGINE = re.compile(r"\b(\w+)\s*(?::\s*\w+\s*)?=\s*(?:\w+\s*\.\s*)?create_engine\s*\(")
+ENGINE = re.compile(r"\b(\w+)\s*(?::\s*\w+\s*)?=\s*(?:\w+\s*\.\s*)?create_(?:async_)?engine\s*\(")
+_DRIVER_CONNECT = r"(?:pyodbc|pymssql|mssql_python)\s*\.\s*connect\s*\("
+CREATOR = re.compile(r"\bcreator\s*=\s*(?:(?P<direct>lambda\s*:\s*" + _DRIVER_CONNECT + r")|(?P<name>\w+))")
+# A connection string that comes from outside the code, so no string in the code says where it goes.
+OUTSIDE = re.compile(r"[\s(]*(?:os\s*\.\s*(?:environ|getenv)\b|(?:environ|getenv|open|input)\s*[\[(.]"
+                     r"|sys\s*\.\s*argv\b|\$env:|\[Environment\]|Get-Content\b|Read-Host\b)", re.IGNORECASE)
+LOCAL_TARGET = re.compile(r"(?:sqlite3|duckdb)\s*\.\s*connect\s*\(|(?:\w+\s*\.\s*)?create_engine\s*\(\s*['\"](?:sqlite|duckdb):"
+                          r"|['\"](?:sqlite|duckdb):", re.IGNORECASE)
+TO_SQL = re.compile(r"\.to_sql\s*\(")
 OTHER_DATABASES = ("sqlite3", "aiosqlite", "duckdb", "psycopg", "psycopg2", "asyncpg", "pymysql")
 # Text right before a name that makes the name a parameter or a loop variable, not a use of it.
 BINDS = re.compile(r"(?:\b(?:def|function)\s+[\w:-]+\s*\([^()]*|\bparam\s*\([^()]*|\blambda\b[^:\r\n]*"
@@ -165,14 +174,14 @@ BINDS = re.compile(r"(?:\b(?:def|function)\s+[\w:-]+\s*\([^()]*|\bparam\s*\([^()
 _SCRIPT = r"""(?P<path>"[^"\r\n]+\.(?:ps1|py)"|'[^'\r\n]+\.(?:ps1|py)'|[^\s;|&()'"]+\.(?:ps1|py))(?=$|[\s;|&)'"])"""
 _UV_OPTIONS = r"""(?:-[\w.-]+(?:=\S+)?(?:\s+(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s'"-]\S*))?\s+)*"""
 RUNS_SCRIPT = re.compile(
-    r"(?:\b(?:python[\d.]*|py)(?:\.exe)?\s+(?:-[WX]\s+\S+\s+|-[\w.-]+\s+)*"
+    r"(?:\b(?:python[\d.]*|py)(?:\.exe)?\s+(?:-[WX]\s+\S+\s+|-[\w.-]+\s+){0,20}"
     r"|\buv(?:\.exe)?\s+" + _UV_OPTIONS + r"run\s+" + _UV_OPTIONS +
     r"|(?<![\w-])-File\s+"
-    r"|(?:^|[;|{(]|&&|\|\|)\s*(?:(?:[A-Za-z_]\w*=\S*|time|env|exec|nohup)\s+)*(?:[&.]\s+)?"
+    r"|(?:^|[;|{(]|&&|\|\|)[ \t]*(?:(?:[A-Za-z_]\w*=(?:'[^'\n]*'|\"[^\"\n]*\"|[^\s;|&(){}'\"])*|time|env|exec|nohup)\s+)*(?:[&.]\s+)?"
     r"|(?<![\w&])&\s*)" + _SCRIPT, re.IGNORECASE | re.MULTILINE)
 # The folders a script path can be relative to: cd sub, Set-Location sub, uv run --directory sub.
 CHANGES_DIR = re.compile(
-    r"""(?:(?:^|[;|&({"'])\s*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:(?:-\w+|--|/d)\s+)*"""
+    r"""(?:(?:^|[;|&({"'])[ \t]*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:(?:-\w+|--|/d)\s+)*"""
     r"""|--(?:directory|project)[=\s]\s*)("[^"\r\n]+"|'[^'\r\n]+'|[^\s;|&()'"]+)""", re.IGNORECASE | re.MULTILINE)
 MCP_SQL_FIELDS = ("query", "sql", "statement", "batch", "query_text")
 MCP_SERVER_FIELDS = ("server", "server_name", "serverName", "instance")
@@ -567,6 +576,9 @@ def set_once(text, name):
     sets = 0
     for m in re.finditer(ref, text, re.IGNORECASE):
         before, after = text[max(0, m.start() - 300):m.start()], text[m.end():m.end() + 80]
+        if re.search(r"(?:^|\n)[^\n'\"]*#[^\n'\"]*\Z" if m.start() <= 300 else r"\n[^\n'\"]*#[^\n'\"]*\Z", before) \
+                or (before.endswith("{") and re.match(r"[}!:](?!=)", after)):
+            continue  # in a comment, or {name} in an f-string
         if re.search(r"(?:^|[;\r\n{'\"])\s*(?:\[[\w.]+\]\s*)?$", before) and \
                 re.match(r"\s*(?::\s*[\w.]+\s*)?=(?!=)", after):
             sets += 1
@@ -578,29 +590,73 @@ def set_once(text, name):
     return sets == 1
 
 
+def call_args(text, start):
+    # The arguments of a call, from just after its "(". None when they are too long or odd to read.
+    m = ARGS.match(text, start, start + 3000)
+    return m.group(0) if m else None
+
+
+def from_outside(text, name):
+    # True when a line sets the variable from the environment, a file or an argument.
+    n = re.escape(name)
+    return any(OUTSIDE.match(text, m.end()) for m in re.finditer(
+        rf"(?<![\w.]){n}\s*(?::\s*[\w.]+\s*)?=(?!=)", text, re.IGNORECASE))
+
+
+def without_local_to_sql(text):
+    # The same code, less each to_sql() that writes to a SQLite or DuckDB file.
+    def swap(m):
+        args = call_args(text, m.end()) or ""
+        target = re.search(r",\s*(?:con\s*=\s*)?(?:(\w+)\s*(?=,|$)|(?=\w+\s*\.|create_engine|['\"]))", args)
+        if not target:
+            return m.group(0)
+        name = target.group(1)
+        if name:
+            sets = [s.end() for s in re.finditer(rf"(?<![\w.]){name}\s*=(?!=)\s*", text)]
+            local = len(sets) == 1 and set_once(text, name) and LOCAL_TARGET.match(text, sets[0])
+        else:
+            local = LOCAL_TARGET.match(args, target.end())
+        return ".to_local(" if local else m.group(0)
+    return TO_SQL.sub(swap, text)
+
+
 def connections_opened(text):
-    # How many different connections the code opens. Two connect(cs) calls are
+    # How many different connections the code opens, and whether one gets its
+    # connection string from outside the code. Two connect(cs) calls are
     # one, when cs is set once. So are two engine.connect() calls. An engine is
     # counted where create_engine() makes it, not where it connects.
-    once, seen, count = {}, set(), 0
-    engines = {m.group(1).lower() for m in ENGINE.finditer(text)}
-    own_connect = re.search(r"\bdef\s+connect\s*\(\s*\)", text)
+    once, seen, count, outside = {}, set(), 0, False
+    engines = {n.lower() for n in {m.group(1) for m in ENGINE.finditer(text)} if set_once(text, n)}
+    own_connect = re.search(r"\bdef\s+connect\s*\(\s*\)", text) and not re.search(
+        r"\bimport\b[^\r\n]*\bconnect\b|(?<![\w.])connect\s*=(?!=)", text)
     for m in OPENS.finditer(text):
         owner = (m.group("owner") or "").lower()
         if owner in OTHER_DATABASES or owner in engines \
                 or re.search(r"\bdef\s+$", text[max(0, m.start() - 10):m.start()]) \
                 or (own_connect and not owner and m.group("py") == ""):
             continue
-        name = m.group("py") or m.group("ps") or (m.group("owner") if m.group("py") == "" else None)
+        name = None
+        if m.group("engine"):
+            args = call_args(text, text.index("(", m.end("engine")) + 1) or ""
+            creator = CREATOR.search(args)
+            # An engine with a creator opens through it, and that connect() is counted.
+            if creator and (creator.group("direct") or re.search(
+                    rf"\bdef\s+{creator.group('name')}\s*\(\s*\)[^:\n]*:\s*(?:return\s+)?" + _DRIVER_CONNECT, text)):
+                continue
+            quoted = re.search(r"\bquote(?:_plus)?\s*\(\s*(\w+)\s*\)", args)
+            name = quoted and quoted.group(1)
+        name = name or m.group("py") or m.group("ps") or (m.group("owner") if m.group("py") == "" else None)
+        outside = outside or bool(OUTSIDE.match(text, m.end()))
         if name:
             key = name.lower()
             if key not in once:
                 once[key] = set_once(text, name)
+                outside = outside or from_outside(text, name)
             if once[key] and key in seen:
                 continue
             seen.add(key)
         count += 1
-    return count
+    return count, outside
 
 
 def driver_calls(text):
@@ -608,6 +664,17 @@ def driver_calls(text):
     # server it can't read counts as prod (an empty list), the same as a
     # sqlcmd with no -S.
     calls = []
+    in_host_call, host_calls, host_sets = set(), [], []
+    for call in HOST_CALL.finditer(text):
+        inside = call_args(text, call.end()) or ""
+        args = [m for m in HOST_ARG.finditer(inside) if not m.group("text")]
+        in_host_call.update(call.end() + m.start() for m in args)
+        if any(m.group(0) != "**" for m in args):
+            names = [m.group("a") or m.group("b") for m in args]
+            # pymssql.connect('X', host='Y'): the first argument is a server too.
+            if "connect" in call.group(0).lower() and not re.match(r"\s*(?:\w+\s*=|\*\*)", inside):
+                names = [None]
+            (host_sets if call.group("set") else host_calls).append(names)
 
     def only_one_choice(m):
         # False when the literal is one of two values, and the code picks.
@@ -619,8 +686,8 @@ def driver_calls(text):
         if not only_one_choice(m):
             calls.append([])
             continue
-        if IN_CONNECT.search(text[max(0, m.start() - 300):m.start()]):
-            continue  # connect(server='X'), read below
+        if m.start() in in_host_call:
+            continue  # pymssql.connect(server='X'), read below
         var = PS_VAR.match(value)
         if var:
             calls.append(ps_var_values(text, var.group(1) or var.group(2)) or [])
@@ -632,23 +699,25 @@ def driver_calls(text):
         name = m.group(1)
         if name:
             calls.append([] if re.search(r"[$`{}%+(]", name) or not only_one_choice(m) else [name])
-    for m in ARG_SERVER.finditer(text):
-        name = m.group(1) or m.group(2)
-        calls.append([name] if name else [])
+    calls += [names if all(names) else [] for names in host_calls]
+    # url.set(host='X') changes a URL that is already counted.
+    changed = [names if all(names) else [] for names in host_sets]
     # More connections opened than connection strings: the rest count as prod.
-    calls += [[] for _ in range(connections_opened(text) - len(calls))]
-    return calls or [[]]
+    count, outside = connections_opened(text)
+    calls += [[] for _ in range(max(count - len(calls), int(outside)))]
+    return calls + changed or [[]]
 
 
 def script_texts(command, base):
     # The code of each .ps1 or .py file the command names, when that code uses
-    # a driver. It looks in every folder the command changes to. A file it can't read is skipped: it may not be a script the
-    # command runs at all, and a file that only exists later can't be checked.
+    # a driver. It looks in every folder the command changes to. A file it can't
+    # read is skipped: it may not be a script the command runs at all, and a
+    # file that only exists later can't be checked.
     texts = []
     command = re.sub(r"[\\`]\r?\n", " ", command)
     bases = [base]
     for m in CHANGES_DIR.finditer(command):
-        bases += [resolve(m.group(1).strip("\"'"), b) for b in bases[-1:] + [base]]
+        bases += [resolve(m.group(1).strip("\"'"), b) for b in [base] + bases[-1:]]
     seen = set()
     for m in RUNS_SCRIPT.finditer(command):
         path = m.group("path").strip("\"'")
@@ -672,8 +741,8 @@ def script_texts(command, base):
 
 def uses_driver(text):
     # Code that names a driver and connects with it: a connection string, or
-    # an Open(), connect() or create_engine() call. A URL alone doesn't connect.
-    return bool(DRIVER.search(text) and (CONN_SERVER.search(text) or CONNECTS.search(text)))
+    # a URL in a string, or an Open(), connect() or create_engine() call.
+    return bool(DRIVER.search(text) and (CONN_SERVER.search(text) or URL_USED.search(text) or CONNECTS.search(text)))
 
 
 def read_sql(path, bases, written):
@@ -725,10 +794,10 @@ def main():
         # Code that opens its own connection: one call per connection string.
         if inline_driver:
             calls += driver_calls(command)
-        sql = command
+        sql = without_local_to_sql(command) if inline_driver else command
         for text in scripts:
             calls += driver_calls(text)
-            sql += "\n" + text
+            sql += "\n" + without_local_to_sql(text)
         bases = list(dict.fromkeys(found["bases"] + [cwd]))
         todo, seen = list(found["files"]), set()
         todo += [(m.group(1), bases) for m in INCLUDE.finditer(command)]

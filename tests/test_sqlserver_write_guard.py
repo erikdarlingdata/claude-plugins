@@ -73,6 +73,7 @@ files = {
     f"{T}/del_prod.py": ("import pyodbc\n"
                          f"c = pyodbc.connect('DRIVER={{ODBC Driver 18 for SQL Server}};SERVER={P};Trusted_Connection=yes')\n"
                          "c.execute('DELETE FROM dbo.Users')\n"),
+    f"{T}/a/b/c/deep.py": f"import pyodbc\nc = pyodbc.connect('SERVER={P}')\nc.execute('DELETE FROM dbo.Users')\n",
     f"{T}/sub/only.py": f"import pyodbc\nc = pyodbc.connect('SERVER={P}')\nc.execute('DELETE FROM dbo.Users')\n",
     f"{T}/sub/only.ps1": (f'$cn = New-Object System.Data.SqlClient.SqlConnection "Server={P}"\n$cn.Open()\n'
                           '$k.CommandText = "UPDATE dbo.Users SET Reputation = 1;"\n'),
@@ -532,9 +533,62 @@ cases += [
 ]
 cases += [("deny", f"runs a script that DELETEs on prod: {c}", B, c.replace("DIR", TG), "DELETE") for c in (
     "cd DIR/sub && python only.py", "(cd DIR/sub; uv run only.py)", "bash -c 'cd DIR/sub && python only.py'",
-    "cd DIR && cd sub && python only.py", "uv --directory DIR/sub run only.py", "uv run --directory sub only.py",
+    "cd DIR && cd sub && python only.py", "cd a && cd b && cd c && python deep.py", "uv --directory DIR/sub run only.py", "uv run --directory sub only.py",
     "uv -q run DIR/del_prod.py", 'uv run --with "pyodbc, pandas" DIR/del_prod.py', "uv run \\\n  --with pyodbc DIR/del_prod.py",
-    "python3 -W ignore DIR/del_prod.py", "python3 -X utf8 DIR/del_prod.py", "FOO=1 DIR/del_prod.py", "time DIR/del_prod.py")]
+    "python3 -W ignore DIR/del_prod.py", "python3 -X utf8 DIR/del_prod.py", "FOO=1 DIR/del_prod.py", "FOO='a b' DIR/del_prod.py", "time DIR/del_prod.py")]
+# Pre-merge review of 1.1.3.
+READ_WRITE = f"import os, pyodbc\n{ODBC_COPY}a = pyodbc.connect(cs)\nb = pyodbc.connect(cs)\n%s\nb.execute('{UPD}')"
+cases += [("deny", f"pre-merge review: {name}", B, py(f"import os, pyodbc\n{code}"), "UPDATE") for name, code in (
+    ("create_async_engine on prod", f"e = create_async_engine('mssql+aioodbc://{P}/db')\nasync with e.begin() as c: await c.execute('{UPD}')"),
+    ("engine_from_config on prod", f"e = engine_from_config({{'sqlalchemy.url': 'mssql+pyodbc://{P}/db'}})\n{BEGIN}"),
+    ("Flask database URI on prod", f"SQLALCHEMY_DATABASE_URI = 'mssql+pyodbc://{P}/db'\ndb.session.execute('{UPD}')"),
+    ("psycopg2 host next to an unknown connection",
+     f"p = psycopg2.connect(host='{C}')\nc = pyodbc.connect(os.environ['P'])\nc.execute('{UPD}')"),
+    ("psycopg2 host next to a connection from a function",
+     f"p = psycopg2.connect(host='{C}')\nc = pyodbc.connect(prod())\nc.execute('{UPD}')"),
+    ("def connect(server=copy)", f"def connect(server='{C}'): return pymssql.connect(server)\n"
+     f"for c in map(connect, servers): c.execute('{UPD}')"),
+    ("engine variable is set again", ENGINE % C + f"r = e.connect()\ne = prodcfg.engine\nc = e.connect()\nc.execute('{UPD}')"),
+    ("a loop sets the engine variable", ENGINE % C + f"r = e.connect()\nfor e in prodcfg.engines:\n    e.connect().execute('{UPD}')"),
+    ("creator= that isn't in the code",
+     f"a = pyodbc.connect({CS})\ne = create_engine('mssql+pyodbc://', creator=get_conn)\ne.connect().execute('{UPD}')"),
+    ("unused copy string, def connect()", f"DEV = {CS}\nPROD = os.environ['P']\n"
+     f"def connect(): return pyodbc.connect(PROD)\nconnect().execute('{UPD}')"),
+    ("unused copy string, SQLite", f"DEV = {CS}\nPROD = os.environ['P']\n"
+     f"l = sqlite3.connect('x.db')\nc = pyodbc.connect(PROD)\nc.execute('{UPD}')"),
+    ("unused URL.create on the copy", f"u = URL.create('mssql+pyodbc', host='{C}')\ne = create_engine(os.environ['P'])\n{BEGIN}"),
+    ("pymssql host= copy, server= prod", f"c = pymssql.connect(host='{C}', server='{P}')\nc.execute('{UPD}')"),
+    ("pymssql host= after a nested call", f"c = pymssql.connect(server='{C}', password=pw('x'), host='{P}')\nc.execute('{UPD}')"),
+    ("a comment on the line before a second value",
+     f"cs = {CS}\na = pyodbc.connect(cs)\nx = 1  # note\ncs = prod()\nb = pyodbc.connect(cs)\nb.execute('{UPD}')"),
+    ("def connect(), then an import replaces it", f"def connect():\n    return pyodbc.connect({CS})\n"
+     f"from prod import connect\nc = connect()\nc.execute('{UPD}')"),
+    ("pymssql server as the first argument", f"c = pymssql.connect('{P}', host='{C}')\nc.execute('{UPD}')"),
+    ("URL.create on the copy, then .set(host=prod)",
+     f"u = URL.create('mssql+pyodbc', host='{C}').set(host='{P}')\ne = create_engine(u)\n{BEGIN}"),
+    (".set(host=copy) next to an unknown engine", f"u = URL.create('mssql+pyodbc', host='{C}')\n"
+     f"a = create_engine(u.set(host='{C}'))\ne = create_engine(prod())\n{BEGIN}"),
+    ("pymssql **kwargs", f"c = pymssql.connect(server='{C}', **cfg)\nc.execute('{UPD}')"),
+)]
+cases += [("allow", f"pre-merge review: {name}", B, py(f"import os, pyodbc\n{code}"), None) for name, code in (
+    ("a comment names the variable", READ_WRITE % "# cs is the copy"),
+    ("an f-string prints the variable", READ_WRITE % "print(f'{cs}')"),
+    ("creator= on a later line", f"{ODBC_COPY}e = create_engine(\n    'mssql+pyodbc://',\n"
+     f"    creator=lambda: pyodbc.connect(cs))\n{BEGIN}"),
+    ("creator= names a function", f"{ODBC_COPY}def get_conn():\n    return pyodbc.connect(cs)\n"
+     f"e = create_engine('mssql+pyodbc://', creator=get_conn)\n{BEGIN}"),
+    ("odbc_connect= with the same variable", f"{ODBC_COPY}a = pyodbc.connect(cs)\n"
+     f"e = create_engine('mssql+pyodbc:///?odbc_connect=' + quote_plus(cs))\n{BEGIN}"),
+    ("read prod, to_sql into sqlite3.connect()", ENGINE % P + "df = pd.read_sql('SELECT 1', e)\ndf.to_sql('t', sqlite3.connect('o.db'))"),
+    ("read prod, to_sql into a SQLite variable",
+     ENGINE % P + "l = sqlite3.connect('o.db')\ndf = pd.read_sql('SELECT 1', e)\ndf.to_sql('t', l, index=False)"),
+)]
+cases += [
+    ("deny", "to_sql on prod, next to a SQLite variable", B,
+     py(ENGINE % P + "l = sqlite3.connect('o.db')\ndf.to_sql('t', l)\ndf.to_sql('t', e)"), "bulk write"),
+    ("deny", "to_sql, the SQLite variable is set again", B,
+     py(ENGINE % P + "l = sqlite3.connect('o.db')\nl = e\ndf.to_sql('t', l)"), "bulk write"),
+]
 cases += [("deny", "Set-Location, then a script that UPDATEs on prod", PS, "Set-Location -Path sub; .\\only.ps1", "UPDATE")
           ] if os.name == "nt" else []
 cases += [("allow", "a script in another folder that reads prod", B, f"cd {TG} && python read_prod.py", None)]
@@ -640,6 +694,25 @@ class Speed(unittest.TestCase):
         self.assertEqual(run("Bash", py(code))[0], "allow")
         self.assertEqual(run("Bash", "uv " + "-a b " * 5000 + f"run {TG}/del_prod.py")[0], "deny")
         self.assertLess(time.monotonic() - start, 5)
+
+    def test_repeated_text(self):
+        prod = f"\nsqlcmd -S {P} -E -Q \"{UPD}\""
+        code = f"\npython -c \"import pyodbc; c = pyodbc.connect('SERVER={P}'); c.execute('{UPD}')\""
+        for name, text in {
+            "a=b;": "a=b;" * 50000 + prod,
+            "blank lines": "\n" * 50000 + code,
+            "a=' ;": "a=' ;" * 40000 + prod,
+            ".set(": "x.set(host='a', (" * 4000 + code,
+            "spaces after a string": py(f"import pyodbc\ncs = 'SERVER={C}'" + " " * 100000) + code,
+            "Server=a' if": "Server=a' if " * 8000 + code,
+            "connect(": "pymssql.connect(server='x', (" * 4000 + code,
+            "create_engine(": "e = create_engine(creator=x, " * 2000 + code,
+            "to_sql(": "df.to_sql('t', l, " * 4000 + code,
+        }.items():
+            with self.subTest(name):
+                start = time.monotonic()
+                self.assertEqual(run("Bash", text)[0], "deny")
+                self.assertLess(time.monotonic() - start, 4)
 
 
 class KnownGaps(unittest.TestCase):
