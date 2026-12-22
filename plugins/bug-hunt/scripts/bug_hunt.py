@@ -255,6 +255,8 @@ def cmd_costs(args):
                     content = message.get("content") or ""
                     prompt = content if isinstance(content, str) else " ".join(
                         block.get("text", "") for block in content if isinstance(block, dict))
+                    if args.contains not in prompt:
+                        break  # a session's folder can hold gigabytes of other agents
                 if row.get("type") == "assistant" and message.get("usage"):
                     # One message is written on several lines, and the last one has its final count.
                     usage[message["id"]] = (message.get("model", ""), message["usage"])

@@ -26,9 +26,11 @@ you a cost estimate and wait for a yes before it starts any agent.
 
 We ran it on 20 areas of one of our own products. The hunters made 84 claims that went to checkers, and
 80 were real: 7 High, 59 Medium and 14 Low. The checkers rejected every planted claim. Hunting and
-checking cost about $1 for each bug of Medium or worse at list price, before the fixes. We chose the
-model and the effort level with 24 test hunts. Your code will give other numbers, so the skill hunts 4
-areas first and measures.
+checking cost about $1 for each bug of Medium or worse at list price. A fix agent cost about $2 for a
+group of related bugs. The coordinating session's own work is not in these numbers.
+
+We chose the model and the effort level with 24 test hunts. Your code will give other numbers, so the
+skill hunts 4 areas first and measures.
 
 ## The script
 
