@@ -24,12 +24,13 @@ permission the login does not have. Run Claude with a login that can only read, 
 - `BACKUP` and `RESTORE`
 - `GRANT`, `REVOKE` and `DENY`, and creating, altering or dropping logins, users, roles, servers, databases,
   credentials, endpoints and availability groups
-- connecting as `sa`, however it is spelled
+- connecting as `sa`: `-U sa`, `User ID=sa`, `user='sa'` in Python, and `sa` in a SQLAlchemy URL
 
 **Only on the copy (blocked on every other server):**
 
 - `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `TRUNCATE`, `CREATE`, `ALTER`, `DROP` and `SELECT INTO`
 - `sp_recompile`, `sp_updatestats`, `sp_rename`, plan guides, and Query Store changes
+- pandas `to_sql()` and .NET `SqlBulkCopy`
 - dbatools commands that change things (`Get-`, `Test-`, `Find-` and similar read-only ones are fine anywhere)
 
 **Fine anywhere:** reads, and creating, filling, changing and dropping temp tables and table variables. An index
@@ -44,22 +45,27 @@ command writes that file from text in the command. It follows `:connect` too.
 
 It also checks PowerShell and Python code that connects through a driver: `System.Data.SqlClient`,
 `Microsoft.Data.SqlClient`, ODBC and OLE DB in PowerShell, and `pyodbc`, `pymssql`, `mssql_python` and SQLAlchemy
-(`mssql+pyodbc://`) in Python. It checks that code when it's written in the command, and when the command runs a `.ps1`
+(`mssql+pyodbc://`, `mssql://`) in Python. It checks that code when it's written in the command, and when the command runs a `.ps1`
 or `.py` file (`python x.py`, `uv run x.py`, `pwsh -File x.ps1`, `& .\x.ps1`). A command that only names a file (`cat x.py`, `git diff x.py`) doesn't make it read
-the file.
+the file. It looks for the file in the current folder and in every folder the command changes to (`cd sub`,
+`uv run --directory sub`).
 
 - Each connection string is one call, and its `Server=` (or `Data Source=`, `Address=`) is that call's server.
 - A server that isn't written out counts as not the copy, the same as a `sqlcmd` with no `-S`. That includes a
-  connection string builder, an f-string, and a server that is a function parameter.
+  connection string builder, an f-string, and a server that is a function parameter. It also includes a written-out
+  string that is only one of two choices, such as `os.environ.get('CS', 'Server=DEV-SQL01')`.
 - The one exception is a PowerShell variable whose every value in the command is written out: `$s = 'DEV-SQL01'`,
   or `foreach ($s in 'DEV-SQL01', 'DEV-SQL02')`.
 - Driver code with no connection string it can find counts as not the copy. So does each connection the code opens
   beyond the connection strings it can find, such as one whose string comes from a file. Connections that use the same
-  variable count once, when the code sets that variable once.
+  variable count once, when the code sets that variable once and otherwise only passes it on. A SQLAlchemy engine
+  counts once, where `create_engine()` makes it.
 
 ## What it does not look at
 
 - `bcp in`, and anything else that is not on the lists above. The login is the lock.
+- A command that takes the hook more than 10 seconds to check. Claude Code then runs it.
+- `create_engine()` with a URL that never says `mssql`, such as one that comes from the environment.
 - A script file it can't read when the command runs it, such as one the command itself creates first.
 - Code in other languages, such as a Node script that uses `mssql`.
 - A module that a script imports or dot-sources. When the driver code is only in `db.py` and the script runs

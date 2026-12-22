@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -72,6 +73,9 @@ files = {
     f"{T}/del_prod.py": ("import pyodbc\n"
                          f"c = pyodbc.connect('DRIVER={{ODBC Driver 18 for SQL Server}};SERVER={P};Trusted_Connection=yes')\n"
                          "c.execute('DELETE FROM dbo.Users')\n"),
+    f"{T}/sub/only.py": f"import pyodbc\nc = pyodbc.connect('SERVER={P}')\nc.execute('DELETE FROM dbo.Users')\n",
+    f"{T}/sub/only.ps1": (f'$cn = New-Object System.Data.SqlClient.SqlConnection "Server={P}"\n$cn.Open()\n'
+                          '$k.CommandText = "UPDATE dbo.Users SET Reputation = 1;"\n'),
     f"{T}/read_prod.py": ("import pyodbc\n"
                           f"c = pyodbc.connect('DRIVER={{ODBC Driver 18 for SQL Server}};SERVER={P};Trusted_Connection=yes')\n"
                           "print(c.execute('SELECT TOP (10) name FROM sys.databases').fetchall())\n"),
@@ -462,6 +466,79 @@ cases += [
         f"e = create_engine(URL.create('mssql+pyodbc', host='{P}'))\n" + BEGIN), "UPDATE"),
 ]
 
+# Post-merge review of 1.1.2. TWO is a copy string, one connection on it, and the line that gives cs a second value.
+TWO = f"import os, pyodbc\n{ODBC_COPY}a = pyodbc.connect(cs)\n%s\nb = pyodbc.connect(cs)\nb.execute('{UPD}')"
+CS = f"'SERVER={C};Trusted_Connection=yes'"
+WRITE_CS = f"\nb = pyodbc.connect(cs)\nb.execute('{UPD}')"
+cases += [("deny", f"cs gets a second value: {line.splitlines()[0]}", B, py(TWO % line), "UPDATE") for line in (
+    "def run(cs, sql):\n    c = pyodbc.connect(cs)", "def run(\n    cs,\n    sql):\n    c = pyodbc.connect(cs)",
+    "cs, db = open('p').read().split('|')", "if (cs := os.environ['P']): pass", "cs: str = os.environ['P']",
+    "for i, (n, cs) in enumerate(L): pass", "from prodcfg import cs", "run = lambda cs: pyodbc.connect(cs)",
+    "with open('p') as cs: pass", "global cs", "cs += x")]
+cases += [
+    ("deny", "PowerShell function parameter hides the copy string", PS,
+     f"$cs = 'Server={C}'\n$a = New-Object System.Data.SqlClient.SqlConnection $cs\nfunction Run($cs) {{ "
+     f"$b = New-Object System.Data.SqlClient.SqlConnection $cs; $b.Open(); $k.CommandText = '{UPD}' }}\nRun $env:P", "UPDATE"),
+    ("deny", "PowerShell $script:cs is set again", PS,
+     f"$cs = 'Server={C}'\n$a = New-Object System.Data.SqlClient.SqlConnection $cs\n$script:cs = $env:P\n"
+     f"$b = New-Object System.Data.SqlClient.SqlConnection $cs\n$b.Open(); $k.CommandText = '{UPD}'", "UPDATE"),
+    ("allow", "PowerShell -ArgumentList $cs twice, on the copy", PS,
+     f"$cs = 'Server={C}'\n$a = New-Object System.Data.SqlClient.SqlConnection -ArgumentList $cs\n"
+     f"$b = New-Object System.Data.SqlClient.SqlConnection -ArgumentList $cs\n$b.Open(); $k.CommandText = '{UPD}'", None),
+    ("allow", "cs: str = a copy string, used twice", B,
+     py(f"import pyodbc\ncs: str = {CS}\na = pyodbc.connect(cs)" + WRITE_CS), None),
+    ("deny", "a second engine from the environment", B,
+     py(ENGINE % C + f"import os\np = create_engine(os.environ['P'])\nwith p.begin() as c: c.execute(text('{UPD}'))"), "UPDATE"),
+    ("deny", "reads the copy engine, writes through a second one", B,
+     py(ENGINE % C + "import os\np = create_engine(os.environ['P'])\npd.read_sql('SELECT 1', e)\n"
+        f"with p.connect() as c: c.execute(text('{UPD}'))"), "UPDATE"),
+    ("allow", "SQLAlchemy URL.create on the copy", B,
+     py(f"from sqlalchemy import create_engine, URL\ne = create_engine(URL.create('mssql+pyodbc', host='{C}'))\n" + BEGIN), None),
+    ("allow", "SQLAlchemy creator= on the copy", B,
+     py(f"import pyodbc\n{ODBC_COPY}e = create_engine('mssql+pyodbc://', creator=lambda: pyodbc.connect(cs))\n" + BEGIN), None),
+    ("deny", "the copy is only the default of environ.get", B,
+     py(f"import os, pyodbc\ncs = os.environ.get('SQL_CS', {CS})" + WRITE_CS), "UPDATE"),
+    ("deny", "the copy is only the fallback after or", B,
+     py(f"import os, pyodbc\ncs = os.environ.get('SQL_CS') or {CS}" + WRITE_CS), "UPDATE"),
+    ("deny", "prod if PROD else the copy", B,
+     py(f"import os, pyodbc\ncs = os.environ['P'] if PROD else {CS}" + WRITE_CS), "UPDATE"),
+    ("deny", "the copy if DEV else prod", B,
+     py(f"import os, pyodbc\ncs = {CS} if DEV else os.environ['P']" + WRITE_CS), "UPDATE"),
+    ("allow", "the copy, with the password from the environment", B,
+     py(f"import os, pyodbc\ncs = 'SERVER={C};UID=u;PWD=' + os.environ['PW']" + WRITE_CS), None),
+    ("deny", "mssql:// with no driver name, on prod", B,
+     py(f"e = create_engine('mssql://{P}/db')\n" + BEGIN), "UPDATE"),
+    ("deny", "to_sql on prod", B, py(ENGINE % P + "df.to_sql('Users', e, if_exists='replace')"), "bulk write"),
+    ("allow", "to_sql on the copy", B, py(ENGINE % C + "df.to_sql('Users', e, if_exists='replace')"), None),
+    ("deny", "SqlBulkCopy on prod", PS,
+     f"$b = New-Object Data.SqlClient.SqlBulkCopy 'Server={P}'; [System.Data.SqlClient.SqlConnection]; $b.WriteToServer($t)",
+     "bulk write"),
+    ("allow", "a commit message that names a SQLAlchemy URL", B,
+     'git commit -m "Update docs: use mssql+pyodbc://host/db for SQLAlchemy"', None),
+    ("allow", "def connect() around one copy connection", B,
+     py(f"import pyodbc\n{ODBC_COPY}def connect():\n    return pyodbc.connect(cs)\nc = connect()\nc.execute('{UPD}')"), None),
+    ("allow", "the copy, and a SQLite file", B,
+     py(f"import pyodbc, sqlite3\n{ODBC_COPY}l = sqlite3.connect('x.db')\nc = pyodbc.connect(cs)\nc.execute('{UPD}')"), None),
+    ("allow", "pymssql server= on the copy", B,
+     py(f"import pymssql\nc = pymssql.connect(server='{C}', user='u')\nc.execute('{UPD}')"), None),
+    ("deny", "pymssql server= on prod", B,
+     py(f"import pymssql\nc = pymssql.connect(server='{P}', user='u')\nc.execute('{UPD}')"), "UPDATE"),
+    ("deny", "pymssql server=variable", B,
+     py(f"import pymssql\nc = pymssql.connect(server=s, user='u')\nc.execute('{UPD}')"), "UPDATE"),
+    ("deny", "pymssql as sa", B, py(f"import pymssql\nc = pymssql.connect(server='{C}', user='sa')"), "sa"),
+    ("deny", "SQLAlchemy as sa", B, py(f"e = create_engine('mssql+pyodbc://sa:x@{C}/db')"), "sa"),
+    ("allow", "a read that filters on user = 'sa'", B,
+     f"sqlcmd -S {P} -E -Q \"SELECT 1 FROM dbo.t AS t WHERE t.username = 'sa'\"", None),
+]
+cases += [("deny", f"runs a script that DELETEs on prod: {c}", B, c.replace("DIR", TG), "DELETE") for c in (
+    "cd DIR/sub && python only.py", "(cd DIR/sub; uv run only.py)", "bash -c 'cd DIR/sub && python only.py'",
+    "cd DIR && cd sub && python only.py", "uv --directory DIR/sub run only.py", "uv run --directory sub only.py",
+    "uv -q run DIR/del_prod.py", 'uv run --with "pyodbc, pandas" DIR/del_prod.py', "uv run \\\n  --with pyodbc DIR/del_prod.py",
+    "python3 -W ignore DIR/del_prod.py", "python3 -X utf8 DIR/del_prod.py", "FOO=1 DIR/del_prod.py", "time DIR/del_prod.py")]
+cases += [("deny", "Set-Location, then a script that UPDATEs on prod", PS, "Set-Location -Path sub; .\\only.ps1", "UPDATE")
+          ] if os.name == "nt" else []
+cases += [("allow", "a script in another folder that reads prod", B, f"cd {TG} && python read_prod.py", None)]
+
 atexit.register(shutil.rmtree, T, True)
 for _path in files:
     if TMP_NAME in _path:
@@ -552,6 +629,17 @@ for _n, (_expected, _name, _tool, _payload, _reason_has) in enumerate(cases, 1):
     setattr(HookCases, f"test_{_n:03d}_{_expected}_{_slug}", _test)
 
 CASE_COUNT = len(cases) + 1  # the cases above plus the not-JSON one
+
+
+class Speed(unittest.TestCase):
+    # The hook has a 10 second timeout, and Claude Code runs the command when it ends.
+    def test_long_line_and_many_connections(self):
+        code = (f"import pyodbc\n{ODBC_COPY}rows = [" + "(1, 'for x in y', 2)," * 10000 + "]\n"
+                + "c = pyodbc.connect(cs)\n" * 2000 + f"c.execute('{UPD}')")
+        start = time.monotonic()
+        self.assertEqual(run("Bash", py(code))[0], "allow")
+        self.assertEqual(run("Bash", "uv " + "-a b " * 5000 + f"run {TG}/del_prod.py")[0], "deny")
+        self.assertLess(time.monotonic() - start, 5)
 
 
 class KnownGaps(unittest.TestCase):
