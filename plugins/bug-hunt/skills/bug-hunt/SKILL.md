@@ -21,7 +21,7 @@ You coordinate. Hunters read, checkers refute, fix agents prove and fix. You nev
 python <plugin>/scripts/bug_hunt.py areas --repo <repo> --ref <branch> --hunt <hunt> --code <code copy> --ext .py,.sql --under src/ --facts <facts file>
 ```
 
-It copies the code at that commit without its git history, so a hunter cannot look up what was fixed later. It writes one file for each area, and copies the rules for hunters, checkers and fix agents into the hunt folder. Read the list that it prints. Leave out generated code, vendored code and code that is about to be deleted with `--skip`.
+It copies the code at that commit without its git history, so a hunter cannot look up what was fixed later. It writes one file for each area, and copies the rules for hunters, checkers and fix agents into the hunt folder. Read the list that it prints. It always leaves out tests and vendored code, and prints what it left out. Bring back product code from that list with `--keep`. Leave out generated code and code that is about to be deleted with `--skip`.
 
 The facts file is optional. Use it for what the code does not say: the supported versions and platforms, what is documented as unsupported, how the product is used, and conventions that look like bugs and are not.
 

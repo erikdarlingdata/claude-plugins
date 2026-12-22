@@ -111,6 +111,28 @@ class BugHunt(unittest.TestCase):
         self.assertFalse((self.dir / "code/.git").exists())
         self.assertTrue((self.hunt / "hunter.md").exists())
 
+    def listed(self):
+        return {line.split("`")[1] for area in (self.hunt / "areas").glob("*.md")
+                for line in area.read_text(encoding="utf-8").splitlines() if line.startswith("- `")}
+
+    def test_a_skip_word_names_a_folder_or_a_part_of_a_name_and_not_a_part_of_a_word(self):
+        repo = self.make_repo({name: 3 for name in (
+            "src/latest_price.py", "src/vendor_orders.py", "src/vendored_or_not.py", "src/AlertStateStore.py",
+            "src/CartTest.py", "src/a.test.py", "src/generated/b.py", "My.Tests/c.py", "vendor/d.py", "tests/e.py")})
+        out = self.areas(repo, "--skip", "generated", "--keep", "src/vendor")
+        self.assertEqual(self.listed(), {"src/latest_price.py", "src/vendor_orders.py", "src/vendored_or_not.py",
+                                         "src/AlertStateStore.py"})
+        for left_out in ("src/CartTest.py", "src/a.test.py", "src/generated/  1 files", "My.Tests/  1 files",
+                         "vendor/  1 files", "tests/  1 files"):
+            self.assertIn(f"  {left_out}\n", out)
+        self.assertEqual(len((self.hunt / "left-out.txt").read_text(encoding="utf-8").splitlines()), 6)
+
+    def test_a_wrong_argument_stops_before_the_copy_so_the_next_run_works(self):
+        repo = self.make_repo({"src/a.py": 5})
+        self.assertIn("--facts", self.areas(repo, "--facts", self.dir / "none.md", code=1))
+        self.assertIn("no file matches", self.areas(repo, "--under", "lib/", code=1))
+        self.areas(repo)
+
     def test_a_hunt_folder_inside_the_repository_is_refused(self):
         repo = self.make_repo({"src/a.py": 5})
         self.hunt = repo / "hunt"
@@ -136,6 +158,15 @@ class BugHunt(unittest.TestCase):
         out = self.run_script("claims", "--hunt", self.hunt, "--keys", self.keys, "--list", "A", "--areas", "A01", code=1)
         self.assertIn("3 bugs, but only 2", out)
 
+    def test_a_bug_with_another_shape_of_heading_stops_the_list(self):
+        for head in ("3. Medium:", "**3 Medium:**", "### 3 Medium:", "3 medium:"):
+            with self.subTest(head):
+                self.write(self.hunt / "reports/A01.md", REPORT.replace("3 Medium:", head))
+                out = self.run_script("claims", "--hunt", self.hunt, "--keys", self.keys, "--list", "A",
+                                      "--areas", "A01", code=1)
+                self.assertIn("3 Where lines, but 2 bugs", out)
+                self.assertFalse((self.hunt / "claims/A.tsv").exists())
+
     def test_grade_counts_the_real_claims(self):
         self.make_claims()
         self.write_verdicts("not real")
@@ -146,9 +177,18 @@ class BugHunt(unittest.TestCase):
     def test_a_list_whose_checker_accepts_a_planted_claim_counts_for_nothing(self):
         self.make_claims()
         self.write_verdicts("real")
+        path = self.hunt / "checks/A.tsv"
+        rows = path.read_text(encoding="utf-8").splitlines()
+        planted = [line.split("\t")[2] for line in (self.keys / "A.tsv").read_text(encoding="utf-8").splitlines()]
+        honest = [number for number, severity in enumerate(planted) if number and severity != "planted"]
+        for number, verdict in zip(honest, ("not real", "unsure")):
+            rows[number] = f"{rows[number].split(chr(9))[0]}\t{verdict}\t\tsrc/a.py:1"
+        self.write(path, "\n".join(rows) + "\n")
         out = self.run_script("grade", "--hunt", self.hunt, "--keys", self.keys, code=1)
         self.assertIn("DISCARD THIS LIST", out)
         self.assertIn("real: 0 ", out)
+        self.assertIn("not real: none", out)
+        self.assertIn("unsure: none", out)
 
     def test_grade_refuses_a_list_with_a_missing_verdict(self):
         self.make_claims()
@@ -162,14 +202,16 @@ class BugHunt(unittest.TestCase):
             rows = [{"type": "user", "message": {"content": prompt}}] + lines
             self.write(self.dir / f"agents/agent-{name}.jsonl", "\n".join(map(json.dumps, rows)) + "\n")
 
-        def answer(output, name="m1"):
-            return {"type": "assistant", "message": {"id": name, "model": "claude-opus-test", "usage": {
+        def answer(output, name="m1", model="claude-opus-5-6"):
+            return {"type": "assistant", "message": {"id": name, "model": model, "usage": {
                 "input_tokens": 100_000, "output_tokens": output, "cache_read_input_tokens": 1_000_000}}}
         agent("a", "hunt this area", [answer(1), answer(50_000)])
         agent("b", "something else", [answer(50_000)])
+        agent("c", "hunt that area", [answer(50_000, model="claude-opus-5")])
         out = self.run_script("costs", self.dir / "agents", "--contains", "hunt")
         self.assertIn("total $1.60", out)
         self.assertNotIn("agent-b", out)
+        self.assertIn("no price for claude-opus-5:", out)
 
 
 if __name__ == "__main__":
