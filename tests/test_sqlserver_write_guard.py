@@ -641,8 +641,29 @@ cases += [
     "INSERT/**/INTO dbo.t VALUES (1);", "MERGE/**/INTO dbo.t USING #s AS s ON 1 = 1 WHEN MATCHED THEN DELETE;",
     "DELETE FROM #t OUTPUT Deleted.id INTO dbo.t;", "UPDATE #t SET a = 1 OUTPUT 1 INTO dbo.t;")
 ] + [("deny", f"INTO a real table after \\n in Python: {s[:20]}", B,
-      py(f"import pyodbc\nc = pyodbc.connect('SERVER={P}')\nc.execute('{INTO_LINES % s}')"), "SELECT INTO") for s in (
-    "INSERT INTO dbo.t VALUES (1)", "SELECT * INTO dbo.t FROM #s", r"DELETE #t\nOUTPUT Deleted.id INTO dbo.t")]
+      py(f"import pyodbc\nc = pyodbc.connect('SERVER={P}')\nc.execute('{INTO_LINES % s}')"), has) for s, has in (
+    ("INSERT INTO dbo.t VALUES (1)", "INSERT"), ("SELECT * INTO dbo.t FROM #s", "SELECT INTO"),
+    (r"DELETE #t\nOUTPUT Deleted.id INTO dbo.t", "SELECT INTO"))]
+
+# \\n and \\t in Python source, `n in PowerShell: the letter touches the SQL word.
+PYEXEC = f"import pyodbc\nc = pyodbc.connect('SERVER={P}')\nc.execute(\"%s\")"
+cases += [("deny", f"escaped whitespace in Python: {s[:44]}", B, py(PYEXEC % s), has) for s, has in (
+    (r"SET NOCOUNT ON;\nUPDATE dbo.t SET a = 1", "UPDATE"), (r"SET NOCOUNT ON;\r\n\tDELETE FROM dbo.t", "DELETE"),
+    (r"SELECT 1;\nDROP TABLE dbo.t", "DROP"), (r"SELECT *\nINTO dbo.t\nFROM dbo.s", "SELECT INTO"),
+    (r"UPDATE\n    u\nSET a = 1 FROM dbo.t AS u", "UPDATE"), (r"UPDATE\ndbo.t SET a = 1", "UPDATE"),
+    (r"SELECT 1;\nEXECUTE x;\nTRUNCATE\nTABLE\ndbo.t", "TRUNCATE"), (r"SELECT 1;\x0aUPDATE dbo.t SET a = 1", "UPDATE"),
+    (r"-- C:\\work\nUPDATE dbo.t SET a = 1", "UPDATE"), (r"SELECT 1;\nSHUTDOWN", "never"),
+    (r"SELECT 1;\nKILL 53", "never"), (r"SELECT 1;\nBACKUP\nDATABASE x TO DISK = 'NUL'", "never"))]
+cases += [
+    ("deny", "`n in PowerShell, UPDATE", PS, sqlclient(P, "SET NOCOUNT ON;`nUPDATE dbo.t SET a = 1"), "UPDATE"),
+    ("deny", "`r`n in PowerShell, DROP", PS, sqlclient(P, "SELECT 1;`r`nDROP TABLE dbo.t"), "DROP"),
+    ("deny", "printf with \\\\n into sqlcmd", B, f"printf 'SELECT 1;\\nUPDATE dbo.t SET a = 1' | sqlcmd -S {P} -E", "UPDATE"),
+    ("allow", "escaped whitespace, UPDATE on the copy", PS, sqlclient(C, "SET NOCOUNT ON;`nUPDATE dbo.t SET a = 1"), None),
+    ("allow", "escaped whitespace, temp table", B,
+     py(PYEXEC % r"CREATE TABLE #t (id int);\nINSERT INTO #t (id) VALUES (1);\nUPDATE #t SET id = 2;\nDROP TABLE #t"), None),
+    ("allow", "escaped whitespace, a read", B, py(PYEXEC % r"SELECT\n\tt.updated,\n\tt.created\nFROM dbo.t AS t"), None),
+] + [("allow", f"a path that looks like an escape: {s}", PS, f'sqlcmd -S {P} -E -Q "SELECT 1;" -o "{s}"', None) for s in (
+    r"C:\db-update\run.txt", r"C:\drop\reports\new.txt", r".\create\tables.txt", r"work\update\result.txt")]
 
 atexit.register(shutil.rmtree, T, True)
 for _path in files:
@@ -761,6 +782,8 @@ class Speed(unittest.TestCase):
             "to_sql('t', l)": py("import pyodbc, sqlite3\nl = sqlite3.connect('x')\n" + "df.to_sql('t', l)\n" * 8000) + code,
             "to_sql(": "df.to_sql('t', l, " * 4000 + code,
             "SELECT": f"sqlcmd -S {P} -Q \"" + "SELECT a FROM #t; " * 20000 + UPD + '"',
+            "\\n": f"sqlcmd -S {P} -Q \"" + r"SELECT a\nFROM #t;\n" * 20000 + UPD + '"',
+            "\\n without a space": f"sqlcmd -S {P} -Q \"" + r"\n" * 200000 + UPD + '"',
         }.items():
             with self.subTest(name):
                 start = time.monotonic()

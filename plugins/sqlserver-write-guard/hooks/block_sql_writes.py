@@ -116,6 +116,13 @@ FLAGS = re.IGNORECASE | re.MULTILINE
 # Select-Object and Write-Output are PowerShell. OUTPUT ... INTO writes too.
 WRITES_INTO = re.compile(r"SELECT(?!\w|-(?:Object|String|Xml|Dba\w+)\b)|(?:INSERT|MERGE)(?![\w(])"
                          r"|(?<!-)OUTPUT(?![\w:).,;])", re.IGNORECASE)
+# Whitespace the way source code spells it: \n in Python, `n in PowerShell. "\nUPDATE" has an n
+# before the U, so \bUPDATE misses it, and "UPDATE\ndbo.t" has no space for \s to find.
+ESCAPED_SPACE = re.compile(r"\\(?:[nrtvf]|x(?:0[9a-dA-D]|20)|u00(?:0[9a-dA-D]|20))|`(?:[nrtvf]|u\{(?:0*[9a-dA-D]|0*20)\})")
+SQL_WORD = re.compile(r"(?:SHUTDOWN|KILL|RECONFIGURE|DBCC|BACKUP|RESTORE|GRANT|REVOKE|DENY|CREATE|ALTER|DROP|INSERT"
+                      r"|UPDATE|DELETE|MERGE|TRUNCATE|INTO|sp_\w+|xp_\w+)\b", re.IGNORECASE)
+# C:\x, .\x, or a backslash that starts no escape: db\update.
+PATH_PART = re.compile(r"[:.][\\/]|\\(?![nrtvf]|x\d|u00)\w")
 
 SENDS_SQL = re.compile(r"\b(?:sqlcmd|osql|Invoke-Sqlcmd2?|[a-z]+-Dba\w+)\b", re.IGNORECASE)
 SQLCMD_TOOL = re.compile(r"^(?:sqlcmd|osql)(?:\.exe)?$", re.IGNORECASE)
@@ -845,9 +852,22 @@ def read_sql(path, bases, written):
     deny(f"it couldn't read {path} to check it")
 
 
-def writes(pattern, what, texts):
-    # texts is the command with its .sql files, then each script it runs. INTO needs its
-    # SELECT in the same one: a query in the command says nothing about a script's comments.
+def spaced(text):
+    # The text with a space for each \n, \t or `n. In a path (C:\db-update\run.ps1) the \r is
+    # no escape, so there it only counts right before a SQL word.
+    def swap(m):
+        if not SQL_WORD.match(text, m.end()):
+            word = re.split(r"[\s'\";,=()]", text[max(0, m.start() - 200):m.start()])[-1]
+            if PATH_PART.search(word):
+                return m.group(0)
+        return " "
+    return ESCAPED_SPACE.sub(swap, text)
+
+
+def found_in(pattern, what, texts):
+    # texts is the command with its .sql files, then each script it runs, each as written and
+    # spaced(). INTO needs its SELECT in the same one: a query in the command says nothing
+    # about a script's comments.
     return any(re.search(pattern, t, FLAGS) and (what != "SELECT INTO" or WRITES_INTO.search(t))
                for t in texts)
 
@@ -907,8 +927,10 @@ def main():
 
     texts = [sql] + script_sql
     sql = "\n".join(texts)
+    # Both forms are checked, so spaced() can only block more.
+    texts += [s for s in map(spaced, texts) if s not in texts]
     for pattern, what in NEVER:
-        if re.search(pattern, sql, FLAGS):
+        if found_in(pattern, what, texts):
             deny(f"{what} is never allowed")
 
     global COPY_NOTE
@@ -924,7 +946,7 @@ def main():
 
     if not on_copy:
         for pattern, what in NOT_ON_PROD:
-            if writes(pattern, what, texts):
+            if found_in(pattern, what, texts):
                 if not COPY_SERVERS:
                     deny(f"{what} is blocked on every server, because no copy server is named{COPY_NOTE}. "
                          "Only a person names the copy. The sqlserver-write-guard README says how. "

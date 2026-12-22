@@ -63,6 +63,8 @@ a file (`cat x.py`, `git diff x.py`) doesn't make it read the file. It looks for
   counts once, where `create_engine()` makes it.
 - A connection whose string comes from the environment, a file, the command line, an import, or a name the code never
   sets counts as not the copy, even when the code also has a copy's connection string.
+- `\n` and `\t` in source code count as whitespace, and so does `` `n `` in PowerShell. In a file path they don't, unless
+  a word such as `UPDATE` comes right after.
 
 ## What it does not look at
 
