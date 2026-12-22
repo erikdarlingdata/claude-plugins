@@ -63,6 +63,14 @@ test('force-pushes and pushes to protected branches are refused for everyone; fe
   }
 })
 
+test('a refused command says that none of it ran; a refused file edit does not', { options: { guard_shared_checkout: true } }, async ($, on) => {
+  engine(on)
+  expect(await run($, bash('python edit.py && git push --force'))).toMatch(/Nothing in this command ran/)
+  const edit = await run($, { tool: 'Edit', file_path: 'C:/w/app/x.cs', old_string: 'a', new_string: 'b' }, 'a1')
+  expect(edit).toMatch(/shared checkout/)
+  expect(edit).not.toMatch(/Nothing in this command ran/)
+})
+
 test('protected_branches changes which branches a push may not target', { options: { protected_branches: ['release'] } }, async ($, on) => {
   engine(on)
   expect(await run($, bash('git push origin main'))).toBeUndefined()

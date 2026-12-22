@@ -316,8 +316,6 @@ function sweepProblem(command: string, cfg: Config): string | undefined {
   return undefined
 }
 
-const deny = (why: string) => ({ deny: `subagent-fence: ${why}` })
-
 export const register: Register = (on, options) => {
   const cfg = readConfig(options)
 
@@ -326,6 +324,11 @@ export const register: Register = (on, options) => {
     const isSubagent = Boolean(e.agentId)
     const command = e.tool === 'Bash' || e.tool === 'PowerShell' ? String(input.command ?? '') : ''
     const path = input.file_path ?? input.notebook_path ?? input.path
+    // A refused command runs none of its parts. An agent that is not told so re-runs only the refused part and
+    // commits without the edits that stood before it in the same command.
+    const deny = (why: string) => ({
+      deny: `subagent-fence: ${why}${command ? ' Nothing in this command ran: if it also edited files, run those edits again.' : ''}`,
+    })
 
     // Everywhere, the main session included.
     if (cfg.bannedRoots.length) {
