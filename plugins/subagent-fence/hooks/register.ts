@@ -187,17 +187,48 @@ function discardOf(verb: string, args: string[]): string | undefined {
 // assignments (`GIT_SSH_COMMAND='ssh -i k'`) are skipped. The verb starts with a letter, so an option is never read as
 // the verb.
 const GIT_SEGMENT = new RegExp(
-  String.raw`^\s*(?:env\s+)?(?:[A-Za-z_]\w*=(?:${VALUE})?\s+)*(?:timeout\s+\d+\s+)?(?:\S*\/)?git(?:\.exe)?(${GIT_OPTIONS})\s+([a-z][a-z-]*)\b(.*)$`,
+  String.raw`^\s*(?:env\s+)?(?:[A-Za-z_]\w*=(?:${VALUE})?\s+)*(?:timeout\s+\d+\s+)?(?:\S*\/)?git(?:\.exe)?(${GIT_OPTIONS})\s+([a-z][a-z-]*)\b([\s\S]*)$`,
 )
 
+// The start of a heredoc (`<<EOF`, `<<-'EOF'`), not a here-string (`<<<`), and a command that runs its input.
+const HEREDOC = /^<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/
+const SHELL = /^\s*(?:\S*\/)?(?:bash|sh|zsh|ssh)\b/
+
 // A command line cut at `&&`, `||`, `;`, `|` and newlines outside quotes, so a separator inside a quoted value
-// (`-c credential.helper='!f() { echo x; }; f'`) does not cut its git command in two.
+// (`-c credential.helper='!f() { echo x; }; f'`) does not cut its git command in two. Comments are dropped, and so is
+// heredoc text, unless a shell reads it (`bash <<EOF`).
 function quotedSegments(command: string): string[] {
   const segments: string[] = []
   let seg = ''
   let quote = ''
+  let ends: RegExp[] = [] // the closing lines of the heredocs opened on this line
   for (let i = 0; i < command.length; i++) {
     const ch = command[i] ?? ''
+    // A heredoc in double quotes counts too: `-m "$(cat <<'EOF'`.
+    const heredoc = ch === '<' && quote !== "'" && command[i - 1] !== '<' ? HEREDOC.exec(command.slice(i, i + 80)) : null
+    if (heredoc) {
+      if (!SHELL.test(seg)) {
+        ends.push(new RegExp(String.raw`\n\t*${heredoc[2]}(?=\r?\n|$)`, 'g'))
+      }
+      seg += heredoc[0]
+      i += heredoc[0].length - 1
+      continue
+    }
+    if (ch === '\n' && ends.length) {
+      for (const end of ends) {
+        end.lastIndex = i
+        const m = end.exec(command)
+        i = m ? m.index + m[0].length : i // no closing line: read on as usual
+      }
+      ends = []
+      i-- // the loop goes on at the newline after the last closing line
+      continue
+    }
+    if (!quote && ch === '#' && /^$|[\s;&|(]/.test(command[i - 1] ?? '')) {
+      const eol = command.indexOf('\n', i)
+      i = (eol < 0 ? command.length : eol) - 1
+      continue
+    }
     if (quote) {
       quote = ch === quote ? '' : quote
     } else if (ch === '"' || ch === "'") {
@@ -264,7 +295,8 @@ async function sharedDiscard($: EngineInterface, command: string, cfg: Config): 
 }
 
 // `git add -A` or a stash, in any folder. These two read the line cut only outside quotes: a commit message that names
-// either command is not refused, and one inside another command's text (`bash -c "git stash"`) is not caught.
+// either command is not refused. One inside another command's text (`bash -c "git stash"`), or right after `(`,
+// `then`, `do` or a single `&`, is not caught.
 function sweepProblem(command: string, cfg: Config): string | undefined {
   for (const seg of quotedSegments(command)) {
     const m = GIT_SEGMENT.exec(seg)

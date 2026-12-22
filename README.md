@@ -333,7 +333,9 @@ reading a big text file whole instead of by offset and limit.
 The last two work in any folder and any session. One refuses `git add -A`, which stages
 other sessions' files along with yours. It does not refuse `git add .`. The other refuses
 `git stash`, because all worktrees of a repository share one stash. `git stash list` and
-`git stash show` still work.
+`git stash show` still work. Neither guard reads comments or heredoc text. A git command
+right after `(`, `then`, `do` or a single `&` is not caught, and `git add :/` and `git add *`
+are allowed like `git add .`.
 
 Two things users hit:
 
