@@ -220,6 +220,8 @@ test('guard_add_all refuses staging the whole tree with -A or --all, in any sess
     "git -c user.name='A B' add --all",
     'git status && git add -A && git commit -m x',
     'git --git-dir=C:/repo/.git add -A',
+    "cat > notes.md <<'EOF' && git add -A\ntext\nEOF",
+    "cat > notes.md <<'EOF'\ntext\nEOF\ngit add -A",
   ]) {
     expect(await run($, bash(c))).toMatch(/Stage the files you changed/)
     expect(await run($, bash(c), 'a1')).toMatch(/Stage the files you changed/)
@@ -232,6 +234,8 @@ test('guard_add_all refuses staging the whole tree with -A or --all, in any sess
     'git add -- -A',
     'git commit -m "never run git add -A"',
     'git commit -m "one; git add -A"',
+    "git commit -F - <<'EOF'\nfix\n\ngit add -A is refused now\nEOF",
+    'git commit -m "$(cat <<\'EOF\'\nthe 5" case\ngit add -A is refused now\nEOF\n)"',
     'git log --all',
     'git stash',
   ]) {
@@ -249,6 +253,13 @@ test('guard_stash refuses every stash command but list and show, in any session'
     'git stash drop',
     'git -C C:/w/app/.claude/worktrees/a1 stash',
     'git fetch && git stash && git merge origin/main',
+    "# don't lose work\ngit stash",
+    "git status # don't stop here\ngit stash",
+    'git stash push -m "one\ntwo"',
+    'cat <<EOF\nno closing line\ngit stash',
+    "bash <<'EOF'\ngit stash\nEOF",
+    'cat <<A <<-B\none\nA\ntwo\n\tB\ngit stash',
+    'grep x <<<EOF\ngit stash\nEOF',
   ]) {
     expect(await run($, bash(c))).toMatch(/every worktree shares one stash/)
     expect(await run($, bash(c), 'a1')).toMatch(/every worktree shares one stash/)
@@ -258,6 +269,9 @@ test('guard_stash refuses every stash command but list and show, in any session'
     'git -C C:/repo stash show -p stash@{0}',
     'git log --grep "git stash"',
     'git commit -m "drop; git stash is refused"',
+    "cat > notes.md <<'EOF'\ngit stash\nEOF",
+    'cat > notes.md <<-EOF\n\tgit stash\n\tEOF\ngit status',
+    '# git stash',
     'git add -A',
   ]) {
     expect(await run($, bash(c))).toBeUndefined()
