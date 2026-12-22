@@ -57,7 +57,7 @@
 # STATISTICS' all look like the real thing. Rewrite the search
 # (LIKE N'%UPDATE%dbo.Users%' gets through), or run that one yourself.
 import collections
-import sys, json, re, os, shutil, subprocess, tempfile
+import functools, glob, sys, json, re, os, shutil, subprocess, tempfile
 
 # Blocked everywhere, copy included.
 NEVER = [
@@ -218,17 +218,22 @@ SHELLS = {"bash": "bash", "sh": "bash", "wsl": "bash", "cmd": "bash",
 
 # SQL that reaches sqlcmd from a file without -i: "$(cat q.sql)", (Get-Content q.sql), cat q.sql | sqlcmd.
 READERS = ("cat", "type", "gc", "get-content")
-FILTERS = READERS + ("head", "tail", "sed", "awk", "envsubst")
-SUBSTITUTED = re.compile(r"(?:\$?\(|`)[ \t]*(?:(?P<reader>" + "|".join(FILTERS) + r")\s|<(?!<))(?P<args>[^()`|;&]*)"
-                         r"|ReadAllText\s*\(\s*(?P<path>'[^']+'|\"[^\"]+\")", re.IGNORECASE)
-ASSIGNS = re.compile(r"^(?:(?:export|local|declare)\s+)?\$?(\w+)\s*=\s*(?=\S)(.*)", re.DOTALL)
+FILTERS = READERS + ("head", "tail", "sed", "awk", "grep", "tr", "iconv", "envsubst")
+_ARGS = r"""(?P<{}>(?:'[^'\n]{{0,500}}'|"[^"\n]{{0,500}}"|[^()`|;&'"])*)"""
+# Only Get-Content can follow a bare parenthesis: (type = 'U') is a column.
+SUBSTITUTED = re.compile(r"(?:\$\(|`)[ \t]*(?:(?P<reader>" + "|".join(FILTERS) + r")\s|<(?!<))" + _ARGS.format("args")
+                         + r"|\([ \t]*(?:gc|get-content)\s" + _ARGS.format("ps_args")
+                         + r"|ReadAllText\s*\(\s*(?P<path>'[^']+'|\"[^\"]+\"|\$\w+)", re.IGNORECASE)
+JOIN_PATH = re.compile(r"\(\s*Join-Path\s+(?:-Path\s+)?['\"]?([^\s'\"()]+)['\"]?\s+(?:-ChildPath\s+)?['\"]?([^\s'\"()]+)['\"]?\s*\)",
+                       re.IGNORECASE)
+ASSIGNS = re.compile(r"^(?:(?:export|local|declare)\s+)?(?:\[[\w.]+\]\s*)?\$?(\w+)\s*=\s*(?=\S)(.*)", re.DOTALL)
 NOT_SQL_FLAG = re.compile(r"(?:(?<![\w-])-(?:[PUSdoHlt]|(?i:-?(?:password|username|user-name|server|serverinstance|sqlinstance"
                           r"|database|database-name|credential))))[\s=:]*[\"']?$")
 QUERY_FLAG = r"(?<![\w-])-(?:[Qq]|(?i:-?(?:initial-)?query))[\s=:]*[\"']?"
-KEYWORDS = ("do", "then", "else", "!")
+KEYWORDS = ("do", "then", "else", "!", "if", "elif", "while", "until", "time")
 # What can stand before a script that it runs: perflock ./run.sh, timeout 60 bash run.sh.
-LAUNCHERS = KEYWORDS + ("bash", "sh", "zsh", "dash", "ksh", "source", ".", "env", "time", "nohup", "exec", "timeout",
-                        "nice", "sudo", "command", "perflock", "flock", "stdbuf", "caffeinate", "wsl", "xargs")
+LAUNCHERS = KEYWORDS + ("bash", "sh", "zsh", "dash", "ksh", "source", ".", "env", "nohup", "exec", "timeout",
+                        "nice", "sudo", "command", "perflock", "stdbuf", "caffeinate", "wsl", "xargs")
 
 
 def deny(reason):
@@ -406,6 +411,7 @@ def program(word, shell):
     return re.split(r"[\\/]", w)[-1].lower()
 
 
+@functools.lru_cache(maxsize=None)  # cygpath is slow
 def resolve(path, base):
     p = re.sub(r"\$env:(\w+)", lambda m: os.environ.get(m.group(1), m.group(0)), path, flags=re.IGNORECASE)
     p = os.path.expanduser(os.path.expandvars(p))
@@ -463,44 +469,94 @@ def take_value(words, j, flag, kind):
 
 def file_args(words, shell):
     # The words of cat, sed and friends that can be files.
-    names = [dequote(re.sub(r"^<(?!<)", "", w), shell) for w in words if not w.startswith("<<")]
-    return [n for n in names if n and not re.match(r"-|\d*>", n)]
+    names, skip = [], False
+    for w in words:
+        if skip or w.startswith("<<"):
+            skip = w == "<<<"
+            continue
+        if w.count(")") > w.count("("):
+            w = w.rstrip(")")
+        name = dequote(re.sub(r"^<", "", w), shell)
+        if name and not re.match(r"-|\d*>", name):
+            names.append(name)
+    return names
 
 
 def substituted(text, shell):
-    # (text before it, files, True if they are read whole) for each $(cat q.sql) in this text.
+    # (a little text before it, files, True if they are read whole) for each $(cat q.sql) in this text.
     for m in SUBSTITUTED.finditer(text):
-        names = [m.group("path").strip("\"'")] if m.group("path") else file_args(split_words(m.group("args"), shell), shell)
+        if m.group("path"):
+            names = [m.group("path").strip("\"'")]
+        else:
+            names = file_args(split_words(m.group("args") or m.group("ps_args") or "", shell), shell)
         if names:
-            yield text[:m.start()], names, (m.group("reader") or "cat").lower() in READERS
+            yield text[max(0, m.start() - 60):m.start()], names, (m.group("reader") or "cat").lower() in READERS
+
+
+def expand_names(names, values, base):
+    # Fill in $f and *.sql when the command itself says what they are.
+    out = []
+    for name in names:
+        options = [name]
+        for m in re.finditer(r"\$\{?(\w+)\}?", name):
+            known = values.get(m.group(1).lower())
+            if known:
+                options = [o.replace(m.group(0), v) for o in options for v in known][:200]
+        for option in options:
+            found = sorted(glob.glob(resolve(option, base)))[:200] if re.search(r"[*?\[]", option) else []
+            out += found or [option]
+    return out
 
 
 def shell_script(words, shell, base):
     # (its path, its text, where its arguments start) when these words run a shell script.
     for j, w in enumerate(words):
         name = dequote(w, shell)
-        if program(w, shell) in LAUNCHERS or re.match(r"-|\w+=|[\d.]+[smhd]?$", name):
+        if re.sub(r"\.exe$", "", program(w, shell)) in LAUNCHERS or re.match(r"-|\w+=|[\d.]+[smhd]?$", name):
             continue
         path = resolve(name, base)
         if not os.path.isfile(path) and not re.search(r"[\\/]", name):
             path = shutil.which(name) or path
         try:
+            if not os.path.isfile(path):
+                return None
             with open(path, "rb") as f:
                 raw = f.read(1024 * 1024)
         except (OSError, ValueError):
             return None
         if not (re.search(r"\.(?:sh|bash)$", path, re.IGNORECASE) or re.match(rb"#![^\n]*sh\b", raw)):
             return None
-        return path, raw.decode("utf-8", errors="replace").replace("\r\n", "\n"), j + 1
+        code = re.sub(r"(?m)^[ \t]*#.*$", "", raw.decode("utf-8", errors="replace").replace("\r\n", "\n"))
+        return path, code, j + 1
     return None
+
+
+def script_inputs(code, given):
+    # The .sql files, and the text, that a script can send from what it was given.
+    names, texts, output = [], [], False
+    calls = "\n".join(line for line in re.sub(r"\\\n", " ", code).split("\n") if SENDS_SQL.search(line))
+    sends_text = re.search(r"\$\{?[@*1-9]|-[Qq]\s*[\"']?\$", calls)
+    for number, w in enumerate(given, 1):
+        if output or w in ("-o", "--out", "--output", "--output-file"):
+            output = not output
+            continue
+        if re.match(r"-o\S|--out[\w-]*=", w):
+            continue
+        uses = re.findall(r"(-o\s*|>\s*)?[\"']?\$\{?" + str(number) + r"\b", code)
+        if uses and all(uses):
+            continue  # the script writes this file
+        names += [n for n in re.split(r"[=,]", re.sub(r"^(?:<|-i)", "", w)) if n.lower().endswith(".sql")]
+        if sends_text and re.search(r"\s", w):
+            texts.append(w)
+    return names, texts
 
 
 def analyze(command, shell, base, found, depth=0):
     # Fills found["calls"] (one server list per sqlcmd/Invoke-Sqlcmd/dbatools
     # call), found["files"] (paths it reads), found["written"] (paths the
     # command writes from its own text), and found["bases"]. found["sources"]
-    # has the other files whose text is sent: (paths, folders, block if none
-    # can be read). found["handed"] has the text given to a script that runs sqlcmd.
+    # has the other files whose text is sent: (paths, folders, block if one
+    # can't be read). found["handed"] has the text given to a script that runs sqlcmd.
     def heredoc(m):
         delim, dash = m.group(3), m.group(1)
         body = []
@@ -522,7 +578,14 @@ def analyze(command, shell, base, found, depth=0):
     text = HERESTRING.sub(lambda m: "'__HERESTRING_OK__'" if m.group(1) == "'" or "$" not in m.group(2)
                           else "'__HERESTRING_EXPANDS__'", text)
 
-    prev_prints, piped, variables = False, [], {}
+    if shell == "ps":
+        text = JOIN_PATH.sub(lambda m: "'" + re.sub(r"(?i)^\$(?:PWD|PSScriptRoot)$", ".", m.group(1)) + "/" + m.group(2) + "'", text)
+
+    prev_prints, prev_part, origin = False, "", base
+    # piped: the files in what this part gets from a pipe. variables: the files
+    # in each variable. values: the variables that are plain text.
+    # groups: (where it ends, folder before it, its files) for ( ), { } and loops.
+    piped, variables, values, groups = [], {}, {}, []
     for sep, part in split_commands(text, shell):
         words = split_words(part.lstrip("({ "), shell)
         if not words:
@@ -534,17 +597,53 @@ def analyze(command, shell, base, found, depth=0):
             if args:
                 base = resolve(dequote(args[0], shell), base)
             prev_prints, piped = False, []
+            if groups and groups[-1][0] == ")" and part.count(")") > part.count("("):
+                base = groups.pop()[1]
             continue
 
         came_in = piped if sep == "|" else []
-        run = words[1:] if first in KEYWORDS else words
-        reads = file_args(run[1:], shell) if run and program(run[0], shell) in FILTERS else []
-        piped = came_in + reads
+        came_text = prev_part if sep == "|" else ""
+        prev_part = part
+        loop = re.match(r"for\s+(\w+)\s+in\s+(.*)", part, re.DOTALL)
+        if loop:
+            values.setdefault(loop.group(1).lower(), []).extend(expand_names(
+                [dequote(w, shell) for w in split_words(loop.group(2), shell)], values, base))
+        # Every file whose text this part sends on: cat q.sql, "$(cat q.sql)" and "$q".
+        reads = []
+        run = [w for w in words if w not in KEYWORDS]
+        if run and program(run[0], shell) in FILTERS:
+            reads.append((file_args(run[1:], shell), [base, origin], program(run[0], shell) in READERS))
+        inner_text = "\n".join([part] + (bodies if "__HEREDOC_EXPANDS__" in part else []))
         m = ASSIGNS.match(part)
         if m:
-            files = [n for _, names, _ in substituted("(" + m.group(2) + ")", shell) for n in names]
+            rhs, name = m.group(2), m.group(1).lower()
+            if re.match(r"(?:gc|get-content|cat|type)\s", rhs, re.IGNORECASE):
+                rhs = "$(" + rhs + ")"
+            files = [(expand_names(names, values, base), [base, origin], whole) for _, names, whole in substituted(rhs, shell)]
             if files:
-                variables[m.group(1)] = files, base
+                variables.setdefault(name, []).extend(files)
+            elif len(split_words(rhs, shell)) == 1 and not re.search(r"[`(]", rhs):
+                values.setdefault(name, []).extend(expand_names([dequote(rhs, shell)], values, base))
+        else:
+            for before, names, whole in substituted(inner_text, shell):
+                if not NOT_SQL_FLAG.search(before):
+                    reads.append((names, [base, origin], whole and not re.search(r"\w=[\"']?$", before)))
+            splat = shell == "ps" and re.search(r"(?<!\S)@\w+", part)
+            for name, files in variables.items():
+                used = r"(?i:[$@]\{?" + name + r"\b)"
+                if splat or re.search(used, inner_text):
+                    sent = re.search(QUERY_FLAG + used, part) or first in PRINTS
+                    reads += [(names, where, bool(whole and sent)) for names, where, whole in files]
+        reads = [(expand_names(names, values, base), where, whole) for names, where, whole in reads]
+        piped = came_in + reads
+        for group in groups:
+            group[2].extend(reads)
+        if re.match(r"\(|\{\s|(?:for|while|until|if)\s", part):
+            end = ")" if part[0] == "(" else "}" if part[0] == "{" else "fi" if part.startswith("if") else "done"
+            groups.append((end, base, came_in + reads))
+        if groups and (words[0] == groups[-1][0] or (groups[-1][0] == ")" and part.count(")") > part.count("("))):
+            end, before_group, files = groups.pop()
+            base, piped = before_group if end == ")" else base, files
 
         # Does this part write a file, from text that's right here in the command?
         targets, skip = [], set()
@@ -584,38 +683,47 @@ def analyze(command, shell, base, found, depth=0):
         inner_shell = SHELLS.get(re.sub(r"\.exe$", "", first), shell)
         for w in words[:tool]:
             inner = dequote(w, shell)
-            if depth < 3 and w[0] in "\"'" and SENDS_SQL.search(inner) and re.search(r"\s", inner):
+            if (depth < 3 and w[0] in "\"'" and re.search(r"\s", inner)
+                    and (SENDS_SQL.search(inner) or (first in SHELLS and re.search(r"\.(?:sh|bash)\b", inner)))):
                 analyze(inner, inner_shell, base, found, depth + 1)
         if inner_shell != shell or first in SHELLS:
             for body in bodies:
                 if depth < 3 and SENDS_SQL.search(body):
                     analyze(body, inner_shell, base, found, depth + 1)
         if tool is None:
-            script = shell_script(words, shell, base) if depth < 3 else None
+            # out=$(./run.sh q.sql) runs it too.
+            call = re.sub(r"^(?:\w+=)?[\"']?\$\(\s*", "", part.lstrip("({ "))
+            call = split_words(call if call.count(")") <= call.count("(") else call.rstrip("\"' ").rstrip(")"), shell)
+            script = shell_script(call, shell, base) if depth < 3 and not found.get("in_script") else None
             if script and SENDS_SQL.search(script[1]):
                 path, code, start = script
-                given = [dequote(w, shell) for j, w in enumerate(words) if j >= start and j not in skip]
-                names = [n for w in given for n in re.split(r"[=,]", re.sub(r"^(?:<|-i)", "", w))
-                         if n.lower().endswith(".sql")] + came_in
-                if names or any(re.search(r"\s", w) for w in given):
-                    inner = {"calls": [], "files": [], "written": set(), "bases": [], "sources": [], "handed": []}
+                given = []
+                for j, w in enumerate(call[start:], start):
+                    if not re.match(r"[0-9&]?>|<<", w) and not re.match(r"[0-9&]?>>?$", call[j - 1]):
+                        given.append(dequote(w, shell))
+                names, texts = script_inputs(code, given)
+                texts += [t for t in [came_text] + (bodies if "<<" in part else []) if t]
+                if names or texts or piped:
+                    inner = {"calls": [], "files": [], "written": set(), "bases": [], "sources": [], "handed": [],
+                             "in_script": True}
                     analyze(code, "bash", base, inner, depth + 1)
                     # sqlcmd "$@" in the script gets the -S that the script was given.
-                    named = [v for j in range(start, len(words)) for v in take_value(words, j, "-S", "sqlcmd")[:1] if v]
-                    found["calls"] += [c or [dequote(v, shell) for v in named] for c in inner["calls"]] or [[]]
-                    found["handed"].append(" ".join(given))
-                    if names:
-                        found["sources"].append((names, [base, os.path.dirname(path)], True))
+                    named = [dequote(v, shell) for j in range(start, len(call))
+                             for v in take_value(call, j, "-S", "sqlcmd")[:1] if v]
+                    found["calls"] += [c + named for c in inner["calls"]] or [[]]
+                    found["handed"].append("\n".join(texts))
+                    found["sources"] += [(expand_names(names, values, base), [base, os.path.dirname(path)], False)] + piped
             continue
 
-        for before, names, whole in substituted(part, shell):
-            if not NOT_SQL_FLAG.search(before):
-                found["sources"].append((names, [base], whole and not re.search(r"\w=[\"']?$", before)))
-        for name, (names, where) in variables.items():
-            if re.search(r"\$\{?" + name + r"\b", part):
-                found["sources"].append((names, [where], bool(re.search(QUERY_FLAG + r"\$\{?" + name + r"\b", part))))
-        if came_in and not re.search(QUERY_FLAG + r"|\s-i", part):
-            found["sources"].append((came_in, [base], bool(SQLCMD_TOOL.match(program(words[tool], shell)))))
+        after = words[tool + 1:]
+        reads_stdin = not any(re.match(r"-[Qqi]|--(?:query|input-file|initial-query)|(?i:-query|-inputfile)", w)
+                              and not (w == "-i" and after[k + 1:k + 2] in (["/dev/stdin"], ["-"]))
+                              for k, w in enumerate(after))
+        # In grep sqlcmd q.sql, sqlcmd is only a word.
+        found["sources"] += reads[1:] if run and program(run[0], shell) in FILTERS else reads
+        if reads_stdin or re.search(QUERY_FLAG + r"\$_", part):
+            strict = SQLCMD_TOOL.match(program(words[tool], shell)) or not reads_stdin
+            found["sources"] += [(names, where, bool(whole and strict)) for names, where, whole in came_in]
 
         kind = "sqlcmd" if SQLCMD_TOOL.match(program(words[tool], shell)) else "ps"
         servers, j = [], tool + 1
@@ -936,21 +1044,25 @@ def read_text(path):
     return raw.decode(enc, errors="replace").replace("\r\n", "\n")
 
 
-def read_sources(paths, bases, needed, written):
+def read_sources(paths, bases, needed, written, unread):
     # The files a cat or a script was given. Some words may not be files, so
-    # it blocks only when it can read none of them.
-    texts, known = [], False
+    # it only complains about a .sql file, or when it can read none of them.
+    texts, missing = [], []
     for path in paths:
         for p in dict.fromkeys(resolve(path, b) for b in bases):
-            known = known or p in written
             try:
+                if p in written:
+                    texts.append("")
+                    break
                 if os.path.isfile(p):
                     texts.append(read_text(p))
                     break
             except (OSError, ValueError):
                 pass
-    if needed and not texts and not known:
-        deny(f"it couldn't read {', '.join(paths)} to check it")
+        else:
+            missing.append(path)
+    if needed and missing and (not texts or any(p.lower().endswith(".sql") for p in missing)):
+        unread += missing
     return texts
 
 
@@ -994,6 +1106,7 @@ def main():
     except Exception:
         sys.exit(0)
 
+    unread = []
     tool = data.get("tool_name") or ""
     tool_input = data.get("tool_input") or {}
     script_sql = []
@@ -1010,7 +1123,7 @@ def main():
         inline_driver = uses_driver(command)
         scripts = script_texts(command, cwd)
         sends = bool(SENDS_SQL.search(command) or inline_driver or scripts)
-        if not sends and not re.search(r"\.(?:sql|sh|bash)\b", command, re.IGNORECASE):
+        if not sends and not re.search(r"\.(?:sql|sh|bash)\b|\s-[Qi]\s", command, re.IGNORECASE):
             sys.exit(0)
         shell = "ps" if tool == "PowerShell" else "bash"
         found = {"calls": [], "files": [], "written": set(), "bases": [], "sources": [], "handed": []}
@@ -1038,8 +1151,8 @@ def main():
         bases = list(dict.fromkeys(found["bases"] + [cwd]))
         todo, seen = list(found["files"]), set()
         todo += [(m.group(1), bases) for m in INCLUDE.finditer(command)]
-        for source in found["sources"]:
-            for text in read_sources(*source, found["written"]):
+        for paths, where, needed in found["sources"]:
+            for text in read_sources(paths, where, needed, found["written"], unread):
                 sql += "\n" + text
                 todo += [(m.group(1), bases) for m in INCLUDE.finditer(text)]
         while todo:
@@ -1073,6 +1186,8 @@ def main():
                and all(host(s) in COPY_SERVERS for s in switched))
 
     if not on_copy:
+        if unread:
+            deny(f"it couldn't read {', '.join(unread[:5])} to check it")
         for pattern, what in NOT_ON_PROD:
             if found_in(pattern, what, texts):
                 if not COPY_SERVERS:
