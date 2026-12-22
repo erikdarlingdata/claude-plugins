@@ -67,6 +67,12 @@ files = {
     f"{T}/upd_prod.ps1": (f'$cn = New-Object System.Data.SqlClient.SqlConnection "Server={P};Integrated Security=SSPI"\n'
                           '$cn.Open(); $cmd = $cn.CreateCommand()\n'
                           '$cmd.CommandText = "UPDATE dbo.Users SET Reputation = 1;"; $cmd.ExecuteNonQuery()\n'),
+    # "into" in a comment and a message, and no SELECT. $Query is a parameter.
+    f"{T}/export.ps1": (f'param($Query)\n# Writes files instead of trying to cram them into a cell.\n'
+                        f'$cn = New-Object System.Data.SqlClient.SqlConnection "Server={P};Integrated Security=SSPI"\n'
+                        '$cn.Open(); $cmd = $cn.CreateCommand(); $cmd.CommandText = $Query\n'
+                        '$files = $cmd.ExecuteReader() | Select-Object -First 5\n'
+                        'Write-Output "$n values spilled into $($files.Count) files"\n'),
     f"{T}/upd_copy.ps1": (f'$cn = New-Object System.Data.SqlClient.SqlConnection "Server={C};Integrated Security=SSPI"\n'
                           '$cn.Open(); $cmd = $cn.CreateCommand()\n'
                           '$cmd.CommandText = "UPDATE dbo.Users SET Reputation = 1;"; $cmd.ExecuteNonQuery()\n'),
@@ -621,6 +627,23 @@ cases += [("deny", "Set-Location, then a script that UPDATEs on prod", PS, "Set-
           ] if os.name == "nt" else []
 cases += [("allow", "a script in another folder that reads prod", B, f"cd {TG} && python read_prod.py", None)]
 
+# INTO counts only with a SELECT, INSERT, MERGE or OUTPUT in the same text.
+EXPORT = f'& "{T}/export.ps1" -Query '
+INTO_LINES = r"SET NOCOUNT ON;\n%s"
+cases += [
+    ("allow", "English into in a script that runs a procedure", PS, EXPORT + '"EXECUTE dbo.sp_LogHunter @days_back = -7;"', None),
+    ("allow", "English into in a script, a SELECT in the command", PS, EXPORT + '"SELECT d.name FROM sys.databases AS d;"', None),
+    ("deny", "English into in a script, a SELECT INTO in the command", PS, EXPORT + '"SELECT d.name INTO dbo.t FROM sys.databases AS d;"',
+     "SELECT INTO"),
+    ("allow", "English into next to sqlcmd", B, f'echo "putting it into a file"; sqlcmd -S {P} -Q "EXECUTE dbo.sp_LogHunter;"', None),
+] + [("deny", f"INTO a real table: {s[:40]}", B, f'sqlcmd -S {P} -E -Q "{s}"', "SELECT INTO") for s in (
+    "SELECT *\nINTO\n    dbo.t\nFROM dbo.s;", "SELECT ';' AS x INTO dbo.t;", "SELECT-1 AS x INTO dbo.t;",
+    "INSERT/**/INTO dbo.t VALUES (1);", "MERGE/**/INTO dbo.t USING #s AS s ON 1 = 1 WHEN MATCHED THEN DELETE;",
+    "DELETE FROM #t OUTPUT Deleted.id INTO dbo.t;", "UPDATE #t SET a = 1 OUTPUT 1 INTO dbo.t;")
+] + [("deny", f"INTO a real table after \\n in Python: {s[:20]}", B,
+      py(f"import pyodbc\nc = pyodbc.connect('SERVER={P}')\nc.execute('{INTO_LINES % s}')"), "SELECT INTO") for s in (
+    "INSERT INTO dbo.t VALUES (1)", "SELECT * INTO dbo.t FROM #s", r"DELETE #t\nOUTPUT Deleted.id INTO dbo.t")]
+
 atexit.register(shutil.rmtree, T, True)
 for _path in files:
     if TMP_NAME in _path:
@@ -737,6 +760,7 @@ class Speed(unittest.TestCase):
             "create_engine(": "e = create_engine(creator=x, " * 2000 + code,
             "to_sql('t', l)": py("import pyodbc, sqlite3\nl = sqlite3.connect('x')\n" + "df.to_sql('t', l)\n" * 8000) + code,
             "to_sql(": "df.to_sql('t', l, " * 4000 + code,
+            "SELECT": f"sqlcmd -S {P} -Q \"" + "SELECT a FROM #t; " * 20000 + UPD + '"',
         }.items():
             with self.subTest(name):
                 start = time.monotonic()

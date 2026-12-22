@@ -109,6 +109,13 @@ NOT_ON_PROD = [
      r"[a-z]+-Dba\w+", "a dbatools command that changes things"),
 ]
 FLAGS = re.IGNORECASE | re.MULTILINE
+# INTO writes to a table only after one of these words. Without one, "into a cell" in a
+# comment or a message is English. It's a separate search, not one pattern that runs from
+# SELECT to INTO, because that takes over 10 seconds on a long script, and then the hook
+# fails open. There's no \b in front, because "\nSELECT" in Python source has an n there.
+# Select-Object and Write-Output are PowerShell. OUTPUT ... INTO writes too.
+WRITES_INTO = re.compile(r"SELECT(?!\w|-(?:Object|String|Xml|Dba\w+)\b)|(?:INSERT|MERGE)(?![\w(])"
+                         r"|(?<!-)OUTPUT(?![\w:).,;])", re.IGNORECASE)
 
 SENDS_SQL = re.compile(r"\b(?:sqlcmd|osql|Invoke-Sqlcmd2?|[a-z]+-Dba\w+)\b", re.IGNORECASE)
 SQLCMD_TOOL = re.compile(r"^(?:sqlcmd|osql)(?:\.exe)?$", re.IGNORECASE)
@@ -838,6 +845,13 @@ def read_sql(path, bases, written):
     deny(f"it couldn't read {path} to check it")
 
 
+def writes(pattern, what, texts):
+    # texts is the command with its .sql files, then each script it runs. INTO needs its
+    # SELECT in the same one: a query in the command says nothing about a script's comments.
+    return any(re.search(pattern, t, FLAGS) and (what != "SELECT INTO" or WRITES_INTO.search(t))
+               for t in texts)
+
+
 def main():
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
@@ -846,6 +860,7 @@ def main():
 
     tool = data.get("tool_name") or ""
     tool_input = data.get("tool_input") or {}
+    script_sql = []
 
     if tool.startswith("mcp__"):
         sql = "\n".join(str(tool_input[k]) for k in MCP_SQL_FIELDS if tool_input.get(k))
@@ -875,7 +890,7 @@ def main():
         sql = without_local_to_sql(command) if inline_driver else command
         for text in scripts:
             calls += driver_calls(text)
-            sql += "\n" + without_local_to_sql(text)
+            script_sql.append(without_local_to_sql(text))
         bases = list(dict.fromkeys(found["bases"] + [cwd]))
         todo, seen = list(found["files"]), set()
         todo += [(m.group(1), bases) for m in INCLUDE.finditer(command)]
@@ -890,6 +905,8 @@ def main():
             # sqlcmd's :r pulls in another file.
             todo += [(m.group(1), bases) for m in INCLUDE.finditer(text)]
 
+    texts = [sql] + script_sql
+    sql = "\n".join(texts)
     for pattern, what in NEVER:
         if re.search(pattern, sql, FLAGS):
             deny(f"{what} is never allowed")
@@ -907,7 +924,7 @@ def main():
 
     if not on_copy:
         for pattern, what in NOT_ON_PROD:
-            if re.search(pattern, sql, FLAGS):
+            if writes(pattern, what, texts):
                 if not COPY_SERVERS:
                     deny(f"{what} is blocked on every server, because no copy server is named{COPY_NOTE}. "
                          "Only a person names the copy. The sqlserver-write-guard README says how. "
