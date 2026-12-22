@@ -31,7 +31,7 @@ You have four grounds. The first three make a finding REFUTED, and the fourth ha
 1. **The code does not do that.** A guard, a caller, a check or a test pins the behavior the other way. Cite it.
 2. **No supported setup reaches the trigger.** Judge against what the repo says it supports: its README, docs and deploy config. Name the setup you assumed. A trigger that needs a version, platform or configuration the project does not support is not a finding.
 3. **The trigger needs access that already owns the system.** For example, admin rights on the host, sysadmin on the database server, or write access to the repository. A security finding has to say what the attacker gets that they did not already have.
-4. **It is already fixed** in the code at the SHA. The verdict is ALREADY-FIXED.
+4. **It is already fixed** in the code at the SHA. The verdict is ALREADY-FIXED. Give it only when the fix is part of the SHA you check: `git merge-base --is-ancestor <fix> <sha>` succeeds. If the fix is on a later commit or another branch, the finding is CONFIRMED, with a note that names the fix and its SHA.
 
 ## Verdicts
 
@@ -47,6 +47,8 @@ A finding that is partly right gets the verdict of the part that holds. Say whic
 ## Evidence
 
 - Mark every statement **proved** or **inferred**. Proved means you ran it, or you read every line of the path. Say which: "proved, ran `<command>`" or "proved, read `<file>:<lines>`". Inferred means you reasoned to it from code you read. A test that you ran is proof. A test name is not.
+- A claim about a package version needs the version that the project resolves, including packages that other packages pull in. The version in one project file is not enough.
+- A claim about what a deploy does is CANNOT PROVE when you did not run the deploy or generate its script, unless the code settles it.
 - You can run the repo's existing tests, and a small repro in a temporary folder outside the repo. A test proves something about the SHA only when it ran on the code at the SHA. If the working tree is not that commit, copy the commit to a temporary folder outside the repo (`git archive <sha>`) and run the test there. If you cannot, mark the statement inferred. Run the test or the test class that reaches the line, not the whole suite.
 - Do not change the repo, push, or connect to a production system. Never run `git checkout`, `git switch`, `git stash`, `git reset`, `git restore` or `git clean` in the repo, even to put the tree back afterwards: another session can be using it.
 - Before you run a test, read what it connects to. If a test or a repro connects to a database, a service or another host, run it only against one that the brief names.
