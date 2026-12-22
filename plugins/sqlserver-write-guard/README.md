@@ -115,6 +115,9 @@ Out of the box no server counts as the copy, so writes are blocked on every serv
 write is blocked, the message tells Claude that only a person names the copy, and Claude should not edit the file or the
 setting itself. You name it, one of two ways, and the project file wins.
 
+Write the name the way your commands write it. `DEV-SQL01` does not cover `DEV-SQL01.corp.example.com`, so list the full
+name too when your scripts use it. The port and `tcp:` don't matter.
+
 **1. A project file (recommended, it can be committed).** Create `.claude/sqlserver-write-guard.json` in the
 project directory:
 
