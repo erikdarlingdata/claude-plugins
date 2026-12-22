@@ -29,6 +29,8 @@ type Config = {
   bannedInCommand: RegExp[]
   sharedCheckout: boolean
   sharedDiscard: boolean
+  addAll: boolean
+  stash: boolean
   sharedRoot: string
   readLimitBytes: number
 }
@@ -48,6 +50,8 @@ function readConfig(options: PluginOptions): Config {
     bannedInCommand: bannedRoots.map(root => new RegExp(`(^|[^a-z0-9_.-])${escapeRegex(root)}(?=[/'"\\s;&|)]|$)`)),
     sharedCheckout: flag(options.guard_shared_checkout, false),
     sharedDiscard: flag(options.guard_shared_discard, false),
+    addAll: flag(options.guard_add_all, false),
+    stash: flag(options.guard_stash, false),
     sharedRoot: norm(options.shared_checkout_root),
     readLimitBytes: Number.isFinite(limit) && limit > 0 ? limit : 0,
   }
@@ -259,6 +263,27 @@ async function sharedDiscard($: EngineInterface, command: string, cfg: Config): 
   return undefined
 }
 
+// `git add -A` or a stash, in any folder. These two read the line cut only outside quotes: a commit message that names
+// either command is not refused, and one inside another command's text (`bash -c "git stash"`) is not caught.
+function sweepProblem(command: string, cfg: Config): string | undefined {
+  for (const seg of quotedSegments(command)) {
+    const m = GIT_SEGMENT.exec(seg)
+    if (!m) {
+      continue
+    }
+    const verb = m[2] ?? ''
+    const args = (m[3] ?? '').trim().split(/\s+/).filter(Boolean)
+    if (cfg.addAll && verb === 'add' && (longFlag(args, '--all') || shortFlag(args, 'A'))) {
+      return 'git add -A stages every change in the tree, other sessions\' files included. Stage the files you changed, by name.'
+    }
+    if (cfg.stash && verb === 'stash' && args[0] !== 'list' && args[0] !== 'show') {
+      return 'git stash can move or restore another session\'s uncommitted work, because every worktree shares one stash. ' +
+        'Commit to your own branch instead.'
+    }
+  }
+  return undefined
+}
+
 const deny = (why: string) => ({ deny: `subagent-fence: ${why}` })
 
 export const register: Register = (on, options) => {
@@ -289,6 +314,10 @@ export const register: Register = (on, options) => {
       }
       if (cfg.killByName && KILL_BY_NAME.test(command)) {
         return deny('killing processes by name can kill other sessions\' processes. Kill by PID only.')
+      }
+      const sweep = cfg.addAll || cfg.stash ? sweepProblem(command, cfg) : undefined
+      if (sweep) {
+        return deny(sweep)
       }
       const discard = cfg.sharedDiscard ? await sharedDiscard($, command, cfg) : undefined
       if (discard) {

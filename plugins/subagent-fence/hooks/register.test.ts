@@ -203,6 +203,67 @@ test('a bigger read_limit_bytes lets the same file through', { options: { read_l
   expect(await run($, { tool: 'Read', file_path: 'C:\\x\\big.cs' }, 'a1')).toBeUndefined()
 })
 
+test('guard_add_all and guard_stash are off by default', async ($, on) => {
+  engine(on)
+  expect(await run($, bash('git add -A'))).toBeUndefined()
+  expect(await run($, bash('git stash'), 'a1')).toBeUndefined()
+})
+
+test('guard_add_all refuses staging the whole tree with -A or --all, in any session', { options: { guard_add_all: true } }, async ($, on) => {
+  engine(on)
+  for (const c of [
+    'git add -A',
+    'git add --all',
+    'git add -Av',
+    'git add -A src/',
+    'git -C C:/repo add -A',
+    "git -c user.name='A B' add --all",
+    'git status && git add -A && git commit -m x',
+    'git --git-dir=C:/repo/.git add -A',
+  ]) {
+    expect(await run($, bash(c))).toMatch(/Stage the files you changed/)
+    expect(await run($, bash(c), 'a1')).toMatch(/Stage the files you changed/)
+  }
+  expect(await run($, { tool: 'PowerShell', command: 'git add -A; git status' })).toMatch(/Stage the files you changed/)
+  for (const c of [
+    'git add src/x.cs',
+    'git add -u',
+    'git add -p src/x.cs',
+    'git add -- -A',
+    'git commit -m "never run git add -A"',
+    'git commit -m "one; git add -A"',
+    'git log --all',
+    'git stash',
+  ]) {
+    expect(await run($, bash(c))).toBeUndefined()
+  }
+})
+
+test('guard_stash refuses every stash command but list and show, in any session', { options: { guard_stash: true } }, async ($, on) => {
+  engine(on)
+  for (const c of [
+    'git stash',
+    'git stash -u',
+    'git stash push -m x',
+    'git stash pop',
+    'git stash drop',
+    'git -C C:/w/app/.claude/worktrees/a1 stash',
+    'git fetch && git stash && git merge origin/main',
+  ]) {
+    expect(await run($, bash(c))).toMatch(/every worktree shares one stash/)
+    expect(await run($, bash(c), 'a1')).toMatch(/every worktree shares one stash/)
+  }
+  for (const c of [
+    'git stash list',
+    'git -C C:/repo stash show -p stash@{0}',
+    'git log --grep "git stash"',
+    'git commit -m "drop; git stash is refused"',
+    'git add -A',
+  ]) {
+    expect(await run($, bash(c))).toBeUndefined()
+  }
+})
+
 test('guard_shared_discard is off by default', async ($, on) => {
   engine(on)
   expect(await run($, bash('git -C C:/repo reset --hard'))).toBeUndefined()

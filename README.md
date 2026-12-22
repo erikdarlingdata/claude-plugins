@@ -320,7 +320,7 @@ Killing processes by name (`pkill`, `killall`, `taskkill /IM`,
 `Stop-Process -Name`), because a name match can kill another session's
 processes.
 
-Four more guards are off until you set them. One bans folders: nothing reads,
+Six more guards are off until you set them. One bans folders: nothing reads,
 writes or enters them. One keeps a subagent from editing a plain git checkout,
 or running a changing git command there, so it works in its own worktree. One
 refuses, in any session, the git commands that throw away uncommitted work in a
@@ -329,6 +329,11 @@ plain checkout: `git reset --hard`, `git clean -f`, `git checkout .`,
 same command, so a bare `git reset --hard` is not caught. The git guards read the command
 text, so a git command kept in a shell variable (`G="git -C <dir>"`, then `$G stash`) is not caught either. One stops a subagent
 reading a big text file whole instead of by offset and limit.
+
+The last two work in any folder and any session. One refuses `git add -A`, which stages
+other sessions' files along with yours. It does not refuse `git add .`. The other refuses
+`git stash`, because all worktrees of a repository share one stash. `git stash list` and
+`git stash show` still work.
 
 Two things users hit:
 
@@ -352,6 +357,8 @@ Two things users hit:
 | `banned_paths` | none | Folders that nothing reads, writes or enters |
 | `guard_shared_checkout` | off | Keep subagents out of plain git checkouts |
 | `guard_shared_discard` | off | In a plain checkout, refuse `git reset --hard`, `git clean -f` (not a dry run), `git checkout .` and `git restore .` (not `--staged`), and `git checkout -f` / `git switch -f` or `--discard-changes`, in any session. A linked worktree is never refused. Uses `shared_checkout_root` |
+| `guard_add_all` | off | Refuse `git add -A` and `--all` in any session |
+| `guard_stash` | off | Refuse `git stash` in any session, except `list` and `show` |
 | `shared_checkout_root` | empty | Limit the shared-checkout guards to checkouts at or under this folder: the checkout itself or a folder that holds it. Empty detects a plain checkout anywhere: a folder whose `.git` is a directory, where a linked worktree has a `.git` file |
 | `read_limit_bytes` | 0 (off) | Refuse a subagent's `Read` of a text file over this size when it gives no `limit` |
 
