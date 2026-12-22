@@ -97,6 +97,14 @@ files = {
                                  f'$c = New-Object System.Data.SqlClient.SqlConnection "Server={C};Integrated Security=SSPI"\n'
                                  '$p.Open(); $cmd = $p.CreateCommand()\n'
                                  '$cmd.CommandText = "UPDATE dbo.Users SET Reputation = 1;"; $cmd.ExecuteNonQuery()\n'),
+    # Shell scripts that run sqlcmd, and files that reach sqlcmd without -i.
+    f"{T}/env_server.sh": '#!/bin/bash\nsqlcmd.exe -S "$SRV" -d x "$@"\n',
+    f"{T}/first_arg.sh": 'sqlcmd -S "$SRV" -i "$1"\n',
+    f"{T}/copy_only.sh": f'sqlcmd -S {C} -i "$1"\n',
+    f"{T}/passes_all.sh": 'sqlcmd "$@"\n',
+    f"{T}/no_sql.sh": 'echo "$@"\n',
+    f"{T}/password.txt": "hunter2\n",
+    f"{T}/notes.md": "The script has DROP TABLE dbo.Users in it.\n",
     f"{TMP_DIR}/{TMP_NAME}_read.sql".replace("\\", "/"): "SELECT 1;\n",
     f"{TMP_DIR}/{TMP_NAME}_drop.sql".replace("\\", "/"): "DROP TABLE dbo.Users;\n",
 }
@@ -105,6 +113,8 @@ for path, text in files.items():
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 os.makedirs(f"{T}/work", exist_ok=True)
+with open(f"{T}/drop16.sql", "w", encoding="utf-16") as f:
+    f.write("DROP TABLE dbo.Users;\n")
 
 DMV = ("SELECT TOP (10) r.session_id, r.wait_type, t.text "
        "FROM sys.dm_exec_requests AS r "
@@ -697,12 +707,12 @@ def hook_env(project=PROJECT, option=None):
     return env
 
 
-def run(tool, payload, project=PROJECT, option=None, proc_cwd=None):
+def run(tool, payload, project=PROJECT, option=None, proc_cwd=None, cwd=T):
     """Run the hook. Returns (decision, reason): allow, deny, or error."""
     if isinstance(payload, dict):
-        data = {"tool_name": tool, "tool_input": payload, "cwd": T}
+        data = {"tool_name": tool, "tool_input": payload, "cwd": cwd}
     else:
-        data = {"tool_name": tool, "tool_input": {"command": payload}, "cwd": T}
+        data = {"tool_name": tool, "tool_input": {"command": payload}, "cwd": cwd}
     p = subprocess.run(
         [sys.executable, str(HOOK)],
         input=json.dumps(data).encode("utf-8"),
@@ -726,6 +736,201 @@ def decode(p):
     except (ValueError, KeyError, TypeError):
         return "error", out
 
+# SQL from a file, without -i. The same command with a file that only reads is fine.
+for _name, _tool, _cmd in [
+    ("cat in -Q", B, f'sqlcmd -S {P} -Q "$(cat {T}/FILE)"'),
+    ("< in -Q", B, f'sqlcmd -S {P} -Q "$(<{T}/FILE)"'),
+    ("backticks in -Q", B, f'sqlcmd -S {P} -Q "`cat {T}/FILE`"'),
+    ("text before the cat", B, f'sqlcmd -S {P} -Q "SET NOCOUNT ON; $(cat {T}/FILE)"'),
+    ("cat after a cd", B, f'cd {T} && sqlcmd -S {P} -Q "$(cat FILE)"'),
+    ("cat piped", B, f"cat {T}/FILE | sqlcmd -S {P}"),
+    ("cat piped, on two lines", B, f"cat {T}/FILE |\n  sqlcmd -S {P}"),
+    ("cat piped through sed", B, f"cat {T}/FILE | sed 's/a/b/' | sqlcmd -S {P}"),
+    ("a variable", B, f'q=$(cat {T}/FILE); sqlcmd -S {P} -Q "$q"'),
+    ("cat piped in bash -c", B, f"bash -c 'cat {T}/FILE | sqlcmd -S {P}'"),
+    ("Get-Content in -Query", PS, f"Invoke-Sqlcmd -ServerInstance {P} -Query (Get-Content {T}/FILE -Raw)"),
+    ("Get-Content in a variable", PS, f"$q = Get-Content {T}/FILE -Raw -Encoding utf8; Invoke-Sqlcmd -ServerInstance {P} -Query $q"),
+    ("ReadAllText", PS, f"$q = [IO.File]::ReadAllText('{T}/FILE'); Invoke-Sqlcmd -ServerInstance {P} -Query $q"),
+    ("a script with the server in a variable, -i", B, f"bash {T}/env_server.sh -i {T}/FILE"),
+    ("a script with the file as its argument", B, f"{T}/first_arg.sh {T}/FILE"),
+    ("a script behind other commands", B, f"SRV=x timeout 60 perflock bash -x {T}/first_arg.sh {T}/FILE > out.txt"),
+    ("a script that gets -S", B, f"bash {T}/passes_all.sh -S {P} -i {T}/FILE"),
+    ("a script with the file on stdin", B, f"bash {T}/env_server.sh < {T}/FILE"),
+]:
+    cases.append(("deny", f"{_name}, a write", _tool, _cmd.replace("FILE", "drop.sql"), "CREATE, ALTER, or DROP"))
+    cases.append(("allow", f"{_name}, a read", _tool, _cmd.replace("FILE", "read.sql"), None))
+    cases.append(("allow", f"{_name}, a write on the copy", _tool, _cmd.replace("FILE", "drop.sql").replace(P, C)
+                  .replace("env_server", "copy_only").replace("first_arg", "copy_only"), None))
+cases += [
+    ("deny", "a UTF-16 file", B, f"sqlcmd -S {P} -i {T}/drop16.sql", "CREATE, ALTER, or DROP"),
+    ("deny", "cat of a file it can't read", B, f'for f in *.sql; do sqlcmd -S {P} -Q "$(cat $f)"; done', "couldn't read"),
+    ("deny", "a write as text for a script", B, f'bash {T}/env_server.sh -Q "DELETE FROM dbo.Users;"', "DELETE"),
+    ("allow", "a read as text for a script", B, f'bash {T}/env_server.sh -Q "SELECT 1;"', None),
+    ("allow", "cat of a file the command wrote", B, f'echo "SELECT 1" > n.sql && sqlcmd -S {P} -Q "$(cat n.sql)"', None),
+    ("allow", "a password from a file", B, f'sqlcmd -S {P} -U ro -P "$(cat {T}/password.txt)" -Q "SELECT 1"', None),
+    ("allow", "a password from a file it can't read", B, f'sqlcmd -S {P} -U ro -P "$(cat ~/nope)" -Q "SELECT 1"', None),
+    ("allow", "a password variable from a file it can't read", B,
+     f'PW=$(cat ~/nope); SQLCMDPASSWORD=$(cat ~/nope) sqlcmd -S {P} -U ro -P "$PW" -Q "SELECT 1"', None),
+    ("allow", "a variable that sqlcmd doesn't use", B, f'n=$(cat {T}/notes.md); sqlcmd -S {P} -Q "SELECT 1"; echo "$n"', None),
+    ("allow", "a heredoc in -Q", B, f"sqlcmd -S {P} -Q \"$(cat <<'EOF'\nSELECT 1;\nEOF\n)\"", None),
+    ("deny", "a write in a heredoc in -Q", B, f"sqlcmd -S {P} -Q \"$(cat <<'EOF'\nDELETE FROM dbo.Users;\nEOF\n)\"", "DELETE"),
+    ("allow", "a script that only gets named", B, f"git add {T}/first_arg.sh {T}/drop.sql && cat {T}/first_arg.sh {T}/drop.sql", None),
+    ("allow", "a script without sqlcmd", B, f"bash {T}/no_sql.sh {T}/drop.sql", None),
+    ("allow", "a script with an output file", B, f"bash {T}/first_arg.sh {T}/read.sql work/new.sql", None),
+]
+
+# The rest run in a folder with the scripts, u.sql (an UPDATE), schema.sql (a CREATE TABLE) and files that only read.
+WORK = f"{T}/indirect"
+IN_WORK = set()
+for _file, _text in {
+    "u.sql": "UPDATE dbo.Users SET x = 1;\n", "schema.sql": "CREATE TABLE dbo.t (id int);\n",
+    "r.sql": "SELECT 1;\n", "r2.sql": "SELECT 2;\n", "sub/r.sql": "SELECT 1;\n", "a (1).sql": "SELECT 1;\n",
+    "w.sh": '#!/bin/bash\nsqlcmd.exe -S "$SRV" -d x "$@"\n', "w1.sh": 'sqlcmd -S "$SRV" -i "$1"\n',
+    "wa.sh": 'sqlcmd "$@"\n', "wdef.sh": f'sqlcmd -S {C} "$@"\n', "runsql": '#!/bin/bash\nsqlcmd -S "$SRV" "$@"\n',
+    "dump.sh": 'sqlcmd -S "$SRV" -Q "SELECT definition FROM sys.sql_modules" -o "$1"\n',
+    "test.sh": 'sqlcmd -S "$SRV" -Q "SELECT 1"\necho "$1"\n', "qv.sh": 'q="$1"\nsqlcmd -S "$SRV" -Q "$q"\n',
+    "apos.sh": f"# Don't run this on prod\nsqlcmd -S {C} -i \"$1\"\n",
+    "apos2.sh": f"sqlcmd -S {C} -Q \"SELECT 1\"\n# it's ok, now prod\nsqlcmd -S \"$PROD\" -i \"$1\"\n",
+    'notes.md': 'UPDATE dbo.Users SET x = 1\nsqlcmd\n',
+    'msg.sh': 'msg="$1"\nsqlcmd -S "$SRV" -Q "$VER_SQL"\necho "$msg"\n',
+    'status.sh': 'sqlcmd -S "$SRV" -Q "SELECT 1" | awk \'{print $1}\'\n',
+    'check.sh': 'sqlcmd -S "$1" -Q "SELECT 1"\n',
+    'lint.sh': 'command -v sqlcmd || echo "missing"\nsqlfluff lint "$@"\n',
+    'dump2.sh': 'out="$1"\nsqlcmd -S "$SRV" -Q "SELECT 1" -o "$out"\n',
+    'q2.sh': 'sql="$2"\nsqlcmd -S "$1" -Q "$sql"\n',
+    'q3.sh': 'echo "$2" | sqlcmd -S "$1"\n',
+    'q4.sh': 'sqlcmd -S "$1" -Q "SET NOCOUNT ON; $2"\n',
+    'i2.sh': 'sqlcmd -S "$1" -i "$2"\n',
+    'sh.sh': 'srv="$1"; shift\nsqlcmd -S "$srv" -Q "$1"\n',
+}.items():
+    os.makedirs(os.path.dirname(f"{WORK}/{_file}"), exist_ok=True)
+    with open(f"{WORK}/{_file}", "w", encoding="utf-8", newline="\n") as f:
+        f.write(_text)
+for _want, _tool, _cmd in [
+    ("allow", B, 'sqlcmd -S PROD-SQL01 -Q "SELECT name FROM sys.objects WHERE (type = \'U\' OR type = \'V\')"'),
+    ("allow", B, 'sqlcmd -S PROD-SQL01 -Q "CREATE TABLE #t (type varchar(10)); SELECT * FROM #t"'),
+    ("allow", B, 'sqlcmd -S DEV-SQL01 -Q "CREATE TABLE dbo.t (type int)"'),
+    ("allow", PS, 'Invoke-Sqlcmd -ServerInstance PROD-SQL01 -Query "SELECT 1 FROM sys.objects WHERE (type = \'U\')"'),
+    ("allow", B, "echo 'SELECT @@SERVERNAME' | sed 's/a/b/' | sqlcmd -S PROD-SQL01"),
+    ("allow", B, "cat <<'EOF' | sed 's/DB/x/' | sqlcmd -S PROD-SQL01\nSELECT 1\nEOF"),
+    ("allow", B, "printf 'SELECT 1\\n' | tail -n 1 | sqlcmd -S PROD-SQL01"),
+    ("allow", B, "echo 'UPDATE dbo.t SET a = 1' | sed 's/t/u/' | sqlcmd -S DEV-SQL01"),
+    ("allow", B, 'awk \'BEGIN{print "SELECT 1"}\' | sqlcmd -S PROD-SQL01'),
+    ("allow", B, "cat <<< 'SELECT 1' | sqlcmd -S PROD-SQL01"),
+    ("allow", B, "echo 'SELECT 1' | sed 's/a/b/' | bash w.sh"),
+    ("allow", B, 'bash dump.sh new_schema.sql'),
+    ("allow", B, 'bash dump.sh schema.sql'),
+    ("allow", B, 'bash wa.sh -S PROD-SQL01 -Q "SELECT 1" -o out.sql'),
+    ("allow", B, 'cat *.sql | sqlcmd -S DEV-SQL01'),
+    ("allow", B, 'cat r*.sql | sqlcmd -S PROD-SQL01'),
+    ("allow", B, 'f=r.sql; sqlcmd -S PROD-SQL01 -Q "$(cat "$f")"'),
+    ("allow", PS, "$path = 'u.sql'; $q = Get-Content $path -Raw; Invoke-Sqlcmd -ServerInstance DEV-SQL01 -Query $q"),
+    ("allow", B, 'for f in r.sql r2.sql; do sqlcmd -S PROD-SQL01 -Q "$(cat "$f")"; done'),
+    ("allow", B, 'for f in sub/*.sql; do cat "$f"; done | sqlcmd -S PROD-SQL01'),
+    ("allow", B, "(echo 'SET NOCOUNT ON;'; cat r.sql) | sqlcmd -S PROD-SQL01"),
+    ("allow", B, '(cd /tmp && ls); sqlcmd -S PROD-SQL01 -Q "$(cat r.sql)"'),
+    ("allow", B, 'sqlcmd -S PROD-SQL01 -Q "$(cat "a (1).sql")"'),
+    ("allow", B, 'bash apos.sh u.sql'),
+    ("allow", B, 'bash test.sh "should update users"'),
+    ("allow", B, "bash test.sh 'Update page: done'"),
+    ("allow", B, 'bash test.sh "create user form"'),
+    ("deny", B, 'cat *.sql | sqlcmd -S PROD-SQL01'),
+    ("deny", B, 'f=u.sql; sqlcmd -S PROD-SQL01 -Q "$(cat "$f")"'),
+    ("deny", B, 'for f in r.sql u.sql; do cat "$f"; done | sqlcmd -S PROD-SQL01'),
+    ("deny", PS, "$path = 'u.sql'; $q = Get-Content $path -Raw; Invoke-Sqlcmd -ServerInstance PROD-SQL01 -Query $q"),
+    ("deny", B, 'cat u.sql | docker exec -i c /opt/mssql-tools/bin/sqlcmd -S PROD-SQL01'),
+    ("deny", B, 'cat u.sql | kubectl exec -i pod -- sqlcmd -S PROD-SQL01'),
+    ("deny", B, 'cat u.sql | sqlcmd -S PROD-SQL01 -i /dev/stdin'),
+    ("deny", B, 'q=$(cat u.sql); echo "$q" | sqlcmd -S PROD-SQL01'),
+    ("deny", B, 'echo "$(cat u.sql)" | sqlcmd -S PROD-SQL01'),
+    ("deny", B, 'sqlcmd -S PROD-SQL01 <<EOF\n$(cat u.sql)\nEOF'),
+    ("deny", B, 'q=$(cat u.sql)\nsqlcmd -S PROD-SQL01 <<EOF\n$q\nEOF'),
+    ("deny", B, '{ cat u.sql; echo GO; } | sqlcmd -S PROD-SQL01'),
+    ("deny", B, '(echo x; cat u.sql) | sqlcmd -S PROD-SQL01'),
+    ("deny", B, 'time cat u.sql | sqlcmd -S PROD-SQL01'),
+    ("deny", B, 'if cat u.sql | sqlcmd -S PROD-SQL01; then echo ok; fi'),
+    ("deny", B, 'cat r.sql "$D/u.sql" | sqlcmd -S PROD-SQL01'),
+    ("deny", B, 'grep -v GO u.sql | sqlcmd -S PROD-SQL01'),
+    ("deny", PS, '$q = Get-Content u.sql -Raw; $q | sqlcmd -S PROD-SQL01'),
+    ("deny", PS, '$Sql = Get-Content u.sql -Raw; Invoke-Sqlcmd -ServerInstance PROD-SQL01 -Query $sql'),
+    ("deny", PS, '[string]$q = Get-Content u.sql -Raw; Invoke-Sqlcmd -ServerInstance PROD-SQL01 -Query $q'),
+    ("deny", PS, "$p = @{ServerInstance='PROD-SQL01'; Query=(Get-Content u.sql -Raw)}; Invoke-Sqlcmd @p"),
+    ("deny", PS, 'Get-Content u.sql -Raw | % { Invoke-Sqlcmd -ServerInstance PROD-SQL01 -Query $_ }'),
+    ("deny", PS, "Invoke-Sqlcmd -ServerInstance PROD-SQL01 -Query (Get-Content (Join-Path $PWD 'u.sql') -Raw)"),
+    ("deny", B, "bash -c './w1.sh u.sql'"),
+    ("deny", B, "bash -lc 'cd . && ./w1.sh u.sql'"),
+    ("deny", B, 'out=$(./w1.sh u.sql)'),
+    ("deny", B, 'out="$(./w1.sh u.sql)"'),
+    ("deny", B, 'if ./w1.sh u.sql; then echo ok; fi'),
+    ("deny", PS, 'bash.exe w1.sh u.sql'),
+    ("deny", PS, 'wsl.exe ./w1.sh u.sql'),
+    ("deny", B, "echo 'DELETE FROM dbo.Users' | bash w.sh"),
+    ("deny", B, "bash w.sh <<'EOF'\nDELETE FROM dbo.Users\nEOF"),
+    ("deny", B, './w.sh -Q "$(cat u.sql)"'),
+    ("deny", B, './runsql -Q "DELETE FROM dbo.Users"'),
+    ("deny", B, 'cat u.sql | bash w.sh'),
+    ("deny", B, 'bash wdef.sh -S PROD-SQL01 -i u.sql'),
+    ("allow", B, 'bash wdef.sh -i u.sql'),
+    ("deny", B, 'bash apos2.sh u.sql'),
+    ("deny", B, 'bash qv.sh "DELETE FROM dbo.Users"'),
+    ("allow", B, 'q=$(cat r.sql); echo "$q" | sqlcmd -S PROD-SQL01'),
+    ("allow", B, 'cat r.sql | docker exec -i c sqlcmd -S PROD-SQL01'),
+    ("allow", B, 'cat servers.txt | while read h; do sqlcmd -S "$h" -Q "SELECT 1"; done'),
+    ("allow", PS, "Get-Content servers.txt | % { Invoke-Sqlcmd -ServerInstance $_ -Query 'SELECT 1' }"),
+    ("allow", B, 'out=$(./w1.sh r.sql)'),
+    ("allow", B, './runsql -Q "SELECT 1"'),
+    ("allow", PS, "$p = @{ServerInstance='PROD-SQL01'; Query=(Get-Content r.sql -Raw)}; Invoke-Sqlcmd @p"),
+    ("allow", B, 'sqlcmd -S PROD-SQL01 -Q "SELECT 1" -o out.txt; cat out.txt'),
+    ("allow", B, "sqlcmd -S PROD-SQL01 -Q 'SELECT 1' | grep -v rows | tee x.txt; cat schema.sql"),
+    ("allow", B, 'D=sub; sqlcmd -S PROD-SQL01 -Q "$(cat $D/r.sql)"'),
+    ("allow", B, 'cat notes.md | grep sqlcmd'),
+    ("allow", B, 'head -50 notes.md | grep -n sqlcmd | head -5'),
+    ("allow", B, 'cat notes.md | rg -n sqlcmd'),
+    ("allow", B, 'cat gone.sql | grep -v sqlcmd'),
+    ("allow", PS, 'Get-Content notes.md | Select-String Invoke-Sqlcmd'),
+    ("allow", PS, 'gc notes.md | sls sqlcmd -Context 2'),
+    ("deny", B, 'grep sqlcmd notes.md; cat u.sql | sqlcmd -S PROD-SQL01'),
+    ("deny", B, 'cat u.sql | grep -v foo | sqlcmd -S PROD-SQL01'),
+    ("allow", B, 'f=q.sql\ncat > "$f" <<\'EOF\'\nSELECT 1;\nEOF\ncat "$f" | sqlcmd -S PROD-SQL01'),
+    ("deny", B, 'f=q.sql\ncat > "$f" <<\'EOF\'\nDELETE FROM dbo.Users;\nEOF\ncat "$f" | sqlcmd -S PROD-SQL01'),
+    ("allow", B, 'tmp=q.sql; echo "SELECT 1" > $tmp; sqlcmd -S PROD-SQL01 -Q "$(cat $tmp)"'),
+    ("allow", PS, "$f = 'q.sql'; 'SELECT 1' | Set-Content $f; Invoke-Sqlcmd -ServerInstance PROD-SQL01 -Query (Get-Content $f -Raw)"),
+    ("allow", B, './msg.sh "Update billing schema"'),
+    ("allow", B, './status.sh "nightly backup database done"'),
+    ("allow", B, './check.sh PROD-SQL01 "Update pending"'),
+    ("deny", B, './q2.sh PROD-SQL01 "UPDATE dbo.Users SET x = 1"'),
+    ("deny", B, './q3.sh PROD-SQL01 "UPDATE dbo.Users SET x = 1"'),
+    ("deny", B, './q4.sh PROD-SQL01 "UPDATE dbo.Users SET x = 1"'),
+    ("deny", B, './sh.sh PROD-SQL01 "UPDATE dbo.Users SET x = 1"'),
+    ("deny", B, './i2.sh PROD-SQL01 u.sql'),
+    ("allow", B, './i2.sh PROD-SQL01 r.sql'),
+    ("allow", B, './q2.sh PROD-SQL01 "SELECT 1"'),
+    ("allow", B, './lint.sh schema.sql'),
+    ("allow", B, './dump2.sh schema.sql'),
+    ("allow", B, 'D=sub; cd $D && sqlcmd -S PROD-SQL01 -Q "$(cat r.sql)"'),
+    ("deny", B, 'D=sub; cd $D && sqlcmd -S PROD-SQL01 -Q "$(cat ../u.sql)"'),
+    ("allow", B, 'if [ -d sub ]; then for f in sub/r.sql; do sqlcmd -S PROD-SQL01 -Q "$(cat $f)"; done; fi'),
+    ("deny", B, 'if [ -d sub ]; then for f in u.sql; do sqlcmd -S PROD-SQL01 -Q "$(cat $f)"; done; fi'),
+    ("allow", PS, "foreach ($f in 'r.sql','r2.sql') { Invoke-Sqlcmd -ServerInstance PROD-SQL01 -Query (Get-Content $f -Raw) }"),
+    ("deny", PS, "foreach ($f in 'r.sql','u.sql') { Invoke-Sqlcmd -ServerInstance PROD-SQL01 -Query (Get-Content $f -Raw) }"),
+    ("deny", B, 'cat u.sql | docker exec -i c sh -c \'/opt/mssql-tools18/bin/sqlcmd -S localhost -U ro -P "$PW" -C\''),
+    ("allow", B, 'cat r.sql | docker exec -i c sh -c \'/opt/mssql-tools18/bin/sqlcmd -S localhost -U ro -P "$PW" -C\''),
+    ("deny", B, 'cat u.sql | ssh jump "sqlcmd -S PROD-SQL01"'),
+    ("allow", B, 'cat u.sql | ssh jump "sqlcmd -S DEV-SQL01"'),
+    ("deny", B, 'echo GO >> u.sql; cat u.sql | sqlcmd -S PROD-SQL01'),
+    ("deny", B, "printf '\\nGO\\n' | tee -a u.sql; cat u.sql | sqlcmd -S PROD-SQL01"),
+    ("allow", B, 'echo GO >> r.sql; cat r.sql | sqlcmd -S PROD-SQL01'),
+    ("allow", B, "echo 'SELECT 1' > n.sql; echo GO >> n.sql; cat n.sql | sqlcmd -S PROD-SQL01"),
+    ("allow", B, "echo 'SELECT 1' >> n.sql; cat n.sql | sqlcmd -S PROD-SQL01"),
+    ("deny", PS, "Add-Content u.sql 'GO'; gc u.sql -Raw | sqlcmd -S PROD-SQL01"),
+    ("allow", PS, "$notes = Get-Content notes.md -Raw; $p = @{ ServerInstance = 'PROD-SQL01'; Query = 'SELECT 1' }; Invoke-Sqlcmd @p; $notes"),
+    ("deny", PS, "$q = Get-Content u.sql -Raw; $p = @{ ServerInstance = 'PROD-SQL01'; Query = $q }; Invoke-Sqlcmd @p"),
+    ("deny", PS, "$q = Get-Content u.sql -Raw; $p = @{ ServerInstance = 'PROD-SQL01' }; $p.Query = $q; Invoke-Sqlcmd @p"),
+    ("deny", PS, "$p = @{ ServerInstance = 'PROD-SQL01'; Query = (Get-Content u.sql -Raw) }; Invoke-Sqlcmd @p"),
+]:
+    cases.append((_want, f"in a folder: {_cmd[:70]}", _tool, _cmd, None))
+    IN_WORK.add(len(cases))
+
 
 class HookCases(unittest.TestCase):
     """The rule cases. One test per case, so the count shows in the run summary."""
@@ -739,9 +944,9 @@ class HookCases(unittest.TestCase):
         self.assertEqual(p.stdout.strip(), b"")
 
 
-def _make_case(expected, tool, payload, reason_has):
+def _make_case(expected, tool, payload, reason_has, cwd):
     def test(self):
-        got, reason = run(tool, payload)
+        got, reason = run(tool, payload, cwd=cwd)
         self.assertEqual(got, expected, f"got {got}: {reason or '(no reason)'}")
         if reason_has is not None:
             self.assertIn(reason_has.lower(), reason.lower())
@@ -750,7 +955,7 @@ def _make_case(expected, tool, payload, reason_has):
 
 for _n, (_expected, _name, _tool, _payload, _reason_has) in enumerate(cases, 1):
     _slug = re.sub(r"[^a-z0-9]+", "_", _name.lower()).strip("_")[:60]
-    _test = _make_case(_expected, _tool, _payload, _reason_has)
+    _test = _make_case(_expected, _tool, _payload, _reason_has, WORK if _n in IN_WORK else T)
     _test.__doc__ = f"{_expected}: {_name}"
     setattr(HookCases, f"test_{_n:03d}_{_expected}_{_slug}", _test)
 
@@ -766,6 +971,13 @@ class Speed(unittest.TestCase):
         self.assertEqual(run("Bash", py(code))[0], "allow")
         self.assertEqual(run("Bash", "uv " + "-a b " * 5000 + f"run {TG}/del_prod.py")[0], "deny")
         self.assertLess(time.monotonic() - start, 5)
+
+    def test_many_files_without_i(self):
+        start = time.monotonic()
+        for command in (f"sqlcmd -S {P} -Q '" + "$(< " * 30000 + "'", f"sqlcmd -S {P} -Q " + "$(cat '" * 20000,
+                        "( " * 3000 + "cat r.sql" + " )" * 3000 + f" | sqlcmd -S {P}", "x.sh & " * 4000):
+            self.assertNotEqual(run("Bash", command, cwd=WORK)[0], "error")
+        self.assertLess(time.monotonic() - start, 10)
 
     def test_repeated_text(self):
         prod = f"\nsqlcmd -S {P} -E -Q \"{UPD}\""

@@ -41,6 +41,23 @@ to whatever the default is, so it counts as not the copy. The hook reads the `.s
 (`-i`, `-InputFile`, `-File`, `<`) and the `:r` files inside them. If it cannot read one, it blocks, unless the same
 command writes that file from text in the command. It follows `:connect` too.
 
+SQL can also reach those commands from a file in another way, and the hook reads that file too:
+
+- `-Q "$(cat q.sql)"`, `-Q "$(<q.sql)"`, and `-Query (Get-Content q.sql -Raw)`
+- `cat q.sql | sqlcmd`, also with `sed`, `head`, `tail`, `grep` or `awk` in between, and `docker exec -i ... sqlcmd`
+- a variable that the same command fills from a file: `q=$(cat q.sql); sqlcmd -Q "$q"`
+
+It works out `*.sql` and a file name in a variable (`for f in *.sql`) when the command says what they are. When it can't
+read one of these files, it blocks, unless every server is the copy. That happens with `for f in $(ls *.sql)`, with
+`foreach` over `Get-ChildItem`, and with a function that runs `cat "$1"`. Name each file with `-i` instead.
+
+## A shell script that runs sqlcmd
+
+`bash run.sh -i q.sql`, `./run.sh q.sql` and `./run.sh "UPDATE ..."` send what you give them to the server that the
+script names. When a script has `sqlcmd` in it, the hook checks the `.sql` files and the text that the command gives
+it. The servers are each `-S` in the script and the `-S` that the command gives the script. A server in a variable (`-S "$SERVER"`) counts as not the copy. To write to the copy through a script,
+write the name of the copy in the script.
+
 ## Code that opens its own connection
 
 It also checks PowerShell and Python code that connects through a driver: `System.Data.SqlClient`,
@@ -69,6 +86,10 @@ a file (`cat x.py`, `git diff x.py`) doesn't make it read the file. It looks for
 ## What it does not look at
 
 - `bcp in`, and anything else that is not on the lists above. The login is the lock.
+- The SQL that is inside a shell script, a batch file or a `.ps1` that runs `sqlcmd`, or a `.sql` file that the script
+  names itself. The hook checks only what the command gives to a shell script, and skips a file that it can't read.
+- SQL from a program that is not in the lists above, such as `python make_sql.py | sqlcmd` or `-Q "$(jq -r .sql x.json)"`.
+- A file sent with `<` to a `sqlcmd` inside quotes: `docker exec -i c bash -c "sqlcmd ..." < q.sql`.
 - A command that takes the hook more than 10 seconds to check. Claude Code then runs it.
 - `create_engine()` with a URL that never says `mssql`, such as one that comes from the environment.
 - A copy's connection string that is the default value of a parameter, when the caller passes a different one:
@@ -93,6 +114,9 @@ a file (`cat x.py`, `git diff x.py`) doesn't make it read the file. It looks for
 Out of the box no server counts as the copy, so writes are blocked on every server. That is the safe default. When a
 write is blocked, the message tells Claude that only a person names the copy, and Claude should not edit the file or the
 setting itself. You name it, one of two ways, and the project file wins.
+
+Write the name the way your commands write it. `DEV-SQL01` does not cover `DEV-SQL01.corp.example.com`, so list the full
+name too when your scripts use it. The port and `tcp:` don't matter.
 
 **1. A project file (recommended, it can be committed).** Create `.claude/sqlserver-write-guard.json` in the
 project directory:
