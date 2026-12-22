@@ -109,6 +109,20 @@ NOT_ON_PROD = [
      r"[a-z]+-Dba\w+", "a dbatools command that changes things"),
 ]
 FLAGS = re.IGNORECASE | re.MULTILINE
+# INTO writes to a table only after one of these words. Without one, "into a cell" in a
+# comment or a message is English. It's a separate search, not one pattern that runs from
+# SELECT to INTO, because that takes over 10 seconds on a long script, and then the hook
+# fails open. There's no \b in front, because "\nSELECT" in Python source has an n there.
+# Select-Object and Write-Output are PowerShell. OUTPUT ... INTO writes too.
+WRITES_INTO = re.compile(r"SELECT(?!\w|-(?:Object|String|Xml|Dba\w+)\b)|(?:INSERT|MERGE)(?![\w(])"
+                         r"|(?<!-)OUTPUT(?![\w:).,;])", re.IGNORECASE)
+# Whitespace the way source code spells it: \n in Python, `n in PowerShell. "\nUPDATE" has an n
+# before the U, so \bUPDATE misses it, and "UPDATE\ndbo.t" has no space for \s to find.
+ESCAPED_SPACE = re.compile(r"\\(?:[nrtvf]|x(?:0[9a-dA-D]|20)|u00(?:0[9a-dA-D]|20))|`(?:[nrtvf]|u\{(?:0*[9a-dA-D]|0*20)\})")
+SQL_WORD = re.compile(r"(?:SHUTDOWN|KILL|RECONFIGURE|DBCC|BACKUP|RESTORE|GRANT|REVOKE|DENY|CREATE|ALTER|DROP|INSERT"
+                      r"|UPDATE|DELETE|MERGE|TRUNCATE|INTO|sp_\w+|xp_\w+)\b", re.IGNORECASE)
+# C:\x, .\x, or a backslash that starts no escape: db\update.
+PATH_PART = re.compile(r"[:.][\\/]|\\(?![nrtvf]|x\d|u00)\w")
 
 SENDS_SQL = re.compile(r"\b(?:sqlcmd|osql|Invoke-Sqlcmd2?|[a-z]+-Dba\w+)\b", re.IGNORECASE)
 SQLCMD_TOOL = re.compile(r"^(?:sqlcmd|osql)(?:\.exe)?$", re.IGNORECASE)
@@ -838,6 +852,26 @@ def read_sql(path, bases, written):
     deny(f"it couldn't read {path} to check it")
 
 
+def spaced(text):
+    # The text with a space for each \n, \t or `n. In a path (C:\db-update\run.ps1) the \r is
+    # no escape, so there it only counts right before a SQL word.
+    def swap(m):
+        if not SQL_WORD.match(text, m.end()):
+            word = re.split(r"[\s'\";,=()]", text[max(0, m.start() - 200):m.start()])[-1]
+            if PATH_PART.search(word):
+                return m.group(0)
+        return " "
+    return ESCAPED_SPACE.sub(swap, text)
+
+
+def found_in(pattern, what, texts):
+    # texts is the command with its .sql files, then each script it runs, each as written and
+    # spaced(). INTO needs its SELECT in the same one: a query in the command says nothing
+    # about a script's comments.
+    return any(re.search(pattern, t, FLAGS) and (what != "SELECT INTO" or WRITES_INTO.search(t))
+               for t in texts)
+
+
 def main():
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
@@ -846,6 +880,7 @@ def main():
 
     tool = data.get("tool_name") or ""
     tool_input = data.get("tool_input") or {}
+    script_sql = []
 
     if tool.startswith("mcp__"):
         sql = "\n".join(str(tool_input[k]) for k in MCP_SQL_FIELDS if tool_input.get(k))
@@ -875,7 +910,7 @@ def main():
         sql = without_local_to_sql(command) if inline_driver else command
         for text in scripts:
             calls += driver_calls(text)
-            sql += "\n" + without_local_to_sql(text)
+            script_sql.append(without_local_to_sql(text))
         bases = list(dict.fromkeys(found["bases"] + [cwd]))
         todo, seen = list(found["files"]), set()
         todo += [(m.group(1), bases) for m in INCLUDE.finditer(command)]
@@ -890,8 +925,12 @@ def main():
             # sqlcmd's :r pulls in another file.
             todo += [(m.group(1), bases) for m in INCLUDE.finditer(text)]
 
+    texts = [sql] + script_sql
+    sql = "\n".join(texts)
+    # Both forms are checked, so spaced() can only block more.
+    texts += [s for s in map(spaced, texts) if s not in texts]
     for pattern, what in NEVER:
-        if re.search(pattern, sql, FLAGS):
+        if found_in(pattern, what, texts):
             deny(f"{what} is never allowed")
 
     global COPY_NOTE
@@ -907,7 +946,7 @@ def main():
 
     if not on_copy:
         for pattern, what in NOT_ON_PROD:
-            if re.search(pattern, sql, FLAGS):
+            if found_in(pattern, what, texts):
                 if not COPY_SERVERS:
                     deny(f"{what} is blocked on every server, because no copy server is named{COPY_NOTE}. "
                          "Only a person names the copy. The sqlserver-write-guard README says how. "

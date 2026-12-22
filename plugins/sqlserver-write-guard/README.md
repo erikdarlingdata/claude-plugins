@@ -63,6 +63,8 @@ a file (`cat x.py`, `git diff x.py`) doesn't make it read the file. It looks for
   counts once, where `create_engine()` makes it.
 - A connection whose string comes from the environment, a file, the command line, an import, or a name the code never
   sets counts as not the copy, even when the code also has a copy's connection string.
+- `\n` and `\t` in source code count as whitespace, and so does `` `n `` in PowerShell. In a file path they don't, unless
+  a word such as `UPDATE` comes right after.
 
 ## What it does not look at
 
@@ -83,6 +85,8 @@ a file (`cat x.py`, `git diff x.py`) doesn't make it read the file. It looks for
 - It does not strip strings or comments first. A comment that says `DROP` gets blocked, and so does
   `LIKE N'%UPDATE dbo.Users%'`. Stripping is how you get fooled by quotes. Rewrite the search
   (`LIKE N'%UPDATE%dbo.Users%'` gets through) or run that one yourself.
+  The word `into` is the exception. It counts only when the same command or script also has `SELECT`, `INSERT`,
+  `MERGE` or `OUTPUT` in it, so a script whose comment says "into a cell" runs.
 
 ## Name the copy
 
