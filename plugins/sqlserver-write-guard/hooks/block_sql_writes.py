@@ -221,6 +221,7 @@ READERS = ("cat", "type", "gc", "get-content")
 FILTERS = READERS + ("head", "tail", "sed", "awk", "grep", "tr", "iconv", "envsubst")
 _ARGS = r"""(?P<{}>(?:'[^'\n]{{0,500}}'|"[^"\n]{{0,500}}"|[^()`|;&'"])*)"""
 # Only Get-Content can follow a bare parenthesis: (type = 'U') is a column.
+SEARCHES = FILTERS + ("rg", "egrep", "fgrep", "ag", "ack", "findstr", "select-string", "sls")
 SUBSTITUTED = re.compile(r"(?:\$\(|`)[ \t]*(?:(?P<reader>" + "|".join(FILTERS) + r")\s|<(?!<))" + _ARGS.format("args")
                          + r"|\([ \t]*(?:gc|get-content)\s" + _ARGS.format("ps_args")
                          + r"|ReadAllText\s*\(\s*(?P<path>'[^']+'|\"[^\"]+\"|\$\w+)", re.IGNORECASE)
@@ -535,7 +536,13 @@ def script_inputs(code, given):
     # The .sql files, and the text, that a script can send from what it was given.
     names, texts, output = [], [], False
     calls = "\n".join(line for line in re.sub(r"\\\n", " ", code).split("\n") if SENDS_SQL.search(line))
-    sends_text = re.search(r"\$\{?[@*1-9]|-[Qq]\s*[\"']?\$", calls)
+    # Can any sqlcmd line in the script take input at all?
+    if not re.search(r"\$\{?[@*1-9]|(?<!\S)-i|<|(?<!\|)\|(?!\|)[^|]*sqlcmd|-[Qq]\s*[\"']?\$", calls):
+        return names, texts
+    sends_all = "shift" in code or re.search(r"\$\{?[@*]", calls)
+    copies = {}
+    for name, number in re.findall(r"(?m)^[ \t]*(?:local[ \t]+)?(\w+)=[\"']?\$\{?(\d+)\b", code):
+        copies.setdefault(int(number), []).append(name)
     for number, w in enumerate(given, 1):
         if output or w in ("-o", "--out", "--output", "--output-file"):
             output = not output
@@ -546,6 +553,10 @@ def script_inputs(code, given):
         if uses and all(uses):
             continue  # the script writes this file
         names += [n for n in re.split(r"[=,]", re.sub(r"^(?:<|-i)", "", w)) if n.lower().endswith(".sql")]
+        # Text counts as SQL only when this argument, or a variable set from it, reaches sqlcmd as SQL.
+        arg = r"\$\{?(?:" + "|".join([str(number)] + copies.get(number, [])) + r")(?!\w)"
+        sends_text = sends_all or re.search(QUERY_FLAG + r"[^\"\n]*" + arg, calls) or re.search(
+            r"(?:echo|printf)\b[^|\n]*" + arg + r"[^|\n]*\|[^|\n]*sqlcmd|<<<\s*[\"']?" + arg, calls)
         if sends_text and re.search(r"\s", w):
             texts.append(w)
     return names, texts
@@ -569,6 +580,23 @@ def analyze(command, shell, base, found, depth=0):
         bodies.append(body)
         literal = m.group(2) or not expands(body, "bash")
         return "<<__HEREDOC_OK__" if literal else "<<__HEREDOC_EXPANDS__"
+
+    def note_written(word, appends):
+        name = dequote(word, shell)
+        for path in {resolve(n, base) for n in [name] + expand_names([name], values, base)}:
+            # Adding to a file keeps what is in it, so that file still gets read.
+            if not (appends and os.path.isfile(path)):
+                found["written"].add(path)
+
+    def splatted(part):
+        # The text of the hashtable behind each @p, or None when it isn't in the command.
+        out = []
+        for name in re.findall(r"(?<!\S)@(\w+)", part):
+            table = re.findall(r"(?i)\$" + name + r"\s*=\s*@\{[^}]*\}|\$" + name + r"[.\[][^\n;]*", text)
+            if not table:
+                return None
+            out += table
+        return "\n".join(out)
 
     bodies, lines, rest = [], [], command.split("\n")
     while rest:
@@ -595,7 +623,7 @@ def analyze(command, shell, base, found, depth=0):
         if first in CD:
             args = [w for w in words[1:] if not w.startswith("-")]
             if args:
-                base = resolve(dequote(args[0], shell), base)
+                base = resolve(expand_names([dequote(args[0], shell)], values, base)[0], base)
             prev_prints, piped = False, []
             if groups and groups[-1][0] == ")" and part.count(")") > part.count("("):
                 base = groups.pop()[1]
@@ -604,10 +632,12 @@ def analyze(command, shell, base, found, depth=0):
         came_in = piped if sep == "|" else []
         came_text = prev_part if sep == "|" else ""
         prev_part = part
-        loop = re.match(r"for\s+(\w+)\s+in\s+(.*)", part, re.DOTALL)
+        loop = (re.match(r"(?:(?:do|then|else)\s+)?for\s+(\w+)\s+in\s+(.*)", part, re.DOTALL)
+                or re.match(r"(?i)foreach\s*\(\s*\$(\w+)\s+in\s+([^()]*)\)", part))
         if loop:
+            items = loop.group(2).replace(",", " ") if shell == "ps" else loop.group(2)
             values.setdefault(loop.group(1).lower(), []).extend(expand_names(
-                [dequote(w, shell) for w in split_words(loop.group(2), shell)], values, base))
+                [dequote(w, shell) for w in split_words(items, shell)], values, base))
         # Every file whose text this part sends on: cat q.sql, "$(cat q.sql)" and "$q".
         reads = []
         run = [w for w in words if w not in KEYWORDS]
@@ -628,10 +658,12 @@ def analyze(command, shell, base, found, depth=0):
             for before, names, whole in substituted(inner_text, shell):
                 if not NOT_SQL_FLAG.search(before):
                     reads.append((names, [base, origin], whole and not re.search(r"\w=[\"']?$", before)))
-            splat = shell == "ps" and re.search(r"(?<!\S)@\w+", part)
+            splat = splatted(part) if shell == "ps" else ""
             for name, files in variables.items():
                 used = r"(?i:[$@]\{?" + name + r"\b)"
-                if splat or re.search(used, inner_text):
+                # Query = (gc q.sql) in the hashtable is a variable named query here.
+                if splat is None or re.search(used, inner_text) or (
+                        splat and re.search(used + r"|(?i:(?<![\w$])" + name + r"\s*=)", splat)):
                     sent = re.search(QUERY_FLAG + used, part) or first in PRINTS
                     reads += [(names, where, bool(whole and sent)) for names, where, whole in files]
         reads = [(expand_names(names, values, base), where, whole) for names, where, whole in reads]
@@ -647,6 +679,8 @@ def analyze(command, shell, base, found, depth=0):
 
         # Does this part write a file, from text that's right here in the command?
         targets, skip = [], set()
+        appends = (any(re.match(r"[0-9&]?>>", w) for w in words) or first in ("add-content", "ac")
+                   or (first in ("tee", "tee-object") and any(w.lower() in ("-a", "--append", "-append") for w in words)))
         for j, w in enumerate(words):
             m = re.match(r"^[0-9&]?>>?(.*)$", w)
             if m and not m.group(1).startswith("&"):
@@ -671,11 +705,11 @@ def analyze(command, shell, base, found, depth=0):
             if fed or prints:
                 for w in words[1:]:
                     if not w.startswith("-"):
-                        found["written"].add(resolve(dequote(w, shell), base))
+                        note_written(w, appends)
             prints = fed or prints
         if prints:
             for target in targets:
-                found["written"].add(resolve(dequote(target, shell), base))
+                note_written(target, appends)
         prev_prints = prints
 
         tool = next((j for j, w in enumerate(words)
@@ -686,6 +720,8 @@ def analyze(command, shell, base, found, depth=0):
             if (depth < 3 and w[0] in "\"'" and re.search(r"\s", inner)
                     and (SENDS_SQL.search(inner) or (first in SHELLS and re.search(r"\.(?:sh|bash)\b", inner)))):
                 analyze(inner, inner_shell, base, found, depth + 1)
+                if first in SHELLS or first in ("docker", "kubectl", "podman", "ssh", "sudo"):
+                    found["sources"] += [(names, where, False) for names, where, _ in came_in]
         if inner_shell != shell or first in SHELLS:
             for body in bodies:
                 if depth < 3 and SENDS_SQL.search(body):
@@ -719,9 +755,9 @@ def analyze(command, shell, base, found, depth=0):
         reads_stdin = not any(re.match(r"-[Qqi]|--(?:query|input-file|initial-query)|(?i:-query|-inputfile)", w)
                               and not (w == "-i" and after[k + 1:k + 2] in (["/dev/stdin"], ["-"]))
                               for k, w in enumerate(after))
-        # In grep sqlcmd q.sql, sqlcmd is only a word.
+        # In grep sqlcmd q.sql and cat q.sql | rg sqlcmd, sqlcmd is only a word.
         found["sources"] += reads[1:] if run and program(run[0], shell) in FILTERS else reads
-        if reads_stdin or re.search(QUERY_FLAG + r"\$_", part):
+        if not (run and program(run[0], shell) in SEARCHES) and (reads_stdin or re.search(QUERY_FLAG + r"\$_", part)):
             strict = SQLCMD_TOOL.match(program(words[tool], shell)) or not reads_stdin
             found["sources"] += [(names, where, bool(whole and strict)) for names, where, whole in came_in]
 

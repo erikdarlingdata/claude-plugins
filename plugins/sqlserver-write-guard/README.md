@@ -48,7 +48,8 @@ SQL can also reach those commands from a file in another way, and the hook reads
 - a variable that the same command fills from a file: `q=$(cat q.sql); sqlcmd -Q "$q"`
 
 It works out `*.sql` and a file name in a variable (`for f in *.sql`) when the command says what they are. When it can't
-read one of these files, it blocks, unless every server is the copy.
+read one of these files, it blocks, unless every server is the copy. That happens with `for f in $(ls *.sql)`, with
+`foreach` over `Get-ChildItem`, and with a function that runs `cat "$1"`. Name each file with `-i` instead.
 
 ## A shell script that runs sqlcmd
 
@@ -88,6 +89,7 @@ a file (`cat x.py`, `git diff x.py`) doesn't make it read the file. It looks for
 - The SQL that is inside a shell script, a batch file or a `.ps1` that runs `sqlcmd`, or a `.sql` file that the script
   names itself. The hook checks only what the command gives to a shell script, and skips a file that it can't read.
 - SQL from a program that is not in the lists above, such as `python make_sql.py | sqlcmd` or `-Q "$(jq -r .sql x.json)"`.
+- A file sent with `<` to a `sqlcmd` inside quotes: `docker exec -i c bash -c "sqlcmd ..." < q.sql`.
 - A command that takes the hook more than 10 seconds to check. Claude Code then runs it.
 - `create_engine()` with a URL that never says `mssql`, such as one that comes from the environment.
 - A copy's connection string that is the default value of a parameter, when the caller passes a different one:
