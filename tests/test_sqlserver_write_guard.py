@@ -568,9 +568,35 @@ cases += [("deny", f"pre-merge review: {name}", B, py(f"import os, pyodbc\n{code
      f"u = URL.create('mssql+pyodbc', host='{C}').set(host='{P}')\ne = create_engine(u)\n{BEGIN}"),
     (".set(host=copy) next to an unknown engine", f"u = URL.create('mssql+pyodbc', host='{C}')\n"
      f"a = create_engine(u.set(host='{C}'))\ne = create_engine(prod())\n{BEGIN}"),
+    ("pymssql server=copy if test else prod", f"c = pymssql.connect(server='{C}' if test else '{P}', user='u')\nc.execute('{UPD}')"),
+    ("URL.create host=copy if test else prod",
+     f"e = create_engine(URL.create('mssql+pyodbc', host='{C}' if test else '{P}'))\n{BEGIN}"),
+    ("pymssql server=copy.replace()", f"c = pymssql.connect(server='{C}'.replace('DEV', 'PROD'))\nc.execute('{UPD}')"),
+    ("unused copy string, an import, def connect()", f"from config import PROD\nDEV = {CS}\n"
+     f"def connect(): return pyodbc.connect(PROD)\nconnect().execute('{UPD}')"),
+    ("unused copy string, an import in parentheses", f"from config import (\n    PROD,\n)\nDEV = {CS}\n"
+     f"def connect(): return pyodbc.connect(PROD)\nconnect().execute('{UPD}')"),
+    ("an engine from a function, next to the copy's",
+     ENGINE % C + f"r = e.connect()\np = prod_engine()\nc = p.connect()\nc.execute('{UPD}')"),
     ("pymssql **kwargs", f"c = pymssql.connect(server='{C}', **cfg)\nc.execute('{UPD}')"),
 )]
 cases += [("allow", f"pre-merge review: {name}", B, py(f"import os, pyodbc\n{code}"), None) for name, code in (
+    ("an engine from get_engine()", f"def get_engine():\n    return create_engine('mssql+pyodbc://{C}/db')\n"
+     f"engine = get_engine()\nwith engine.connect() as c: c.execute(text('{UPD}'))"),
+    ("create_engine().connect()", f"c = create_engine('mssql+pyodbc://{C}/db').connect()\nc.execute(text('{UPD}'))"),
+    ("self.engine", f"class A:\n    def __init__(self):\n        self.engine = create_engine('mssql+pyodbc://{C}/db')\n"
+     f"    def go(self):\n        with self.engine.connect() as c: c.execute(text('{UPD}'))"),
+    ("def run(engine)", f"def run(engine):\n    with engine.connect() as c: c.execute(text('{UPD}'))\n"
+     f"run(create_engine('mssql+pyodbc://{C}/db'))"),
+    ("two functions that take the engine", f"def a(engine):\n    with engine.connect() as c: c.execute(text('{UPD}'))\n"
+     f"def b(engine):\n    with engine.connect() as c: c.execute(text('{UPD}'))\n"
+     f"engine = create_engine('mssql+pyodbc://{C}/db')\na(engine); b(engine)"),
+    ("assert on the variable", READ_WRITE % "assert cs"),
+    ("quote_plus() of the password", "pw = os.environ['PW']\n"
+     f"e = create_engine(f'mssql+pyodbc://u:{{quote_plus(pw)}}@{C}/db')\n{BEGIN}"),
+    ("read prod, to_sql in with sqlite3.connect()", ENGINE % P + "df = pd.read_sql('SELECT 1', e)\n"
+     "with sqlite3.connect('o.db') as con:\n    df.to_sql('t', con)\nwith closing(sqlite3.connect('p.db')) as con:\n    df.to_sql('t', con)"),
+    ("read prod, to_sql into an f-string SQLite engine", ENGINE % P + "o = create_engine(f'sqlite:///{p}')\ndf.to_sql('t', o)"),
     ("a comment names the variable", READ_WRITE % "# cs is the copy"),
     ("an f-string prints the variable", READ_WRITE % "print(f'{cs}')"),
     ("creator= on a later line", f"{ODBC_COPY}e = create_engine(\n    'mssql+pyodbc://',\n"
@@ -589,6 +615,8 @@ cases += [
     ("deny", "to_sql, the SQLite variable is set again", B,
      py(ENGINE % P + "l = sqlite3.connect('o.db')\nl = e\ndf.to_sql('t', l)"), "bulk write"),
 ]
+cases += [("deny", f"a URL as an argument: {c[:26]}", B, c, "UPDATE") for c in (
+    f'python run_sql.py --url mssql+pyodbc://{P}/db --sql "{UPD}"', f'python run_sql.py mssql+pyodbc://{P}/db "{UPD}"')]
 cases += [("deny", "Set-Location, then a script that UPDATEs on prod", PS, "Set-Location -Path sub; .\\only.ps1", "UPDATE")
           ] if os.name == "nt" else []
 cases += [("allow", "a script in another folder that reads prod", B, f"cd {TG} && python read_prod.py", None)]
@@ -707,6 +735,7 @@ class Speed(unittest.TestCase):
             "Server=a' if": "Server=a' if " * 8000 + code,
             "connect(": "pymssql.connect(server='x', (" * 4000 + code,
             "create_engine(": "e = create_engine(creator=x, " * 2000 + code,
+            "to_sql('t', l)": py("import pyodbc, sqlite3\nl = sqlite3.connect('x')\n" + "df.to_sql('t', l)\n" * 8000) + code,
             "to_sql(": "df.to_sql('t', l, " * 4000 + code,
         }.items():
             with self.subTest(name):

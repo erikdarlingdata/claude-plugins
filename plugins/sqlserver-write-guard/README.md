@@ -61,8 +61,8 @@ a file (`cat x.py`, `git diff x.py`) doesn't make it read the file. It looks for
   beyond the connection strings it can find, such as one whose string comes from a file. Connections that use the same
   variable count once, when the code sets that variable once and otherwise only passes it on. A SQLAlchemy engine
   counts once, where `create_engine()` makes it.
-- A connection whose string comes straight from the environment, a file or the command line counts as not the copy,
-  even when the code also has a copy's connection string.
+- A connection whose string comes from the environment, a file, the command line, an import, or a name the code never
+  sets counts as not the copy, even when the code also has a copy's connection string.
 
 ## What it does not look at
 
@@ -71,8 +71,8 @@ a file (`cat x.py`, `git diff x.py`) doesn't make it read the file. It looks for
 - `create_engine()` with a URL that never says `mssql`, such as one that comes from the environment.
 - A copy's connection string that is the default value of a parameter, when the caller passes a different one:
   `def run(cs='Server=DEV-SQL01')`, `param($cs = 'Server=DEV-SQL01')`, or `default=` in argparse.
-- Which string goes with which connection. The hook counts them. A copy's string that the code never uses can stand in
-  for a connection whose string comes from somewhere else, such as a function in another module.
+- Which string goes with which connection. The hook counts them, and leaves out a string in a comment or in a variable
+  the code never uses again.
 - A script file it can't read when the command runs it, such as one the command itself creates first.
 - Code in other languages, such as a Node script that uses `mssql`.
 - A module that a script imports or dot-sources. When the driver code is only in `db.py` and the script runs
