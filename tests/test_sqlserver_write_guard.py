@@ -695,19 +695,22 @@ misses = [
 ]
 
 
-def hook_env(project=PROJECT, option=None):
+def hook_env(project=PROJECT, option=None, scripts=None):
     """The environment Claude Code gives the hook, with the two inputs we control."""
     env = dict(os.environ)
     env.pop("CLAUDE_PROJECT_DIR", None)
     env.pop("CLAUDE_PLUGIN_OPTION_COPY_SERVERS", None)
+    env.pop("CLAUDE_PLUGIN_OPTION_COPY_SCRIPTS", None)
     if project is not None:
         env["CLAUDE_PROJECT_DIR"] = project
     if option is not None:
         env["CLAUDE_PLUGIN_OPTION_COPY_SERVERS"] = option
+    if scripts is not None:
+        env["CLAUDE_PLUGIN_OPTION_COPY_SCRIPTS"] = scripts
     return env
 
 
-def run(tool, payload, project=PROJECT, option=None, proc_cwd=None, cwd=T):
+def run(tool, payload, project=PROJECT, option=None, proc_cwd=None, cwd=T, scripts=None):
     """Run the hook. Returns (decision, reason): allow, deny, or error."""
     if isinstance(payload, dict):
         data = {"tool_name": tool, "tool_input": payload, "cwd": cwd}
@@ -718,7 +721,7 @@ def run(tool, payload, project=PROJECT, option=None, proc_cwd=None, cwd=T):
         input=json.dumps(data).encode("utf-8"),
         capture_output=True,
         timeout=30,
-        env=hook_env(project, option),
+        env=hook_env(project, option, scripts),
         cwd=proc_cwd,
     )
     return decode(p)
@@ -777,6 +780,22 @@ cases += [
     ("allow", "a script that only gets named", B, f"git add {T}/first_arg.sh {T}/drop.sql && cat {T}/first_arg.sh {T}/drop.sql", None),
     ("allow", "a script without sqlcmd", B, f"bash {T}/no_sql.sh {T}/drop.sql", None),
     ("allow", "a script with an output file", B, f"bash {T}/first_arg.sh {T}/read.sql work/new.sql", None),
+]
+
+# A note about sqlcmd isn't SQL, unless something in the command could run it.
+_NOTE = "caught now: sqlcmd -i. An UPDATE to the copy is DENY even with copy_servers set"
+cases += [
+    ("allow", "a note with printf", B, f"printf '%s\\n' \"{_NOTE}\" >> notes.md", None),
+    ("allow", "a note with echo", B, f"cd /x && echo '{_NOTE}' > \"$D/notes.txt\"; ls -la", None),
+    ("allow", "a note in a heredoc", B, f"cat >> notes.md <<'EOF'\n{_NOTE} `now`\nEOF\ngit commit -F notes.md", None),
+    ("deny", "a note to the terminal", B, f"echo '{_NOTE}'", None),
+    ("deny", "a script, not a note", B, f"echo '{_NOTE}' > x.sh", None),
+    ("deny", "a note, then sqlcmd reads it", B, f"echo 'UPDATE dbo.t SET x = 1' > n.txt; sqlcmd -S {P} -i n.txt", None),
+    ("deny", "a note that bash runs", B, f"echo 'sqlcmd -S {P} -Q \"UPDATE dbo.t SET x = 1\"' > n.txt; bash n.txt", None),
+    ("deny", "a note that a pipe also gets", B, f"echo '{_NOTE}' > n.txt | sqlcmd -S {P}", None),
+    ("deny", "a command inside a note", B, f'echo "$(sqlcmd -S {P} -Q \'UPDATE dbo.t SET x = 1\')" > n.txt', "UPDATE"),
+    ("deny", "a command inside a heredoc note", B, f'cat > n.md <<EOF\n$(sqlcmd -S {P} -Q "UPDATE dbo.t SET x = 1")\nEOF', "UPDATE"),
+    ("deny", "a real write, saved to a file", B, f'sqlcmd -S {P} -Q "UPDATE dbo.t SET x = 1" > n.txt', "UPDATE"),
 ]
 
 # The rest run in a folder with the scripts, u.sql (an UPDATE), schema.sql (a CREATE TABLE) and files that only read.
@@ -1039,6 +1058,67 @@ class CopyServerConfig(unittest.TestCase):
 
     def decide(self, server, project, option=None, statement=None, proc_cwd=None):
         return run(B, self.sql(server, statement), project=project, option=option, proc_cwd=proc_cwd)
+
+    def scripts(self):
+        """A folder with perflock, u.sql (an UPDATE), and scripts that get their server in different ways."""
+        d = self.project()
+        for name, text in {
+            "perflock": '#!/bin/bash\nexec "$@"\n', "u.sql": "UPDATE dbo.Users SET x = 1;\n", "r.sql": "SELECT 1;\n",
+            "drop.sql": "SHUTDOWN;\n", "connect.sql": f":connect {P}\nUPDATE dbo.Users SET x = 1;\n",
+            "env.sh": 'source ~/.config/x.env\nsqlcmd -S "$SERVER" "$@"\n',
+            "arg.sh": 'SERVER="$1"\nsqlcmd -S "$SERVER" -i "$2"\n', "first.sh": 'sqlcmd -S "$1" -i "$2"\n',
+            "none.sh": 'source ~/.config/x.env\nsqlcmd "$@"\n',
+            "both.sh": f'sqlcmd -S "$SERVER" -i "$1"\nsqlcmd -S {P} -i "$1"\n',
+        }.items():
+            with open(os.path.join(d, name), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        return d.replace("\\", "/")
+
+    def test_a_script_next_to_its_launcher(self):
+        d = self.scripts()
+        for cmd in ("perflock env.sh -i {d}/FILE", "perflock 3 env.sh -i {d}/FILE", "perflock bash env.sh -i {d}/FILE",
+                    "perflock first.sh x {d}/FILE > out.txt"):
+            cmd = "{d}/" + cmd
+            for file, want in (("u.sql", "deny"), ("r.sql", "allow")):
+                with self.subTest(cmd=cmd, file=file):
+                    self.assertEqual(run(B, cmd.format(d=d).replace("FILE", file))[0], want)
+        self.assertEqual(run(B, "./perflock env.sh -i u.sql", cwd=d)[0], "deny")
+
+    def test_copy_scripts(self):
+        d = self.scripts()
+        names = ["env.sh", "arg.sh", "first.sh", "none.sh", "both.sh"]
+        in_file = self.project(json.dumps({"copy_servers": [C], "copy_scripts": [f"{d}/{n}" for n in names]}))
+        for cmd, want in (
+            ("{d}/perflock env.sh -i {d}/u.sql", "allow"), ("bash {d}/env.sh -i {d}/u.sql", "allow"),
+            ("bash {d}/none.sh -i {d}/u.sql", "allow"), (f"bash {{d}}/env.sh -S {C} -i {{d}}/u.sql", "allow"),
+            ("bash {d}/env.sh -i {d}/drop.sql", "deny"), ("bash {d}/env.sh -i {d}/connect.sql", "deny"),
+            (f"SERVER={P} bash {{d}}/env.sh -i {{d}}/u.sql", "deny"),
+            (f"export SQLCMDSERVER={P}; bash {{d}}/none.sh -i {{d}}/u.sql", "deny"),
+            (f"bash {{d}}/env.sh -S {P} -i {{d}}/u.sql", "deny"), (f"bash {{d}}/none.sh --server {P} -i {{d}}/u.sql", "deny"),
+            (f"bash {{d}}/arg.sh {P} {{d}}/u.sql", "deny"), (f"bash {{d}}/first.sh {P} {{d}}/u.sql", "deny"),
+            ("bash {d}/both.sh {d}/u.sql", "deny"),
+            (f"bash {{d}}/env.sh -i {{d}}/u.sql && sqlcmd -S {P} -i {{d}}/u.sql", "deny"),
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(run(B, cmd.format(d=d), project=in_file)[0], want)
+        # Not listed, and a relative path, which starts from the project.
+        cmd = f"bash {d}/env.sh -i {d}/u.sql"
+        self.assertEqual(run(B, cmd)[0], "deny")
+        os.makedirs(os.path.join(d, ".claude"))
+        with open(os.path.join(d, ".claude", "sqlserver-write-guard.json"), "w", encoding="utf-8") as f:
+            f.write('{"copy_servers": [], "copy_scripts": ["env.sh"]}')
+        self.assertEqual(run(B, cmd, project=d)[0], "allow")
+
+    def test_copy_scripts_setting(self):
+        d, empty = self.scripts(), self.project()
+        cmd = f"bash {d}/env.sh -i {d}/u.sql"
+        self.assertEqual(run(B, cmd, project=empty, scripts=f"{d}/arg.sh, {d}/env.sh")[0], "allow")
+        self.assertEqual(run(B, cmd, project=empty, scripts="")[0], "deny")
+        got, reason = run(B, cmd, project=empty, scripts=f"{d}/env.sh,env.sh")
+        self.assertEqual(got, "deny")
+        self.assertIn("'env.sh', which is not the full path", reason)
+        # A project file wins, even when it lists no scripts.
+        self.assertEqual(run(B, cmd, scripts=f"{d}/env.sh")[0], "deny")
 
     def test_project_file_wins_over_the_plugin_setting(self):
         d = self.project('{"copy_servers": ["DEV-SQL01"]}')

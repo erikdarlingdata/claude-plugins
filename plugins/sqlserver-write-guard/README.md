@@ -55,8 +55,12 @@ read one of these files, it blocks, unless every server is the copy. That happen
 
 `bash run.sh -i q.sql`, `./run.sh q.sql` and `./run.sh "UPDATE ..."` send what you give them to the server that the
 script names. When a script has `sqlcmd` in it, the hook checks the `.sql` files and the text that the command gives
-it. The servers are each `-S` in the script and the `-S` that the command gives the script. A server in a variable (`-S "$SERVER"`) counts as not the copy. To write to the copy through a script,
-write the name of the copy in the script.
+it. The servers are each `-S` in the script and the `-S` that the command gives the script. A server in a variable
+(`-S "$SERVER"`) counts as not the copy. To write to the copy through a script, write the name of the copy in the
+script, or list the script in `copy_scripts` (see [Name the copy](#name-the-copy)).
+
+In `tools/perflock run.sh q.sql`, the hook looks for `run.sh` in the current folder, then next to `perflock`, then on
+the path.
 
 ## Code that opens its own connection
 
@@ -106,8 +110,11 @@ a file (`cat x.py`, `git diff x.py`) doesn't make it read the file. It looks for
 - It does not strip strings or comments first. A comment that says `DROP` gets blocked, and so does
   `LIKE N'%UPDATE dbo.Users%'`. Stripping is how you get fooled by quotes. Rewrite the search
   (`LIKE N'%UPDATE%dbo.Users%'` gets through) or run that one yourself.
-  The word `into` is the exception. It counts only when the same command or script also has `SELECT`, `INSERT`,
-  `MERGE` or `OUTPUT` in it, so a script whose comment says "into a cell" runs.
+  There are two exceptions:
+  - The word `into` counts only when the same command or script also has `SELECT`, `INSERT`, `MERGE` or `OUTPUT` in it,
+    so a script whose comment says "into a cell" runs.
+  - In Bash, text that `echo`, `printf` or `cat <<EOF` writes to a `.md` or `.txt` file isn't checked when nothing else
+    in the command could run it, so a note about `sqlcmd` gets through.
 
 ## Name the copy
 
@@ -146,6 +153,22 @@ invalid. So does a port (`DEV-SQL01,1433`). In the project file that entry is re
 is split on commas, it reads as the names `DEV-SQL01` and `1433`, and a name of only digits is refused as a port, since
 Windows allows no computer name of only digits. Writes are then blocked on every server, and the block message names
 the entry.
+
+### Scripts that only connect to the copy
+
+A script can take its server from a settings file, and the hook doesn't read that file because it often holds a
+password. Such a script is blocked for writes, even on the copy. If it only ever connects to the copy, list it:
+
+```json
+{ "copy_servers": ["DEV-SQL01"], "copy_scripts": ["tools/run_copy.sh", "~/harness/ab.sh"] }
+```
+
+A relative path starts from the project directory. The plugin setting `copy_scripts` takes full paths, separated by
+commas, and is used only when the project has no file.
+
+A listed script is still checked when its server is written out, comes from its arguments, or is set by the command
+(`SERVER=PROD-SQL01 ./run_copy.sh u.sql`). What is never allowed stays blocked. The hook can't tell when a settings
+file or a listed script changes, so only list one that Claude has no reason to edit.
 
 ## Python requirement
 

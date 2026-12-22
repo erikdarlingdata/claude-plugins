@@ -237,6 +237,11 @@ LAUNCHERS = KEYWORDS + ("bash", "sh", "zsh", "dash", "ksh", "source", ".", "env"
                         "nice", "sudo", "command", "perflock", "stdbuf", "caffeinate", "wsl", "xargs")
 
 
+RUNS_INSIDE = re.compile(r"\$\(|`|[<>]\(")
+CAN_RUN_NOTES = re.compile(r"\b(?:ba|z|da|k)?sh\b|\b(?:ssh|source|eval|exec|xargs|docker|podman|kubectl|wsl|pwsh|powershell|cmd)\b"
+                           r"|(?:^|[\s;&|(])\.\s|\.(?:sql|bash|py|ps1|bat|cmd)\b", re.IGNORECASE)
+
+
 def deny(reason):
     msg = (f"Blocked by block_sql_writes.py: {reason}. "
            "Don't try this a different way. Stop, and tell the human what you "
@@ -256,7 +261,9 @@ def host(server):
 
 PROJECT_FILE = os.path.join(".claude", "sqlserver-write-guard.json")
 COPY_SERVERS = []
+COPY_SCRIPTS = []
 COPY_NOTE = ""
+COPY = "(the server of a copy script)"  # compared with "is", so a command can't write it
 
 
 def bare_host_names(names, source):
@@ -271,6 +278,35 @@ def bare_host_names(names, source):
                         "names only, so every instance and port on a named host counts as the copy. "
                         "Name the host alone, such as DEV-SQL01)")
     return [n.strip() for n in names], ""
+
+
+def script_paths(names, source, base):
+    # The full path of each script in copy_scripts. base is the folder that a relative path starts from,
+    # or None when it has to be a full path. One bad entry makes the whole list invalid.
+    paths = []
+    for n in names:
+        if not (isinstance(n, str) and n.strip()) or (
+                base is None and not re.match(r"[~/]|[A-Za-z]:[\\/]", n.strip())):
+            return [], f" ({source} has {n!r}, which is not the full path of a script)"
+        paths.append(os.path.normcase(os.path.realpath(resolve(n.strip(), base or os.getcwd()))))
+    return paths, ""
+
+
+def load_copy_scripts():
+    # Which scripts only connect to the copy: copy_scripts, from the same place as copy_servers.
+    project = os.path.abspath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    path = os.path.join(project, PROJECT_FILE)
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                names = json.load(f).get("copy_scripts", [])
+            if not isinstance(names, list):
+                raise ValueError("copy_scripts is not a list")
+        except Exception as e:
+            return [], f" ({PROJECT_FILE} couldn't be read: {type(e).__name__}: {e})"
+        return script_paths(names, PROJECT_FILE, project)
+    raw = os.environ.get("CLAUDE_PLUGIN_OPTION_COPY_SCRIPTS") or ""
+    return script_paths([n for n in raw.split(",") if n.strip()], "the copy_scripts plugin setting", None)
 
 
 def load_copy_servers():
@@ -511,13 +547,17 @@ def expand_names(names, values, base):
 
 def shell_script(words, shell, base):
     # (its path, its text, where its arguments start) when these words run a shell script.
+    beside = None  # tools/perflock run.sh can mean the run.sh that is next to perflock
     for j, w in enumerate(words):
         name = dequote(w, shell)
         if re.sub(r"\.exe$", "", program(w, shell)) in LAUNCHERS or re.match(r"-|\w+=|[\d.]+[smhd]?$", name):
+            if re.match(r"[^-=]*[\\/]", name):
+                beside = os.path.dirname(resolve(name, base))
             continue
         path = resolve(name, base)
         if not os.path.isfile(path) and not re.search(r"[\\/]", name):
-            path = shutil.which(name) or path
+            near = os.path.join(beside, name) if beside else ""
+            path = near if os.path.isfile(near) else shutil.which(name) or path
         try:
             if not os.path.isfile(path):
                 return None
@@ -530,6 +570,21 @@ def shell_script(words, shell, base):
         code = re.sub(r"(?m)^[ \t]*#.*$", "", raw.decode("utf-8", errors="replace").replace("\r\n", "\n"))
         return path, code, j + 1
     return None
+
+
+def copy_script_calls(calls, code, command):
+    # The calls of a script that a person listed in copy_scripts: a server that the script gets from its
+    # own settings is the copy. One that is written out, or that the command can choose, is still checked.
+    def chosen(server):
+        for name in re.findall(r"\$\{?(\w+)", server):
+            if name.isdigit() or re.search(r"\b" + name + r"=", command) or re.search(
+                    r"\b" + name + r"=[^\n;]*\$\{?(?:[\d@*]|OPTARG)", code):
+                return True
+        return False
+
+    if re.search(r"\bSQLCMDSERVER=", command):
+        return calls or [[]]
+    return [[COPY if "$" in s and not chosen(s) else s for s in servers] or [COPY] for servers in calls or [[]]]
 
 
 def script_inputs(code, given):
@@ -745,8 +800,11 @@ def analyze(command, shell, base, found, depth=0):
                     analyze(code, "bash", base, inner, depth + 1)
                     # sqlcmd "$@" in the script gets the -S that the script was given.
                     named = [dequote(v, shell) for j in range(start, len(call))
-                             for v in take_value(call, j, "-S", "sqlcmd")[:1] if v]
-                    found["calls"] += [c + named for c in inner["calls"]] or [[]]
+                             for flag in SERVER_FLAGS["sqlcmd"] for v in take_value(call, j, flag, "sqlcmd")[:1] if v]
+                    calls = inner["calls"]
+                    if os.path.normcase(os.path.realpath(path)) in COPY_SCRIPTS:
+                        calls = copy_script_calls(calls, code, command)
+                    found["calls"] += [c + named for c in calls] or [[]]
                     found["handed"].append("\n".join(texts))
                     found["sources"] += [(expand_names(names, values, base), [base, os.path.dirname(path)], False)] + piped
             continue
@@ -1035,6 +1093,40 @@ def driver_calls(text):
     return calls + extra or [[]]
 
 
+def only_writes_notes(command):
+    # True when each mention of sqlcmd is text that echo, printf or cat <<EOF puts in a .md or .txt file,
+    # and the rest of the command runs nothing that could send it.
+    bodies, lines, rest = [], [], command.split("\n")
+
+    def heredoc(m):
+        body = []
+        while rest:
+            line = rest.pop(0)
+            if (line.lstrip("\t") if m.group(1) else line).rstrip("\r") == m.group(3):
+                break
+            body.append(line)
+        bodies.append("\n".join(body))
+        return f"<<__BODY_{len(bodies) - 1}_{'OK' if m.group(2) or not RUNS_INSIDE.search(bodies[-1]) else 'RUNS'}__"
+
+    while rest:
+        lines.append(HEREDOC.sub(heredoc, rest.pop(0)))
+    parts, other, notes = split_commands("\n".join(lines), "bash"), "", 0
+    for k, (_, part) in enumerate(parts):
+        words = split_words(part, "bash")
+        targets = [dequote(re.sub(r"^\d?>>?", "", w) or words[j + 1], "bash") for j, w in enumerate(words)
+                   if re.match(r"\d?>>?(?!&)", w) and (j + 1 < len(words) or not re.match(r"\d?>>?$", w))]
+        # What is in single quotes, or has a backslash before it, doesn't run.
+        live = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.",
+                      lambda m: re.sub(r"\\.", "", m.group(0)) if m.group(0)[0] == '"' else "", part, flags=re.DOTALL)
+        piped = parts[k + 1:k + 2] and parts[k + 1][0] == "|"
+        if (words[0] in ("echo", "printf", "cat") and targets and not piped and "_RUNS__" not in part
+                and all(re.search(r"\.(?:md|txt)$|^/dev/null$", t) for t in targets) and not RUNS_INSIDE.search(live)):
+            notes += 1
+        else:
+            other += "\n" + part + "\n".join(bodies[int(n)] for n in re.findall(r"<<__BODY_(\d+)_", part))
+    return bool(notes) and not (SENDS_SQL.search(other) or uses_driver(other) or CAN_RUN_NOTES.search(other))
+
+
 def script_texts(command, base):
     # The code of each .ps1 or .py file the command names, when that code uses
     # a driver. It looks in every folder the command changes to. A file it can't
@@ -1142,6 +1234,8 @@ def main():
     except Exception:
         sys.exit(0)
 
+    global COPY_NOTE
+    COPY_SCRIPTS[:], script_note = load_copy_scripts()
     unread = []
     tool = data.get("tool_name") or ""
     tool_input = data.get("tool_input") or {}
@@ -1155,6 +1249,8 @@ def main():
         calls = [servers]
     else:
         command = tool_input.get("command") or ""
+        if tool != "PowerShell" and SENDS_SQL.search(command) and only_writes_notes(command):
+            sys.exit(0)
         cwd = resolve(data.get("cwd") or os.getcwd(), os.getcwd())
         inline_driver = uses_driver(command)
         scripts = script_texts(command, cwd)
@@ -1210,15 +1306,15 @@ def main():
         if found_in(pattern, what, texts):
             deny(f"{what} is never allowed")
 
-    global COPY_NOTE
     names, COPY_NOTE = load_copy_servers()
+    COPY_NOTE = COPY_NOTE or script_note
     COPY_SERVERS[:] = [host(n) for n in names]
 
     # sqlcmd's :CONNECT switches servers mid-script, so count those too.
     switched = [m.group(1).strip("\"'") for m in CONNECT.finditer(sql)]
 
     # No server named means we don't know where it's going. Assume prod.
-    on_copy = (all(servers and all(host(s) in COPY_SERVERS for s in servers) for servers in calls)
+    on_copy = (all(servers and all(s is COPY or host(s) in COPY_SERVERS for s in servers) for servers in calls)
                and all(host(s) in COPY_SERVERS for s in switched))
 
     if not on_copy:
@@ -1230,7 +1326,7 @@ def main():
                     deny(f"{what} is blocked on every server, because no copy server is named{COPY_NOTE}. "
                          "Only a person names the copy. The sqlserver-write-guard README says how. "
                          "Don't create or edit that file or that setting yourself")
-                deny(f"{what} is only allowed on the copy ({', '.join(COPY_SERVERS)})")
+                deny(f"{what} is only allowed on the copy ({', '.join(COPY_SERVERS)}){COPY_NOTE}")
 
     sys.exit(0)
 
