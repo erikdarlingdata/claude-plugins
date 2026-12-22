@@ -216,6 +216,20 @@ PRINTS = ("echo", "printf", "write-output")
 SHELLS = {"bash": "bash", "sh": "bash", "wsl": "bash", "cmd": "bash",
           "powershell": "ps", "pwsh": "ps"}
 
+# SQL that reaches sqlcmd from a file without -i: "$(cat q.sql)", (Get-Content q.sql), cat q.sql | sqlcmd.
+READERS = ("cat", "type", "gc", "get-content")
+FILTERS = READERS + ("head", "tail", "sed", "awk", "envsubst")
+SUBSTITUTED = re.compile(r"(?:\$?\(|`)[ \t]*(?:(?P<reader>" + "|".join(FILTERS) + r")\s|<(?!<))(?P<args>[^()`|;&]*)"
+                         r"|ReadAllText\s*\(\s*(?P<path>'[^']+'|\"[^\"]+\")", re.IGNORECASE)
+ASSIGNS = re.compile(r"^(?:(?:export|local|declare)\s+)?\$?(\w+)\s*=\s*(?=\S)(.*)", re.DOTALL)
+NOT_SQL_FLAG = re.compile(r"(?:(?<![\w-])-(?:[PUSdoHlt]|(?i:-?(?:password|username|user-name|server|serverinstance|sqlinstance"
+                          r"|database|database-name|credential))))[\s=:]*[\"']?$")
+QUERY_FLAG = r"(?<![\w-])-(?:[Qq]|(?i:-?(?:initial-)?query))[\s=:]*[\"']?"
+KEYWORDS = ("do", "then", "else", "!")
+# What can stand before a script that it runs: perflock ./run.sh, timeout 60 bash run.sh.
+LAUNCHERS = KEYWORDS + ("bash", "sh", "zsh", "dash", "ksh", "source", ".", "env", "time", "nohup", "exec", "timeout",
+                        "nice", "sudo", "command", "perflock", "flock", "stdbuf", "caffeinate", "wsl", "xargs")
+
 
 def deny(reason):
     msg = (f"Blocked by block_sql_writes.py: {reason}. "
@@ -320,7 +334,14 @@ def split_commands(cmd, shell):
             buf.append(c)
         i += 1
     parts.append((sep, "".join(buf)))
-    return [(s, t.strip()) for s, t in parts if t.strip()]
+    out, pipe = [], False
+    for s, t in parts:
+        # A line can end with the pipe: the next line is still its other side.
+        s = "|" if pipe and s == "\n" else s
+        pipe = s == "|" and not t.strip()
+        if t.strip():
+            out.append((s, t.strip()))
+    return out
 
 
 def split_words(text, shell):
@@ -440,10 +461,46 @@ def take_value(words, j, flag, kind):
     return None, j
 
 
+def file_args(words, shell):
+    # The words of cat, sed and friends that can be files.
+    names = [dequote(re.sub(r"^<(?!<)", "", w), shell) for w in words if not w.startswith("<<")]
+    return [n for n in names if n and not re.match(r"-|\d*>", n)]
+
+
+def substituted(text, shell):
+    # (text before it, files, True if they are read whole) for each $(cat q.sql) in this text.
+    for m in SUBSTITUTED.finditer(text):
+        names = [m.group("path").strip("\"'")] if m.group("path") else file_args(split_words(m.group("args"), shell), shell)
+        if names:
+            yield text[:m.start()], names, (m.group("reader") or "cat").lower() in READERS
+
+
+def shell_script(words, shell, base):
+    # (its path, its text, where its arguments start) when these words run a shell script.
+    for j, w in enumerate(words):
+        name = dequote(w, shell)
+        if program(w, shell) in LAUNCHERS or re.match(r"-|\w+=|[\d.]+[smhd]?$", name):
+            continue
+        path = resolve(name, base)
+        if not os.path.isfile(path) and not re.search(r"[\\/]", name):
+            path = shutil.which(name) or path
+        try:
+            with open(path, "rb") as f:
+                raw = f.read(1024 * 1024)
+        except (OSError, ValueError):
+            return None
+        if not (re.search(r"\.(?:sh|bash)$", path, re.IGNORECASE) or re.match(rb"#![^\n]*sh\b", raw)):
+            return None
+        return path, raw.decode("utf-8", errors="replace").replace("\r\n", "\n"), j + 1
+    return None
+
+
 def analyze(command, shell, base, found, depth=0):
     # Fills found["calls"] (one server list per sqlcmd/Invoke-Sqlcmd/dbatools
     # call), found["files"] (paths it reads), found["written"] (paths the
-    # command writes from its own text), and found["bases"].
+    # command writes from its own text), and found["bases"]. found["sources"]
+    # has the other files whose text is sent: (paths, folders, block if none
+    # can be read). found["handed"] has the text given to a script that runs sqlcmd.
     def heredoc(m):
         delim, dash = m.group(3), m.group(1)
         body = []
@@ -465,7 +522,7 @@ def analyze(command, shell, base, found, depth=0):
     text = HERESTRING.sub(lambda m: "'__HERESTRING_OK__'" if m.group(1) == "'" or "$" not in m.group(2)
                           else "'__HERESTRING_EXPANDS__'", text)
 
-    prev_prints = False
+    prev_prints, piped, variables = False, [], {}
     for sep, part in split_commands(text, shell):
         words = split_words(part.lstrip("({ "), shell)
         if not words:
@@ -476,8 +533,18 @@ def analyze(command, shell, base, found, depth=0):
             args = [w for w in words[1:] if not w.startswith("-")]
             if args:
                 base = resolve(dequote(args[0], shell), base)
-            prev_prints = False
+            prev_prints, piped = False, []
             continue
+
+        came_in = piped if sep == "|" else []
+        run = words[1:] if first in KEYWORDS else words
+        reads = file_args(run[1:], shell) if run and program(run[0], shell) in FILTERS else []
+        piped = came_in + reads
+        m = ASSIGNS.match(part)
+        if m:
+            files = [n for _, names, _ in substituted("(" + m.group(2) + ")", shell) for n in names]
+            if files:
+                variables[m.group(1)] = files, base
 
         # Does this part write a file, from text that's right here in the command?
         targets, skip = [], set()
@@ -524,7 +591,31 @@ def analyze(command, shell, base, found, depth=0):
                 if depth < 3 and SENDS_SQL.search(body):
                     analyze(body, inner_shell, base, found, depth + 1)
         if tool is None:
+            script = shell_script(words, shell, base) if depth < 3 else None
+            if script and SENDS_SQL.search(script[1]):
+                path, code, start = script
+                given = [dequote(w, shell) for j, w in enumerate(words) if j >= start and j not in skip]
+                names = [n for w in given for n in re.split(r"[=,]", re.sub(r"^(?:<|-i)", "", w))
+                         if n.lower().endswith(".sql")] + came_in
+                if names or any(re.search(r"\s", w) for w in given):
+                    inner = {"calls": [], "files": [], "written": set(), "bases": [], "sources": [], "handed": []}
+                    analyze(code, "bash", base, inner, depth + 1)
+                    # sqlcmd "$@" in the script gets the -S that the script was given.
+                    named = [v for j in range(start, len(words)) for v in take_value(words, j, "-S", "sqlcmd")[:1] if v]
+                    found["calls"] += [c or [dequote(v, shell) for v in named] for c in inner["calls"]] or [[]]
+                    found["handed"].append(" ".join(given))
+                    if names:
+                        found["sources"].append((names, [base, os.path.dirname(path)], True))
             continue
+
+        for before, names, whole in substituted(part, shell):
+            if not NOT_SQL_FLAG.search(before):
+                found["sources"].append((names, [base], whole and not re.search(r"\w=[\"']?$", before)))
+        for name, (names, where) in variables.items():
+            if re.search(r"\$\{?" + name + r"\b", part):
+                found["sources"].append((names, [where], bool(re.search(QUERY_FLAG + r"\$\{?" + name + r"\b", part))))
+        if came_in and not re.search(QUERY_FLAG + r"|\s-i", part):
+            found["sources"].append((came_in, [base], bool(SQLCMD_TOOL.match(program(words[tool], shell)))))
 
         kind = "sqlcmd" if SQLCMD_TOOL.match(program(words[tool], shell)) else "ps"
         servers, j = [], tool + 1
@@ -837,12 +928,37 @@ def uses_driver(text):
     return bool(DRIVER.search(text) and (CONN_SERVER.search(text) or URL_USED.search(text) or CONNECTS.search(text)))
 
 
+def read_text(path):
+    # SSMS can save a script as UTF-16.
+    with open(path, "rb") as f:
+        raw = f.read()
+    enc = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    return raw.decode(enc, errors="replace").replace("\r\n", "\n")
+
+
+def read_sources(paths, bases, needed, written):
+    # The files a cat or a script was given. Some words may not be files, so
+    # it blocks only when it can read none of them.
+    texts, known = [], False
+    for path in paths:
+        for p in dict.fromkeys(resolve(path, b) for b in bases):
+            known = known or p in written
+            try:
+                if os.path.isfile(p):
+                    texts.append(read_text(p))
+                    break
+            except (OSError, ValueError):
+                pass
+    if needed and not texts and not known:
+        deny(f"it couldn't read {', '.join(paths)} to check it")
+    return texts
+
+
 def read_sql(path, bases, written):
     tried = [resolve(path, b) for b in bases]
     for p in tried:
         try:
-            with open(p, encoding="utf-8-sig", errors="replace") as f:
-                return f.read()
+            return read_text(p)
         except OSError:
             pass
     if any(p in written for p in tried):
@@ -893,13 +1009,21 @@ def main():
         cwd = resolve(data.get("cwd") or os.getcwd(), os.getcwd())
         inline_driver = uses_driver(command)
         scripts = script_texts(command, cwd)
-        if not (SENDS_SQL.search(command) or inline_driver or scripts):
+        sends = bool(SENDS_SQL.search(command) or inline_driver or scripts)
+        if not sends and not re.search(r"\.(?:sql|sh|bash)\b", command, re.IGNORECASE):
+            sys.exit(0)
+        shell = "ps" if tool == "PowerShell" else "bash"
+        found = {"calls": [], "files": [], "written": set(), "bases": [], "sources": [], "handed": []}
+        try:
+            analyze(command, shell, cwd, found)
+        except Exception:
+            if sends:
+                raise
+            sys.exit(0)
+        if not sends and not found["handed"]:
             sys.exit(0)
         if SA_LOGIN.search(command) or any(SA_LOGIN.search(s) for s in scripts):
             deny("connecting as sa")
-        shell = "ps" if tool == "PowerShell" else "bash"
-        found = {"calls": [], "files": [], "written": set(), "bases": []}
-        analyze(command, shell, cwd, found)
         calls = list(found["calls"])
         # It mentions sqlcmd, but not where we could find the call. Assume prod.
         if SENDS_SQL.search(command) and not calls:
@@ -907,13 +1031,17 @@ def main():
         # Code that opens its own connection: one call per connection string.
         if inline_driver:
             calls += driver_calls(command)
-        sql = without_local_to_sql(command) if inline_driver else command
+        sql = without_local_to_sql(command) if inline_driver else command if sends else "\n".join(found["handed"])
         for text in scripts:
             calls += driver_calls(text)
             script_sql.append(without_local_to_sql(text))
         bases = list(dict.fromkeys(found["bases"] + [cwd]))
         todo, seen = list(found["files"]), set()
         todo += [(m.group(1), bases) for m in INCLUDE.finditer(command)]
+        for source in found["sources"]:
+            for text in read_sources(*source, found["written"]):
+                sql += "\n" + text
+                todo += [(m.group(1), bases) for m in INCLUDE.finditer(text)]
         while todo:
             path, where = todo.pop(0)
             path = path.strip("\"'")

@@ -97,6 +97,14 @@ files = {
                                  f'$c = New-Object System.Data.SqlClient.SqlConnection "Server={C};Integrated Security=SSPI"\n'
                                  '$p.Open(); $cmd = $p.CreateCommand()\n'
                                  '$cmd.CommandText = "UPDATE dbo.Users SET Reputation = 1;"; $cmd.ExecuteNonQuery()\n'),
+    # Shell scripts that run sqlcmd, and files that reach sqlcmd without -i.
+    f"{T}/env_server.sh": '#!/bin/bash\nsqlcmd.exe -S "$SRV" -d x "$@"\n',
+    f"{T}/first_arg.sh": 'sqlcmd -S "$SRV" -i "$1"\n',
+    f"{T}/copy_only.sh": f'sqlcmd -S {C} -i "$1"\n',
+    f"{T}/passes_all.sh": 'sqlcmd "$@"\n',
+    f"{T}/no_sql.sh": 'echo "$@"\n',
+    f"{T}/password.txt": "hunter2\n",
+    f"{T}/notes.md": "The script has DROP TABLE dbo.Users in it.\n",
     f"{TMP_DIR}/{TMP_NAME}_read.sql".replace("\\", "/"): "SELECT 1;\n",
     f"{TMP_DIR}/{TMP_NAME}_drop.sql".replace("\\", "/"): "DROP TABLE dbo.Users;\n",
 }
@@ -105,6 +113,8 @@ for path, text in files.items():
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 os.makedirs(f"{T}/work", exist_ok=True)
+with open(f"{T}/drop16.sql", "w", encoding="utf-16") as f:
+    f.write("DROP TABLE dbo.Users;\n")
 
 DMV = ("SELECT TOP (10) r.session_id, r.wait_type, t.text "
        "FROM sys.dm_exec_requests AS r "
@@ -725,6 +735,49 @@ def decode(p):
         return decision["permissionDecision"], decision.get("permissionDecisionReason", "")
     except (ValueError, KeyError, TypeError):
         return "error", out
+
+# SQL from a file, without -i. The same command with a file that only reads is fine.
+for _name, _tool, _cmd in [
+    ("cat in -Q", B, f'sqlcmd -S {P} -Q "$(cat {T}/FILE)"'),
+    ("< in -Q", B, f'sqlcmd -S {P} -Q "$(<{T}/FILE)"'),
+    ("backticks in -Q", B, f'sqlcmd -S {P} -Q "`cat {T}/FILE`"'),
+    ("text before the cat", B, f'sqlcmd -S {P} -Q "SET NOCOUNT ON; $(cat {T}/FILE)"'),
+    ("cat after a cd", B, f'cd {T} && sqlcmd -S {P} -Q "$(cat FILE)"'),
+    ("cat piped", B, f"cat {T}/FILE | sqlcmd -S {P}"),
+    ("cat piped, on two lines", B, f"cat {T}/FILE |\n  sqlcmd -S {P}"),
+    ("cat piped through sed", B, f"cat {T}/FILE | sed 's/a/b/' | sqlcmd -S {P}"),
+    ("a variable", B, f'q=$(cat {T}/FILE); sqlcmd -S {P} -Q "$q"'),
+    ("cat piped in bash -c", B, f"bash -c 'cat {T}/FILE | sqlcmd -S {P}'"),
+    ("Get-Content in -Query", PS, f"Invoke-Sqlcmd -ServerInstance {P} -Query (Get-Content {T}/FILE -Raw)"),
+    ("Get-Content in a variable", PS, f"$q = Get-Content {T}/FILE -Raw -Encoding utf8; Invoke-Sqlcmd -ServerInstance {P} -Query $q"),
+    ("ReadAllText", PS, f"$q = [IO.File]::ReadAllText('{T}/FILE'); Invoke-Sqlcmd -ServerInstance {P} -Query $q"),
+    ("a script with the server in a variable, -i", B, f"bash {T}/env_server.sh -i {T}/FILE"),
+    ("a script with the file as its argument", B, f"{T}/first_arg.sh {T}/FILE"),
+    ("a script behind other commands", B, f"SRV=x timeout 60 perflock bash -x {T}/first_arg.sh {T}/FILE > out.txt"),
+    ("a script that gets -S", B, f"bash {T}/passes_all.sh -S {P} -i {T}/FILE"),
+    ("a script with the file on stdin", B, f"bash {T}/env_server.sh < {T}/FILE"),
+]:
+    cases.append(("deny", f"{_name}, a write", _tool, _cmd.replace("FILE", "drop.sql"), "CREATE, ALTER, or DROP"))
+    cases.append(("allow", f"{_name}, a read", _tool, _cmd.replace("FILE", "read.sql"), None))
+    cases.append(("allow", f"{_name}, a write on the copy", _tool, _cmd.replace("FILE", "drop.sql").replace(P, C)
+                  .replace("env_server", "copy_only").replace("first_arg", "copy_only"), None))
+cases += [
+    ("deny", "a UTF-16 file", B, f"sqlcmd -S {P} -i {T}/drop16.sql", "CREATE, ALTER, or DROP"),
+    ("deny", "cat of a file it can't read", B, f'for f in *.sql; do sqlcmd -S {P} -Q "$(cat $f)"; done', "couldn't read"),
+    ("deny", "a write as text for a script", B, f'bash {T}/env_server.sh -Q "DELETE FROM dbo.Users;"', "DELETE"),
+    ("allow", "a read as text for a script", B, f'bash {T}/env_server.sh -Q "SELECT 1;"', None),
+    ("allow", "cat of a file the command wrote", B, f'echo "SELECT 1" > n.sql && sqlcmd -S {P} -Q "$(cat n.sql)"', None),
+    ("allow", "a password from a file", B, f'sqlcmd -S {P} -U ro -P "$(cat {T}/password.txt)" -Q "SELECT 1"', None),
+    ("allow", "a password from a file it can't read", B, f'sqlcmd -S {P} -U ro -P "$(cat ~/nope)" -Q "SELECT 1"', None),
+    ("allow", "a password variable from a file it can't read", B,
+     f'PW=$(cat ~/nope); SQLCMDPASSWORD=$(cat ~/nope) sqlcmd -S {P} -U ro -P "$PW" -Q "SELECT 1"', None),
+    ("allow", "a variable that sqlcmd doesn't use", B, f'n=$(cat {T}/notes.md); sqlcmd -S {P} -Q "SELECT 1"; echo "$n"', None),
+    ("allow", "a heredoc in -Q", B, f"sqlcmd -S {P} -Q \"$(cat <<'EOF'\nSELECT 1;\nEOF\n)\"", None),
+    ("deny", "a write in a heredoc in -Q", B, f"sqlcmd -S {P} -Q \"$(cat <<'EOF'\nDELETE FROM dbo.Users;\nEOF\n)\"", "DELETE"),
+    ("allow", "a script that only gets named", B, f"git add {T}/first_arg.sh {T}/drop.sql && cat {T}/first_arg.sh {T}/drop.sql", None),
+    ("allow", "a script without sqlcmd", B, f"bash {T}/no_sql.sh {T}/drop.sql", None),
+    ("allow", "a script with an output file", B, f"bash {T}/first_arg.sh {T}/read.sql work/new.sql", None),
+]
 
 
 class HookCases(unittest.TestCase):

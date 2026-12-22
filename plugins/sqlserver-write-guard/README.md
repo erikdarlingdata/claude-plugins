@@ -41,6 +41,20 @@ to whatever the default is, so it counts as not the copy. The hook reads the `.s
 (`-i`, `-InputFile`, `-File`, `<`) and the `:r` files inside them. If it cannot read one, it blocks, unless the same
 command writes that file from text in the command. It follows `:connect` too.
 
+SQL can also reach those commands from a file in another way, and the hook reads that file too:
+
+- `-Q "$(cat q.sql)"`, `-Q "$(<q.sql)"`, and `-Query (Get-Content q.sql -Raw)`
+- `cat q.sql | sqlcmd`, also with `sed`, `head`, `tail` or `awk` in between
+- a variable that the same command fills from a file: `q=$(cat q.sql); sqlcmd -Q "$q"`
+
+## A shell script that runs sqlcmd
+
+`bash run.sh -i q.sql`, `./run.sh q.sql` and `./run.sh "UPDATE ..."` send what you give them to the server that the
+script names. When a script has `sqlcmd` in it, the hook checks the `.sql` files and the text that the command gives
+it. The server is the `-S` in the script. When the script's `sqlcmd` has no `-S`, it is the `-S` that the command gives
+the script. A server in a variable (`-S "$SERVER"`) counts as not the copy. To write to the copy through a script,
+write the name of the copy in the script.
+
 ## Code that opens its own connection
 
 It also checks PowerShell and Python code that connects through a driver: `System.Data.SqlClient`,
@@ -69,6 +83,8 @@ a file (`cat x.py`, `git diff x.py`) doesn't make it read the file. It looks for
 ## What it does not look at
 
 - `bcp in`, and anything else that is not on the lists above. The login is the lock.
+- The SQL that is inside a shell script, a batch file or a `.ps1` that runs `sqlcmd`, or a `.sql` file that the script
+  names itself. The hook checks only what the command gives to a shell script.
 - A command that takes the hook more than 10 seconds to check. Claude Code then runs it.
 - `create_engine()` with a URL that never says `mssql`, such as one that comes from the environment.
 - A copy's connection string that is the default value of a parameter, when the caller passes a different one:
