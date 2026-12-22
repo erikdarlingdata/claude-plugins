@@ -73,10 +73,6 @@ NEVER = [
     (r"\bxp_cmdshell\b|^[ \t]*:?!!", "running operating system commands"),
     (r"\bDBCC\s+(?:SHRINK\w*|WRITEPAGE|TRACEON|TRACEOFF)\b|\bInvoke-DbaDbShrink\b",
      "a DBCC command that changes things"),
-    # The login can't clear caches on either server. sp_recompile on the copy
-    # gets one procedure a new plan.
-    (r"\bDBCC\s+(?:FREEPROCCACHE|DROPCLEANBUFFERS|FREESYSTEMCACHE|FREESESSIONCACHE)\b"
-     r"|\bClear-DbaPlanCache\b|\bInvoke-DbaDbcc(?:Free|DropCleanBuffer)\w*", "clearing a cache"),
     (r"\b(?:BACKUP|RESTORE)\s+(?:DATABASE|LOG)\b|\b(?:Backup|Restore)-Dba\w+", "a backup or restore"),
     (r"\b(?:GRANT|REVOKE|DENY)\s+\w|\b(?:Grant|Revoke|Deny)-Dba\w+", "changing permissions"),
     (r"\b(?:CREATE|ALTER|DROP)\s+(?:LOGIN|USER|ROLE|SERVER|DATABASE|CREDENTIAL|ENDPOINT|AVAILABILITY)\b"
@@ -104,6 +100,10 @@ NOT_ON_PROD = [
     (r"\bsp_(?:recompile|updatestats|rename|create_plan_guide|control_plan_guide)\b", "a procedure that changes things"),
     (r"\.to_sql\s*\(|\.WriteToServer\s*\(", "a bulk write from code"),
     (r"\bsp_query_store_(?:force|unforce|remove|reset|set|clear|flush)", "changing Query Store"),
+    # Clearing a cache is fine on the copy, for a cold-cache test. On prod every query
+    # pays to compile and read from disk again. Before the dbatools line, so the reason names it.
+    (r"\bDBCC\s+(?:FREEPROCCACHE|DROPCLEANBUFFERS|FREESYSTEMCACHE|FREESESSIONCACHE)\b"
+     r"|\bClear-DbaPlanCache\b|\bInvoke-DbaDbcc(?:Free|DropCleanBuffer)\w*", "clearing a cache"),
     (r"\b(?!(?:Get|Test|Find|Measure|Compare|Export|Select|Show|Watch|Read|Resolve|Format"
      r"|ConvertTo|ConvertFrom|Connect|Disconnect)-Dba|Invoke-Dba(?:Query|DiagnosticQuery|WhoIsActive)\b)"
      r"[a-z]+-Dba\w+", "a dbatools command that changes things"),
