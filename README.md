@@ -258,6 +258,23 @@ answer from the tool's own output. Hook and command cases run the commands in yo
 case file from someone else before you run it. Requires Python 3.8 or later, and the `claude` CLI for model
 cases. See the [plugin README](plugins/agent-evals/README.md).
 
+### `bug-hunt`
+
+A skill and a script to hunt for bugs that nobody has reported, in code that you already have.
+
+```
+/plugin install bug-hunt@erikdarling
+```
+
+The script copies the code without its git history and splits it into areas. One hunter agent reads each
+area. New agents then try to refute every claim, without seeing the hunter's evidence, and with false
+claims mixed in: if an agent accepts a false claim, its list is done again. A bug is fixed only after a
+test fails because of it. The skill gives you a cost estimate and waits for a yes, hunts 4 areas first,
+and stops when a confirmed bug costs more than the limit you set. On 20 areas of one of our products, 80
+of 84 checked claims were real, at about $1 for each bug of Medium or worse, before the fixes. Reports
+stay outside the repository. The script needs Python 3.8 or later and git. See the
+[plugin README](plugins/bug-hunt/README.md).
+
 ### `perfmon-oncall`
 
 A read-only on-call agent for Performance Monitor Lite and Darling. It comes from Erik Darling's AI for Database

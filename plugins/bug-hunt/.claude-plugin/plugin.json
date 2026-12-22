@@ -1,0 +1,22 @@
+{
+  "name": "bug-hunt",
+  "displayName": "Bug Hunt",
+  "description": "Hunt for bugs nobody has reported in code you already have. A skill splits the repository into areas, sends one hunter agent to each, has separate agents try to refute every claim with planted false claims mixed in, and proves the serious ones with a failing test before a fix. A script makes the areas, the claim lists, the grading and the cost report.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Erik Darling",
+    "email": "erik@erikdarling.com",
+    "url": "https://erikdarling.com"
+  },
+  "homepage": "https://erikdarling.com",
+  "repository": "https://github.com/erikdarlingdata/claude-plugins",
+  "license": "MIT",
+  "keywords": [
+    "bugs",
+    "code-review",
+    "correctness",
+    "subagents",
+    "verification",
+    "claude-code"
+  ]
+}
