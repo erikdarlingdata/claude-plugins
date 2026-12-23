@@ -273,8 +273,8 @@ rules that cost more than they save, to catch what gets slowly worse, to ask eve
 and to run small trials with an end date. Rules that protect production, data, access, security or a required
 review are always followed. Each seat also has its own page for what it owns and the numbers it watches. A
 `SessionStart` hook brings both back after every restart and compaction. A `Stop` hook
-sends a check-in at most every 4 hours, with measurements from the session's own work, and asks for one
-improvement. Other sessions get nothing. Requires Python 3.8 or later. See the
+measures the session at most every 4 hours and speaks up only when something passed a limit or is due.
+Other sessions get nothing. Requires Python 3.8 or later. See the
 [plugin README](plugins/coordinator-charter/README.md).
 
 ### `bug-hunt`

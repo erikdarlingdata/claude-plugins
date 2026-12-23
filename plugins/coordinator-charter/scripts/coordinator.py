@@ -5,7 +5,7 @@
     coordinator.py stop --session <id>           unlink the session; the seat's files stay
     coordinator.py list                          show the seats and their sessions
     coordinator.py report [--days 7]             what each seat improved after its check-ins
-    coordinator.py hook                          SessionStart hook: reads the hook JSON on stdin
+    coordinator.py hook charter|page             SessionStart hooks: read the hook JSON on stdin
 
 State is in ~/.coordinator-charter (or $COORDINATOR_CHARTER_HOME):
     seats/<seat>/page.md, seats/<seat>/friction.md, sessions/<session id>
@@ -41,19 +41,23 @@ def seat_of(session, title=""):
     return ""
 
 
-def briefing(seat, session):
+def charter(seat, session):
     folder = HOME / "seats" / seat
     page = folder / "page.md"
-    out = (
-        f"You are the coordinator `{seat}`. This is your charter, then your own page.\n"
+    return (
+        f"You are the coordinator `{seat}`. This is your charter. Your own page comes with it.\n"
         f"Your page: {page}\nYour friction log: {folder / 'friction.md'}\nYour improvements: {folder / 'improvements.md'}\n"
         f"What your subagents reported: python3 \"{PLUGIN / 'scripts' / 'friction.py'}\" --days 7 --session {session}\n\n"
         + read(PLUGIN / "charter.md")
     )
-    own = "\n---\n\n" + (read(page) if page.is_file() else f"{page} is missing. Write it.\n")
-    if len(out) + len(own) > LIMIT:
-        own = f"\n---\n\nYour page is too long to show here. Read it now: {page}\n"
-    return out + own
+
+
+def own_page(seat):
+    page = HOME / "seats" / seat / "page.md"
+    if not page.is_file():
+        return f"{page} is missing. Write it.\n"
+    text = read(page)
+    return text if len(text) <= LIMIT else f"Your coordinator page is too long to show here. Read it now, then shorten it: {page}\n"
 
 
 def link(seat, session):
@@ -69,9 +73,9 @@ def start(seat, session):
         page.write_text(read(PLUGIN / "page-template.md").replace("{seat}", seat), encoding="utf-8")
         print(f"New seat. Fill in {page}\n")
     if not log.exists():
-        log.write_text("# friction\n\nOne line when it happens: date | what happened | what it cost. Delete it when fixed.\n\n", encoding="utf-8")
+        log.write_text("# friction\n\nOne line when it happens: date | what happened | what it cost.\nSent to another seat: add `sent to <seat> <date>`, then `answered <date>`. Fixed: add `closed <date>: what fixed it`. Never delete a line.\n\n", encoding="utf-8")
     link(seat, session)
-    print(briefing(seat, session))
+    print(charter(seat, session), own_page(seat), sep="\n---\n\n")
 
 
 def report(days):
@@ -104,7 +108,8 @@ def main():
     sub.add_parser("list")
     p = sub.add_parser("report")
     p.add_argument("--days", type=int, default=7)
-    sub.add_parser("hook")
+    p = sub.add_parser("hook")
+    p.add_argument("part", choices=["charter", "page"])
     a = ap.parse_args()
 
     for value in (getattr(a, "seat", None), getattr(a, "session", None)):
@@ -133,7 +138,7 @@ def main():
         if seat:
             if NAME.fullmatch(session):
                 link(seat, session)  # the Stop hook gets no session name, so a seat found by name is linked here
-            print(briefing(seat, session))
+            print(charter(seat, session) if a.part == "charter" else own_page(seat))
 
 
 if __name__ == "__main__":

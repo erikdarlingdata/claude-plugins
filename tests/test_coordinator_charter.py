@@ -28,8 +28,8 @@ class Base(unittest.TestCase):
         return subprocess.run([sys.executable, str(PLUGIN / "scripts" / name), *args],
                               input=stdin, capture_output=True, text=True, encoding="utf-8", env=env)
 
-    def hook(self, **event):
-        p = self.run_script("coordinator.py", "hook", stdin=json.dumps(event))
+    def hook(self, part="charter", **event):
+        p = self.run_script("coordinator.py", "hook", part, stdin=json.dumps(event))
         self.assertEqual(p.returncode, 0, p.stderr)
         return p.stdout
 
@@ -69,15 +69,17 @@ class Coordinator(Base):
         self.assertIn("# Coordinator charter", self.hook(session_id="new"))
 
     def test_bad_hook_input_does_not_fail(self):
-        p = self.run_script("coordinator.py", "hook", stdin="not json")
+        p = self.run_script("coordinator.py", "hook", "page", stdin="not json")
         self.assertEqual((p.returncode, p.stdout), (0, ""))
 
-    def test_long_page_is_named_not_shown(self):
+    def test_charter_and_page_each_fit_one_hook(self):
         self.start()
-        (self.home / "seats/releases/page.md").write_text("x" * 9000, encoding="utf-8")
-        out = self.hook(session_id="abc-123")
-        self.assertLess(len(out), 10000)
-        self.assertIn("Read it now", out)
+        page = self.home / "seats/releases/page.md"
+        page.write_text("x" * 9000, encoding="utf-8")
+        self.assertLess(len(self.hook(session_id="abc-123")), 9500)
+        self.assertIn("x" * 9000, self.hook("page", session_id="abc-123"))
+        page.write_text("x" * 9600, encoding="utf-8")
+        self.assertIn("Read it now", self.hook("page", session_id="abc-123"))
 
     def test_stop_unlinks_and_keeps_files(self):
         self.start()
@@ -144,25 +146,31 @@ class Checkin(Base):
     def test_first_stop_only_starts_the_clock(self):
         self.assertEqual(self.stop(), "")
         self.assertTrue((self.seat / "state.json").is_file())
+        self.assertEqual(len(list((self.seat / "history").glob("*.md"))), 1, "the first page is the baseline")
 
-    def test_measures_slow_failed_repeated_and_refused(self):
+    def test_measures_slow_failed_and_refused(self):
         self.state(5)
         self.call("make gate", minutes=31)
         for _ in range(5):
-            self.call("gh pr checks 1", error="Exit code 1")
-        self.call("rm x", error="The user doesn't want to proceed with this tool use.")
+            self.call("gh pr checks 1", error="Exit code 1\nHTTP 502")
+        for _ in range(2):
+            self.call("rm x", error="The user doesn't want to proceed with this tool use.")
         out = self.stop()
         self.assertIn("Longest: Bash `make gate`, 31 minutes", out)
-        self.assertIn("5 tool calls failed. Most often: Bash `gh pr` 5 times", out)
-        self.assertIn("same command 5 times: `gh pr checks 1`", out)
-        self.assertIn("stopped or refused something 1 times", out)
+        self.assertIn("The same error 5 times. Bash: HTTP #", out)
+        self.assertIn("stopped or refused something 2 times", out)
         self.assertEqual(self.stop(), "", "a second check-in must wait for the interval")
 
-    def test_long_commands_that_only_start_alike_are_not_the_same(self):
+    def test_small_things_and_polling_stay_quiet(self):
         self.state(5)
-        for n in range(6):
-            self.call("x" * 200 + str(n))
+        self.call("make gate", minutes=12)
+        for _ in range(20):
+            self.call("bus.py inbox")
+            self.call("pgrep -fl gate", error="Exit code 1")
+        for error in "abcdefg":
+            self.call("bash -c x", error=f"Exit code 1\n{error} is missing")
         self.assertEqual(self.stop(), "")
+        self.assertGreater(json.loads((self.seat / "state.json").read_text())["last"], time.time() - 60)
 
     def test_waiting_for_the_owner_is_not_a_slow_call(self):
         self.state(5)
@@ -179,19 +187,58 @@ class Checkin(Base):
         self.assertEqual(self.stop(last_assistant_message="Shall I merge it?"), "")
         self.assertNotEqual(self.stop(), "", "the question only delays it")
 
-    def test_quiet_for_a_day_when_nothing_stands_out(self):
-        self.state(5)
+    def test_quiet_when_nothing_passed_a_limit(self):
+        self.state(30)
         self.assertEqual(self.stop(), "")
-        self.state(25)
-        self.assertIn("Nothing stood out", self.stop())
 
-    def test_subagent_friction_is_quoted(self):
+    def test_a_question_delays_a_checkin_for_a_day_at_most(self):
+        self.call("make gate", minutes=31)
+        self.state(25)
+        self.assertNotEqual(self.stop(last_assistant_message="Shall I merge it?"), "")
+
+    def agent(self, name, text, failures=0):
+        f = self.home / f"projects/p/s1/subagents/{name}.jsonl"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        rows = []
+        for n in range(failures):
+            rows.append({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z", "message": {"content": [
+                {"type": "tool_use", "id": str(n), "name": "Bash", "input": {"command": "npm test"}}]}})
+            rows.append({"type": "user", "timestamp": "2026-01-01T00:00:01Z", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": str(n), "content": "bad", "is_error": True}]}})
+        rows.append({"type": "assistant", "timestamp": "2026-01-01T00:00:02Z", "message": {"content": text}})
+        f.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+
+    def test_two_friction_lines_are_quoted_and_one_waits(self):
         self.state(5)
-        f = self.home / "projects/p/s1/subagents/agent-a.jsonl"
-        f.parent.mkdir(parents=True)
-        f.write_text(json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z",
-                                 "message": {"content": "done\nFRICTION: rule | waited | 9 min | drop it"}}), encoding="utf-8")
-        self.assertIn("A subagent reported: rule | waited | 9 min | drop it", self.stop())
+        self.agent("agent-a", "done\nFRICTION: rule | waited | 9 min | drop it")
+        self.assertEqual(self.stop(), "")
+        self.state(5)
+        self.agent("agent-b", "done\nFRICTION: tool | no jq | 2 min | install it")
+        out = self.stop()
+        self.assertIn("A subagent reported: rule | waited | 9 min | drop it", out)
+        self.assertIn("no jq", out)
+
+    def test_a_claim_of_no_friction_is_checked(self):
+        self.state(5)
+        self.agent("agent-a", "done\nFRICTION: none", failures=6)
+        self.assertIn("agent-a named no friction, but: The same error 6 times", self.stop())
+
+    def test_unanswered_handoffs_and_due_numbers(self):
+        self.state(5)
+        old, soon = "2026-01-02", "2099-01-01"
+        (self.seat / "friction.md").write_text(
+            f"- {old} | CI is slow | 20 min | sent to infra {old}\n"
+            f"- {old} | disk full | 5 min | sent to boxes {old}, answered {old}\n"
+            f"- {old} | new one | 5 min | sent to later {soon}\n", encoding="utf-8")
+        (self.seat / "improvements.md").write_text(
+            f"{old} | process | slow gate | one run | before 27 min | check {old}\n"
+            f"{old} | process | other | thing | before 3 | check {soon}\n", encoding="utf-8")
+        out = self.stop()
+        self.assertIn(f"No answer from infra since {old}", out)
+        self.assertIn("Measure this now", out)
+        self.assertIn("slow gate", out)
+        for quiet in ("boxes", "later", "other"):
+            self.assertNotIn(quiet, out)
 
     def test_overdue_trial_and_an_unanswered_checkin(self):
         self.state(5, asked=[time.time() - 5 * 3600])
@@ -202,10 +249,16 @@ class Checkin(Base):
 
     def test_weekly_compares_with_an_older_page(self):
         (self.seat / "history").mkdir()
-        (self.seat / "history/2026-01-01.md").write_text("old", encoding="utf-8")
+        for day in range(1, 7):
+            (self.seat / f"history/2026-01-0{day}.md").write_text("old", encoding="utf-8")
+        (self.seat / "friction.md").write_text("- 2026-01-01 | a | b\n- 2026-01-01 | c | d | closed 2026-01-02: e\n", encoding="utf-8")
         self.state(5, weekly=time.time() - 8 * 86400)
-        self.assertIn("2026-01-01.md", self.stop())
-        self.assertEqual(len(list((self.seat / "history").glob("*.md"))), 2)
+        out = self.stop()
+        self.assertIn("2026-01-03.md and ", out)
+        self.assertIn("2026-01-01.md", out)
+        self.assertIn("1 lines in ", out)
+        self.assertIn("Check the work that went smoothly", out)
+        self.assertEqual(len(list((self.seat / "history").glob("*.md"))), 7)
 
     def test_report_counts_rows(self):
         today = time.strftime("%Y-%m-%d")

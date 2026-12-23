@@ -22,29 +22,33 @@ In a group of long-lived agent sessions, important problems came up only when th
 - **Catch what creeps up:** a workaround is a report, and numbers are compared with a month ago.
 - **Listen to subagents:** every report ends with `FRICTION:` lines.
 - **Check-ins** bring measurements, so you don't have to ask.
-- **Try things** in small trials with a number and an end date, **share** the results, and **speak up** without being asked.
+- **Try things** in small trials with a number and an end date, and **speak up** without being asked.
+- **Check the work that went smoothly:** once a week, a fresh subagent picks five finished items at random and checks whether they work, are used, and were worth doing.
 - **What not to experiment with:** production, customer data, access, safety guards, required reviews, other people's work, and spending past a budget.
 
 ## What the command does
 
 1. Creates `~/.coordinator-charter/seats/<seat>/` with `page.md`, the seat's own page, and `friction.md`, its log. It never overwrites files that are there.
-2. Links the session to the seat. A `SessionStart` hook then gives the session the charter and its page again after every restart, resume and compaction. That is about 2,000 tokens each time. Sessions that aren't coordinators get nothing.
+2. Links the session to the seat. `SessionStart` hooks then give the session the charter and its page again after every restart, resume and compaction. That is about 2,000 tokens each time. Sessions that aren't coordinators get nothing.
 3. Has the session fill in its page, question its own rules once, and tell you what it found.
 
 `/clear` and a new session get a new session ID. Give the session the same name as its seat (`claude --name releases`, or `/rename releases`) and the charter comes back there too. Otherwise run the command again.
 
 ## Check-ins
 
-A charter read at the start fades during long work, so a `Stop` hook brings it up again with evidence. At most every 4 hours, when the session finishes a turn, the hook measures what happened since the last check-in:
+A charter read at the start fades during long work, so a `Stop` hook brings it up again with evidence. At most every 4 hours, when the session finishes a turn, the hook measures what happened since the last time. It speaks up only when something passed a limit:
 
-- tool calls that took over 10 minutes, calls that keep failing, and commands run over and over
-- how many subagents worked, how long the slowest took, and their `FRICTION` lines
-- how often you stopped or refused something
-- a trial past its end date, and once a week, the seat's numbers next to those from about a month ago
+- tool calls over 10 minutes that add up to 30 minutes, or the same error 5 times
+- two `FRICTION` lines from subagents, or a subagent that named none although its own run passed one of the limits above
+- two times that you stopped or refused something
+- a handoff that another seat left unanswered for 2 days
+- an earlier fix whose number is due, or a trial past its end date
 
-The session then has to fix the most expensive thing, check whether its last fix worked, and write one line in `improvements.md`. "All good" is not an answer, but "nothing worth fixing, because ..." is.
+Once a week it also asks for the seat's numbers next to those from about a month ago and from the first page, for the friction lines that are still open, and for the audit of finished work.
 
-When nothing stands out, it stays quiet for up to 24 hours. It also waits when the session's last message ends with a question to you. Each check-in costs the session one extra turn plus the work it chooses to do. An idle session gets none. Set `COORDINATOR_CHECKIN_HOURS` to change the interval, or to `0` to turn check-ins off.
+The session fixes what is worth fixing and writes one line in `improvements.md`, with a date to measure the result. "Nothing worth fixing, because ..." is a good answer when it's true.
+
+Check-ins wait while the session's last message ends with a question to you, for up to 24 hours. Each one costs the session an extra turn plus the work it chooses to do, and the weekly audit costs one subagent. An idle session gets none. Set `COORDINATOR_CHECKIN_HOURS` to change the interval, or to `0` to turn check-ins off.
 
 To see what your seats improved without asking them:
 
@@ -67,3 +71,5 @@ Requires Python 3.8 or later. Set `COORDINATOR_CHARTER_HOME` to keep the files s
 ## What is known so far
 
 The charter started a trial in two sessions on December 22, 2026. In the first hour, one session found three rules that nobody had given it. One of them had kept an old test list in use, so its check before each push ran almost no tests. Whether the charter lowers the number of problems the owner has to find is not measured yet.
+
+Before version 1.2.0, models from five companies reviewed the design. Four of the five said that check-ins that always ask for a fix produce busywork, so now a check-in needs a reason. All five said that everything here starts from friction, so smooth work that is wrong stays invisible. The weekly audit is there for that, and it is untested.
