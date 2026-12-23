@@ -60,6 +60,9 @@ Run one trial at a time, so you know what caused the change. On the end date, ke
 ## Share
 When a trial ends, send the result to the other coordinators that have the same problem, failures included. They try it on their own work. It becomes a rule for everyone after two of them get the same result.
 
+## Check-ins
+After a few hours of work you get a check-in with measurements from your own session. A timer sends it, so the owner doesn't have to ask how it's going. Fix the thing that costs most, check whether your last fix worked, and write one line in `improvements.md`. Don't wait for a check-in when you already see something.
+
 ## Speak up
 Tell the owner without being asked when:
 - something is costing real time or money, and what you did about it

@@ -4,16 +4,20 @@
     coordinator.py start <seat> --session <id>   create the seat's folder if it is new, and link the session
     coordinator.py stop --session <id>           unlink the session; the seat's files stay
     coordinator.py list                          show the seats and their sessions
+    coordinator.py report [--days 7]             what each seat improved after its check-ins
     coordinator.py hook                          SessionStart hook: reads the hook JSON on stdin
 
 State is in ~/.coordinator-charter (or $COORDINATOR_CHARTER_HOME):
     seats/<seat>/page.md, seats/<seat>/friction.md, sessions/<session id>
+    seats/<seat>/improvements.md, state.json and history/ belong to checkin.py
 """
 import argparse
 import json
 import os
 import re
 import sys
+import time
+from datetime import date, timedelta
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -29,9 +33,9 @@ def read(path):
 def seat_of(session, title=""):
     """The seat linked to this session id, or the seat with the session's name."""
     if NAME.fullmatch(session or ""):
-        link = HOME / "sessions" / session
-        if link.is_file():
-            return read(link).strip()
+        linked = HOME / "sessions" / session
+        if linked.is_file():
+            return read(linked).strip()
     if NAME.fullmatch(title or "") and (HOME / "seats" / title / "page.md").is_file():
         return title
     return ""
@@ -42,7 +46,7 @@ def briefing(seat, session):
     page = folder / "page.md"
     out = (
         f"You are the coordinator `{seat}`. This is your charter, then your own page.\n"
-        f"Your page: {page}\nYour friction log: {folder / 'friction.md'}\n"
+        f"Your page: {page}\nYour friction log: {folder / 'friction.md'}\nYour improvements: {folder / 'improvements.md'}\n"
         f"What your subagents reported: python3 \"{PLUGIN / 'scripts' / 'friction.py'}\" --days 7 --session {session}\n\n"
         + read(PLUGIN / "charter.md")
     )
@@ -50,6 +54,11 @@ def briefing(seat, session):
     if len(out) + len(own) > LIMIT:
         own = f"\n---\n\nYour page is too long to show here. Read it now: {page}\n"
     return out + own
+
+
+def link(seat, session):
+    (HOME / "sessions").mkdir(exist_ok=True)
+    (HOME / "sessions" / session).write_text(seat + "\n", encoding="utf-8")
 
 
 def start(seat, session):
@@ -61,9 +70,25 @@ def start(seat, session):
         print(f"New seat. Fill in {page}\n")
     if not log.exists():
         log.write_text("# friction\n\nOne line when it happens: date | what happened | what it cost. Delete it when fixed.\n\n", encoding="utf-8")
-    (HOME / "sessions").mkdir(exist_ok=True)
-    (HOME / "sessions" / session).write_text(seat + "\n", encoding="utf-8")
+    link(seat, session)
     print(briefing(seat, session))
+
+
+def report(days):
+    first = (date.today() - timedelta(days=days)).isoformat()
+    for folder in sorted((HOME / "seats").glob("*")):
+        try:
+            asked = json.loads(read(folder / "state.json"))["asked"]
+        except (OSError, ValueError, KeyError):
+            asked = []
+        log = folder / "improvements.md"
+        lines = [l.strip(" -|") for l in read(log).splitlines()] if log.is_file() else []
+        lines = [l for l in lines if re.match(r"\d{4}-\d{2}-\d{2}", l) and l[:10] >= first]
+        nothing = [l for l in lines if re.match(r"[\d-]+\s*\|\s*none\b", l, re.I)]
+        recent = sum(t > time.time() - days * 86400 for t in asked)
+        print(f"{folder.name}: {recent} check-ins, {len(lines) - len(nothing)} improvements, {len(nothing)} with nothing to fix")
+        for line in lines:
+            print(f"  - {line}")
 
 
 def main():
@@ -77,6 +102,8 @@ def main():
     p = sub.add_parser("stop")
     p.add_argument("--session", required=True)
     sub.add_parser("list")
+    p = sub.add_parser("report")
+    p.add_argument("--days", type=int, default=7)
     sub.add_parser("hook")
     a = ap.parse_args()
 
@@ -87,13 +114,15 @@ def main():
     if a.cmd == "start":
         start(a.seat, a.session)
     elif a.cmd == "stop":
-        link = HOME / "sessions" / a.session
-        print(f"{read(link).strip()} is no longer linked to this session" if link.is_file() else "this session is not linked to a seat")
-        link.unlink(missing_ok=True)
+        linked = HOME / "sessions" / a.session
+        print(f"{read(linked).strip()} is no longer linked to this session" if linked.is_file() else "this session is not linked to a seat")
+        linked.unlink(missing_ok=True)
     elif a.cmd == "list":
         links = [(f.name, read(f).strip()) for f in (HOME / "sessions").glob("*")]
         for folder in sorted((HOME / "seats").glob("*")):
             print(folder.name, *[s for s, seat in links if seat == folder.name])
+    elif a.cmd == "report":
+        report(a.days)
     else:
         try:
             event = json.load(sys.stdin)
@@ -102,6 +131,8 @@ def main():
         session = event.get("session_id") or ""
         seat = seat_of(session, event.get("session_title"))
         if seat:
+            if NAME.fullmatch(session):
+                link(seat, session)  # the Stop hook gets no session name, so a seat found by name is linked here
             print(briefing(seat, session))
 
 

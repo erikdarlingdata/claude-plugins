@@ -10,6 +10,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python -c \"import sys; sys.exit(sys.version_info < (3, 8))\" </dev/null >/dev/null 2>&1; then python \"${CLAUDE_PLUGIN_ROOT}/scripts/checkin.py\"; else python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/checkin.py\"; fi",
+            "timeout": 60
+          }
+        ]
+      }
     ]
   }
 }

@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -62,6 +63,11 @@ class Coordinator(Base):
         self.assertIn("# Coordinator charter", self.hook(session_id="abc-123", source="compact"))
         self.assertIn("# Coordinator charter", self.hook(session_id="new", session_title="releases", source="clear"))
 
+    def test_a_seat_found_by_name_is_linked(self):
+        self.start()
+        self.hook(session_id="new", session_title="releases", source="clear")
+        self.assertIn("# Coordinator charter", self.hook(session_id="new"))
+
     def test_bad_hook_input_does_not_fail(self):
         p = self.run_script("coordinator.py", "hook", stdin="not json")
         self.assertEqual((p.returncode, p.stdout), (0, ""))
@@ -101,6 +107,113 @@ class Friction(Base):
         self.assertIn("rule | waited | 9 min | drop it  [agent-a]", out)
         self.assertNotIn("early", out)
         self.assertIn("s2: 1 reports, 0 with a FRICTION line", out)
+
+
+class Checkin(Base):
+    """A linked seat whose last check-in was some hours ago, with a transcript to measure."""
+
+    def setUp(self):
+        super().setUp()
+        self.run_script("coordinator.py", "start", "releases", "--session", "s1")
+        self.seat = self.home / "seats/releases"
+        self.transcript = self.home / "projects/p/s1.jsonl"
+        self.transcript.parent.mkdir(parents=True)
+        self.transcript.write_text("", encoding="utf-8")
+
+    def state(self, hours, **more):
+        t = time.time()
+        base = {"last": t - hours * 3600, "asked": [], "weekly": t, "session": "s1", "offset": 0}
+        (self.seat / "state.json").write_text(json.dumps({**base, **more}), encoding="utf-8")
+
+    def call(self, command, minutes=0, error="", tool="Bash"):
+        t = time.time() - 3600
+        stamp = lambda s: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(s))
+        n = os.urandom(4).hex()
+        use = {"type": "tool_use", "id": n, "name": tool, "input": {"command": command}}
+        result = {"type": "tool_result", "tool_use_id": n, "content": error or "ok", "is_error": bool(error)}
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "assistant", "timestamp": stamp(t), "message": {"content": [use]}}) + "\n")
+            f.write(json.dumps({"type": "user", "timestamp": stamp(t + minutes * 60), "message": {"content": [result]}}) + "\n")
+
+    def stop(self, **event):
+        base = {"session_id": "s1", "transcript_path": str(self.transcript), "last_assistant_message": "Done."}
+        p = self.run_script("checkin.py", stdin=json.dumps({**base, **event}))
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        return json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"] if p.stdout else ""
+
+    def test_first_stop_only_starts_the_clock(self):
+        self.assertEqual(self.stop(), "")
+        self.assertTrue((self.seat / "state.json").is_file())
+
+    def test_measures_slow_failed_repeated_and_refused(self):
+        self.state(5)
+        self.call("make gate", minutes=31)
+        for _ in range(5):
+            self.call("gh pr checks 1", error="Exit code 1")
+        self.call("rm x", error="The user doesn't want to proceed with this tool use.")
+        out = self.stop()
+        self.assertIn("Longest: Bash `make gate`, 31 minutes", out)
+        self.assertIn("5 tool calls failed. Most often: Bash `gh pr` 5 times", out)
+        self.assertIn("same command 5 times: `gh pr checks 1`", out)
+        self.assertIn("stopped or refused something 1 times", out)
+        self.assertEqual(self.stop(), "", "a second check-in must wait for the interval")
+
+    def test_long_commands_that_only_start_alike_are_not_the_same(self):
+        self.state(5)
+        for n in range(6):
+            self.call("x" * 200 + str(n))
+        self.assertEqual(self.stop(), "")
+
+    def test_waiting_for_the_owner_is_not_a_slow_call(self):
+        self.state(5)
+        self.call("", minutes=50, tool="AskUserQuestion")
+        self.assertEqual(self.stop(), "")
+
+    def test_silent_when_too_soon_continuing_asking_or_not_a_seat(self):
+        self.call("make gate", minutes=31)
+        self.state(1)
+        self.assertEqual(self.stop(), "")
+        self.state(5)
+        self.assertEqual(self.stop(stop_hook_active=True), "")
+        self.assertEqual(self.stop(session_id="other"), "")
+        self.assertEqual(self.stop(last_assistant_message="Shall I merge it?"), "")
+        self.assertNotEqual(self.stop(), "", "the question only delays it")
+
+    def test_quiet_for_a_day_when_nothing_stands_out(self):
+        self.state(5)
+        self.assertEqual(self.stop(), "")
+        self.state(25)
+        self.assertIn("Nothing stood out", self.stop())
+
+    def test_subagent_friction_is_quoted(self):
+        self.state(5)
+        f = self.home / "projects/p/s1/subagents/agent-a.jsonl"
+        f.parent.mkdir(parents=True)
+        f.write_text(json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z",
+                                 "message": {"content": "done\nFRICTION: rule | waited | 9 min | drop it"}}), encoding="utf-8")
+        self.assertIn("A subagent reported: rule | waited | 9 min | drop it", self.stop())
+
+    def test_overdue_trial_and_an_unanswered_checkin(self):
+        self.state(5, asked=[time.time() - 5 * 3600])
+        (self.seat / "page.md").write_text("## Trial now\nEnds 2026-01-02.\n## Rules\n2099-01-01\n", encoding="utf-8")
+        out = self.stop()
+        self.assertIn("due to end on 2026-01-02", out)
+        self.assertIn("You wrote nothing down after the last check-in", out)
+
+    def test_weekly_compares_with_an_older_page(self):
+        (self.seat / "history").mkdir()
+        (self.seat / "history/2026-01-01.md").write_text("old", encoding="utf-8")
+        self.state(5, weekly=time.time() - 8 * 86400)
+        self.assertIn("2026-01-01.md", self.stop())
+        self.assertEqual(len(list((self.seat / "history").glob("*.md"))), 2)
+
+    def test_report_counts_rows(self):
+        today = time.strftime("%Y-%m-%d")
+        self.state(5, asked=[time.time()])
+        (self.seat / "improvements.md").write_text(f"{today} | process | slow gate | one run | 27 min, 9 min\n- {today} | none | quiet day\n2020-01-01 | self | old | x | y\n", encoding="utf-8")
+        out = self.run_script("coordinator.py", "report").stdout
+        self.assertIn("releases: 1 check-ins, 1 improvements, 1 with nothing to fix", out)
+        self.assertNotIn("2020-01-01", out)
 
 
 if __name__ == "__main__":
