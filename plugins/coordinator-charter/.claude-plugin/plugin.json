@@ -2,7 +2,7 @@
   "name": "coordinator-charter",
   "displayName": "Coordinator Charter",
   "description": "Turns a long-lived session into a coordinator that improves how its work gets done. One command assigns the seat. The charter covers noticing friction, fixing it the second time, questioning rules that cost more than they save, catching what gets slowly worse, listening to subagents, running small trials, and telling the owner without being asked. It comes back after every restart and compaction, and a timer measures the session every few hours and speaks up when something passed a limit.",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "author": {
     "name": "Erik Darling",
     "email": "erik@erikdarling.com",

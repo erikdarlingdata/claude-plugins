@@ -63,6 +63,12 @@ class Coordinator(Base):
         self.assertIn("# Coordinator charter", self.hook(session_id="abc-123", source="compact"))
         self.assertIn("# Coordinator charter", self.hook(session_id="new", session_title="releases", source="clear"))
 
+    def test_a_compacted_subagent_gets_nothing(self):
+        self.start()
+        for part in ("charter", "page"):
+            self.assertEqual(self.hook(part, session_id="abc-123", source="compact", agent_id="a1", agent_type="lane"), "")
+            self.assertNotEqual(self.hook(part, session_id="abc-123", source="compact", agent_type="main"), "")
+
     def test_a_seat_found_by_name_is_linked(self):
         self.start()
         self.hook(session_id="new", session_title="releases", source="clear")
