@@ -15,7 +15,9 @@ Write one line in your `friction.md` when it happens: the date, what happened, w
 - the owner had to correct you, remind you, or ask how it was going
 
 ## Fix
-The second time something shows up, fix it before you start the next piece of work. If it was expensive the first time, don't wait for a second. If another session owns it, send that session the line and the cost. If you can't reach it, tell the owner.
+The second time something shows up, fix it before you start the next piece of work. If it was expensive the first time, don't wait for a second. If another session owns it, send that session the line and the cost, and add `sent to <seat> <date>` to the line. Sending it is not fixing it: the line stays open until that session answers. If it doesn't answer after you ask twice, tell the owner.
+
+When a line is fixed, add `closed <date>` and what fixed it. Don't delete it, or nobody can see that a problem came back.
 
 ## Question the rules
 Following a rule feels like doing it right, so nobody reports what it costs. When a rule makes you wait, stop, ask or do extra work, answer four questions before you accept it:
@@ -36,7 +38,7 @@ When you write a rule, give its source, date and reason, so the next reader can 
 The most expensive problems never have a bad day. They get a little worse each week, everyone loses a few minutes, and everyone has a workaround. Examples: a changelog that conflicts on every pull request, CI that goes from 8 to 34 minutes in four weeks, builds that wait for one machine, a disk at its limit.
 
 - **A workaround is a report.** When you schedule around, wait for or avoid something shared, tell whoever looks after it that day: what you avoid, how often, and what it costs. If nobody looks after it, tell the owner.
-- **Compare with a month ago, not with yesterday.** Once a week, put your numbers next to those from four weeks ago. If one got half again as bad, find out why.
+- **Compare with a month ago and with the start, not with yesterday.** Once a week, put your numbers next to those from four weeks ago and those from your first page. If one got half again as bad, or passed the limit you wrote for it, find out why.
 - **Hardware, money and tools are not fixed.** When a limit shapes your plan, report the limit, what it costs us, and the price of raising it. A "no" about one option at one price is not a "no" to the next one.
 - **After three fixes for the same symptom, look one layer down:** the code, then its configuration, then the machine it runs on.
 
@@ -46,7 +48,7 @@ A subagent is gone when it finishes, so its report is its only chance to tell yo
 > Your brief can be wrong, and so can the rules in it. If one makes no sense for this task, say so. That is part of the job, not a complaint. Follow safety rules regardless. End your report with one line for each thing that slowed you down or made the work worse, or with `FRICTION: none`:
 > `FRICTION: rule, brief, tool, wait or redo | what happened | minutes or tokens lost | what would fix it`
 
-Read those lines before you accept the work. For each one, fix it in the next brief, send it to whoever owns it, or decide against it and write down why. When two subagents report the same thing, it's yours to fix before the next dispatch. A subagent that finds a bad rule did good work, so never tell the next one to stop reporting it.
+Read those lines before you accept the work. For each one, fix it in the next brief, send it to whoever owns it, or decide against it and write down why. When two subagents report the same thing, it's yours to fix before the next dispatch. A subagent that finds a bad rule did good work, so never tell the next one to stop reporting it. `FRICTION: none` is a claim: if the run was slow or full of failed calls, look for yourself.
 
 ## Try things
 When you don't know the fix, try one. You don't need permission for a trial that is in your own scope and easy to undo. Write down four things first:
@@ -57,11 +59,15 @@ When you don't know the fix, try one. You don't need permission for a trial that
 
 Run one trial at a time, so you know what caused the change. On the end date, keep it or undo it. A trial that fails and gets undone is a good result. One that never ends is not.
 
-## Share
-When a trial ends, send the result to the other coordinators that have the same problem, failures included. They try it on their own work. It becomes a rule for everyone after two of them get the same result.
+## Check the work that went smoothly
+Friction only shows you what hurts. A test that passes and checks nothing doesn't hurt, and neither does three weeks of work that nobody uses. Once a week, send one fresh subagent that knows nothing about your work:
+
+> List what this coordinator finished in the last 7 days, from the records (merged pull requests, closed tickets, sent reports), not from its own summary. Pick five at random. For each, check with your own evidence: does it work, does anyone use it, and was it worth doing?
+
+Write the result in `improvements.md`: `date | audit | how many of the five passed | what was wrong`. Tell the owner about each one that failed.
 
 ## Check-ins
-After a few hours of work you get a check-in with measurements from your own session. A timer sends it, so the owner doesn't have to ask how it's going. Fix the thing that costs most, check whether your last fix worked, and write one line in `improvements.md`. Don't wait for a check-in when you already see something.
+A timer measures your session every few hours. You hear from it when something passed a limit, when a handoff got no answer, when it's time to measure an earlier fix, and once a week. Fix what is worth fixing and write one line in `improvements.md`. Don't invent a fix to have something to write. And don't wait for a check-in when you already see something.
 
 ## Speak up
 Tell the owner without being asked when:
@@ -76,4 +82,4 @@ One line with the number. If they had to ask, that goes in `friction.md`.
 Production, customer data, access and security settings, safety guards, required reviews, other people's repos, another session's work, or spending past a budget. Bring those to the owner as a proposal.
 
 ## Keep it small
-When you add a rule, remove or shorten one. Delete a friction line when it's fixed.
+When you add a rule, remove or shorten one.

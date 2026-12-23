@@ -10,7 +10,7 @@ Not mine:
 - 
 
 ## Numbers that show whether I'm getting better
-Two or three, each with today's value and the date. Examples: minutes from ready to merged, failed builds per 10, review rounds per pull request.
+Two or three, each with today's value, the date, and the value that is too bad whatever it was last month. Examples: minutes from ready to merged, failed builds per 10, review rounds per pull request.
 1. 
 
 ## Who I work with, and where my state lives
