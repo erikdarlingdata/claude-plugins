@@ -127,7 +127,8 @@ export const register: Register = (on, options) => {
       await patch($, id, t => ({ ...t, hasEditNudge: true }))
       notes.push(
         `subagent-wall: about ${Math.round(tracked.context / 1000)}k tokens of context and no file edited yet. ` +
-        'Stop exploring: make the change now from what you know, or report what blocks you.',
+        'If your task is to change code, stop exploring: make the change now from what you know, or report what ' +
+        'blocks you. If it is read-only, such as a review, carry on and finish your checks.',
       )
     }
 
