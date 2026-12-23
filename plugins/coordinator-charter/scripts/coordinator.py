@@ -141,6 +141,8 @@ def main():
             event = json.load(sys.stdin)
         except ValueError:
             return
+        if event.get("agent_id"):
+            return  # a subagent that was compacted; it has the coordinator's session id
         session = event.get("session_id") or ""
         seat = seat_of(session, event.get("session_title"))
         if seat:
