@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python -c \"import sys; sys.exit(sys.version_info < (3, 8))\" </dev/null >/dev/null 2>&1; then python \"${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py\" hook; else python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py\" hook; fi",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

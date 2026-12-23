@@ -738,6 +738,36 @@
         "effort",
         "footer"
       ]
+    },
+    {
+      "name": "coordinator-charter",
+      "displayName": "Coordinator Charter",
+      "source": "./plugins/coordinator-charter",
+      "description": "Turns a long-lived session into a coordinator that improves how its work gets done. One command assigns the seat. The charter covers noticing friction, fixing it the second time, questioning rules that cost more than they save, catching what gets slowly worse, listening to subagents, running small trials, and telling the owner without being asked. It comes back after every restart and compaction.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Erik Darling",
+        "email": "erik@erikdarling.com",
+        "url": "https://erikdarling.com"
+      },
+      "homepage": "https://erikdarling.com",
+      "repository": "https://github.com/erikdarlingdata/claude-plugins",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "claude-code",
+        "coordinator",
+        "subagents",
+        "continuous-improvement",
+        "multi-agent"
+      ],
+      "tags": [
+        "claude-code",
+        "coordinator",
+        "subagents",
+        "continuous-improvement",
+        "multi-agent"
+      ]
     }
   ]
 }
