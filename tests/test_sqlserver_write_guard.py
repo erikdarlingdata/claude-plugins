@@ -792,11 +792,24 @@ cases += [
 ]
 
 # A note about sqlcmd isn't SQL, unless something in the command could run it.
+_PYNOTE = "p = 'brief.md'\ns = open(p).read()\nnew = s + 'columns drop `-W` in sqlcmd; UPDATE dbo.t SET x = 1'\nopen(p, 'w').write(new)"
 _NOTE = "caught now: sqlcmd -i. An UPDATE to the copy is DENY even with copy_servers set"
 cases += [
     ("allow", "a note with printf", B, f"printf '%s\\n' \"{_NOTE}\" >> notes.md", None),
     ("allow", "a note with echo", B, f"cd /x && echo '{_NOTE}' > \"$D/notes.txt\"; ls -la", None),
     ("allow", "a note in a heredoc", B, f"cat >> notes.md <<'EOF'\n{_NOTE} `now`\nEOF\ngit commit -F notes.md", None),
+    ("allow", "python edits a note", B, f"cd ~/w && python3 - <<'EOF'\n{_PYNOTE}\nEOF\ngrep -c sql brief.md", None),
+    ("allow", "python edits two notes", B,
+     f"python3 - <<'EOF'\n{_PYNOTE}\nEOF\nx=$(grep '^02|' extras.txt | cut -d'|' -f2-); python3 - \"$x\" <<'EOF'\n"
+     "import sys\nt = open('a.md').read().replace('@X@', sys.argv[1])\nopen('b.md', 'w').write(t)\nEOF\nmkdir -p out", None),
+    ("deny", "python runs sqlcmd", B,
+     f"python3 - <<'EOF'\nimport subprocess\n{_PYNOTE}\nsubprocess.run(['sqlcmd', '-S', '{P}', '-Q', new])\nEOF", None),
+    ("deny", "python runs sqlcmd through os", B, f"python3 - <<'EOF'\nimport os\n{_PYNOTE}\nos.system('sqlcmd -Q ' + new)\nEOF", None),
+    ("deny", "python hides os", B, f"python3 - <<'EOF'\nimport os as o\n{_PYNOTE}\no.system('sqlcmd ' + new)\nEOF", None),
+    ("deny", "python writes a note that bash runs", B, f"python3 - <<'EOF'\n{_PYNOTE}\nEOF\nbash brief.md", None),
+    ("deny", "python writes a note that sqlcmd reads", B, f"python3 - <<'EOF'\n{_PYNOTE}\nEOF\nsqlcmd -S {P} -i brief.md", None),
+    ("deny", "python writes a script", B, f"python3 - <<'EOF'\n{_PYNOTE}\nopen('x.sh', 'w').write(new)\nEOF", None),
+    ("deny", "python prints to sqlcmd", B, f"python3 - <<'EOF' | sqlcmd -S {P}\n{_PYNOTE}\nprint(new)\nEOF", None),
     ("deny", "a note to the terminal", B, f"echo '{_NOTE}'", None),
     ("deny", "a script, not a note", B, f"echo '{_NOTE}' > x.sh", None),
     ("deny", "a note, then sqlcmd reads it", B, f"echo 'UPDATE dbo.t SET x = 1' > n.txt; sqlcmd -S {P} -i n.txt", None),
