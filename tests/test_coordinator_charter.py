@@ -220,8 +220,17 @@ class Checkin(Base):
         self.job("Review it", 200, tool="Agent")
         self.assertEqual(self.stop(), "")
         self.state(8)
-        self.job("Queue the gate again", 80)
-        self.assertIn("2 background jobs took over 10 minutes, 133 minutes added up. Longest: Bash `Queue the gate again`, 80", self.stop())
+        self.job("Build PerformanceMonitor", 80)
+        self.assertIn("2 background jobs took over 10 minutes, 133 minutes added up. Longest: Bash `Build PerformanceMonitor`, 80", self.stop())
+
+    def test_a_notice_that_comes_again_does_not_stretch_the_job(self):
+        self.job("Build it", 45, ago=310)
+        notice = json.loads(self.transcript.read_text().splitlines()[-1])["content"]
+        t = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - 60))
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "user", "timestamp": t, "message": {"content": notice}}) + "\n")
+        self.state(5)
+        self.assertEqual(self.stop(), "")
 
     def test_one_kind_speaks_once_a_day(self):
         self.call("make gate", minutes=31)
@@ -229,6 +238,19 @@ class Checkin(Base):
         self.assertEqual(self.stop(), "")
         self.state(5, told={"slow": time.time() - 25 * 3600})
         self.assertIn("31 minutes", self.stop())
+
+    def test_a_new_error_speaks_while_an_old_one_is_quiet(self):
+        for _ in range(5):
+            self.call("a", error="HTTP 502")
+        old = time.time() - 6 * 3600
+        self.state(5, told={"failed Bash: HTTP 502": old})
+        self.assertEqual(self.stop(), "")
+        for _ in range(5):
+            self.call("b", error="permission denied")
+        self.state(5, told={"failed Bash: HTTP 502": old})
+        self.assertIn("permission denied", self.stop())
+        told = json.loads((self.seat / "state.json").read_text())["told"]
+        self.assertEqual(told["failed Bash: HTTP 502"], old, "being shown along does not renew it")
 
     def test_each_session_has_its_own_clock(self):
         self.run_script("coordinator.py", "start", "releases", "--session", "s2")
@@ -239,7 +261,8 @@ class Checkin(Base):
 
     def test_bad_files_and_settings_do_not_stop_it(self):
         self.call("make gate", minutes=31)
-        for bad in ("[]", "null", "{", '{"last": 0}', '"x"'):
+        for bad in ("[]", "null", "{", '{"last": 0}', '"x"',
+                    '{"seen": {"s1": [1, 2]}, "told": {}, "asked": [], "weekly": 9999999999}'):
             with self.subTest(state=bad):
                 (self.seat / "state.json").write_text(bad, encoding="utf-8")
                 self.assertEqual(self.stop(), "")
@@ -350,10 +373,11 @@ class Checkin(Base):
             (f"{old} | PR closed without merge | sent to infra {old}", True), ("- 12-08 | x | sent to infra 12-10", True),
             (f"- {old} | x | sent to a {old}, answered {old}. Then sent to b {old}", True),
             (f"- {old} | x | sent to infra {old}, asked again {today}", False), (f"- {old} | x | sent to infra {old}, owner told {old}", False),
-            (f"- {old} | x | sent to infra {old} | closed {old}: new disk", False), (f"{old} | a slow gate", False))]
+            (f"- {old} | x | sent to infra {old} | closed {old}: new disk", False), (f"{old} | a slow gate", False),
+            (f"- {old} | x | sent to infra {old} | rollout {soon}", True), (f"{old}T09:00:00Z | x | sent to infra {old}", True))]
         cases += [("improvements.md", line, fires) for line, fires in (
             (f"- {old} | x | check {old}", True), (f"- {old} | x | **check** on <{old}>", True), (f"- {old} | x | check: {old} (next gate)", True), (f"- {old} | x | re-check | {old}", True),
-            (f"- {old} | x | check {old}: 8 min, kept", False), (f"- {old} | x | check {old} kept", False), (f"- {old} | x | check {old}: no change, check {soon}", False))]
+            (f"- {old} | x | check {old} (PR #123 is open)", True), (f"- {old} | x | check {old}: 8 min, kept", False), (f"- {old} | x | check {old} kept", False), (f"- {old} | x | check {old}: no change, check {soon}", False))]
         for name, line, fires in cases:
             with self.subTest(line=line):
                 for f in ("friction.md", "improvements.md"):
@@ -362,10 +386,16 @@ class Checkin(Base):
                 self.assertEqual(bool(self.stop()), fires)
 
     def test_many_handoffs_do_not_hide_a_due_check(self):
-        (self.seat / "friction.md").write_text("2026-01-01 | x | sent to infra 2026-01-02\n" * 9, encoding="utf-8")
+        (self.seat / "friction.md").write_text("".join(f"2026-01-01 | x{n} | sent to infra 2026-01-02\n" for n in range(5)), encoding="utf-8")
         (self.seat / "improvements.md").write_text("2026-01-01 | x | check 2026-01-02\n", encoding="utf-8")
         self.state(5)
-        self.assertIn("Measure this now", self.stop())
+        out = self.stop()
+        self.assertIn("Measure this now", out)
+        self.assertNotIn("x4", out)
+        self.state(5, told=json.loads((self.seat / "state.json").read_text())["told"])
+        self.assertIn("x4", self.stop(), "the rest comes at the next check")
+        self.state(5, told=json.loads((self.seat / "state.json").read_text())["told"])
+        self.assertEqual(self.stop(), "")
 
     def test_overdue_trial_and_an_unanswered_checkin(self):
         self.state(5, asked=[time.time() - 5 * 3600])

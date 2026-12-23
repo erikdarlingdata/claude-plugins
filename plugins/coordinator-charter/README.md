@@ -45,7 +45,7 @@ A charter read at the start fades during long work, so a `Stop` hook brings it u
 - a handoff that another seat left unanswered for 2 days
 - an earlier fix whose number is due, or a trial past its end date
 
-Each kind can cause a check-in at most once a day.
+The same error, handoff or kind of wait can cause a check-in at most once a day.
 
 Once a week it also asks for the seat's numbers next to those from about a month ago and from the first page, for the friction lines that are still open, and for the audit of finished work.
 

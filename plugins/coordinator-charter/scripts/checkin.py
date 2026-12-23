@@ -2,7 +2,7 @@
 """Stop hook: every few hours, measure a coordinator's own session, and speak up when something passed a limit.
 
 Reads the hook JSON on stdin. Silent for other sessions, when it is too soon, and when nothing passed a limit.
-Each kind of fact can cause a check-in at most once a day.
+The same fact can cause a check-in at most once a day.
 $COORDINATOR_CHECKIN_HOURS sets how often it measures (default 4, 0 turns check-ins off).
 """
 import json
@@ -30,7 +30,7 @@ MAX_READ = 100_000_000     # transcripts can be gigabytes, so read only the newe
 WAITS_ON_PEOPLE = {"AskUserQuestion", "ExitPlanMode"}
 SUBAGENT_TOOLS = {"Agent", "Task"}
 REFUSED = ("[Request interrupted by user", "The user doesn't want to proceed")
-WATCHER = re.compile(r"watch|listen|poll|monitor|inbox|re-?arm|tail -f", re.I)  # meant to run long
+WATCHER = re.compile(r"\b(watch|listen|poll|monitor|inbox|re-?arm|tail\b)", re.I)  # meant to run long
 DATE = r"\d{4}-\d{2}-\d{2}"
 
 
@@ -93,10 +93,17 @@ def session_facts(path, offset, since):
                 command = str(given.get("command") or "")
                 about = str(given.get("description") or " ".join(command.split()))[:60]
                 calls[b.get("id")] = (b.get("name"), f"{b.get('name')} `{about}`" if about else str(b.get("name")), when,
-                                      bool(given.get("run_in_background")) and b.get("name") not in SUBAGENT_TOOLS and not WATCHER.search(about + command))
-            elif when < since:
+                                      bool(given.get("run_in_background")) and b.get("name") not in SUBAGENT_TOOLS and not WATCHER.search(about))
                 continue
-            elif b.get("type") == "tool_result":
+            text = str(b.get("text") or "")
+            # The first notice ends a job. The same notice can come again later, when the session reads it.
+            for call in re.findall(r"<tool-use-id>([^<]+)<", text) if "<task-notification>" in text else []:
+                _, label, began, waited = calls.pop(call, ("", "", when, False))
+                if waited and began and when >= since and when - began >= SLOW:
+                    background.append((when - began, label))
+            if when < since:
+                continue
+            if b.get("type") == "tool_result":
                 name, label, began, _ = calls.get(b.get("tool_use_id"), ("", "", when, False))
                 error = error_line(b.get("content")) if b.get("is_error") else ""
                 if error.startswith(REFUSED):
@@ -105,21 +112,14 @@ def session_facts(path, offset, since):
                     failed[f"{name or 'A tool'}: {error}"] += 1
                 if when - began >= SLOW and name not in WAITS_ON_PEOPLE | SUBAGENT_TOOLS:
                     slow.append((when - began, label))
-            else:
-                text = str(b.get("text"))
-                if row.get("type") == "user" and text.startswith(REFUSED[0]):
-                    refused.append(when)
-                if "<task-notification>" in text:
-                    for call in re.findall(r"<tool-use-id>([^<]+)<", text):
-                        name, label, began, waited = calls.pop(call, ("", "", when, False))
-                        if waited and began and when - began >= SLOW:
-                            background.append((when - began, label))
+            elif row.get("type") == "user" and text.startswith(REFUSED[0]):
+                refused.append(when)
     out = []
     if sum(s for s, _ in slow) >= WAITED:
         out.append(("slow", total("tool calls", slow)))
     if sum(s for s, _ in background) >= BACKGROUND:
         out.append(("background", total("background jobs", background)))
-    out += [("failed", f"The same error {n} times. {error}") for error, n in failed.most_common(3) if n >= FAILED]
+    out += [(f"failed {error}", f"The same error {n} times. {error}") for error, n in failed.most_common(3) if n >= FAILED]
     # One refusal can leave two rows.
     refused = [t for i, t in enumerate(refused) if not i or t - refused[i - 1] > 5]
     if len(refused) >= STOPPED:
@@ -159,11 +159,11 @@ def subagent_facts(folder, since):
 
 def entries(log):
     """The lines that start with a date. The rest is headings and instructions."""
-    return [l for l in log.splitlines() if re.match(rf"[\s*-]*(\d\d-\d\d|{DATE})\b", l)]
+    return [l for l in log.splitlines() if re.match(rf"[\s*-]*(\d\d-\d\d|{DATE})(?!\d)", l)]
 
 
 def due(friction, improvements):
-    """Handoffs nobody answered, and changes whose number is due."""
+    """Two lists: handoffs nobody answered, and changes whose number is due."""
     today, limit = date.today().isoformat(), (date.today() - timedelta(days=UNANSWERED)).isoformat()
     handoffs, checks = [], []
     for line in entries(friction):
@@ -176,15 +176,17 @@ def due(friction, improvements):
         dates = re.findall(DATE, rest)
         if not dates:
             handoffs.append(f"This handoff has no date, so nobody can see how long it waits. Add it as YYYY-MM-DD: {shown}")
-        elif max(dates) <= limit:
-            handoffs.append(f"No answer from {sent[-1].group(1).strip('(),.:;|')} since {max(dates)}: {shown}. Ask again and add `asked again <date>`. If you already asked twice, tell the owner and add `owner told <date>`.")
+            continue
+        last = max((d for d in dates if d <= today), default=today)
+        if last <= limit:
+            handoffs.append(f"No answer from {sent[-1].group(1).strip('(),.:;|')} since {last}: {shown}. Ask again and add `asked again <date>`. If you already asked twice, tell the owner and add `owner told <date>`.")
     for line in entries(improvements):
         checks_here = list(re.finditer(rf"\bcheck\b[\s:*<|(]*(?:on|by|at)?[\s:*<(|]*({DATE})", line, re.I))
         if not checks_here or checks_here[-1].group(1) > today:
             continue
-        if not re.search(r"\d|\b(kept|undid|undone|dropped)\b", line[checks_here[-1].end():], re.I):
+        if not re.search(r"\d|\b(kept|undid|undone|dropped)\b", re.sub(r"#\d+", "", line[checks_here[-1].end():]), re.I):
             checks.append(f"Measure this now and write the number after the date: {line.strip(' -*')[:200]}. If it didn't get better, undo it.")
-    return handoffs[:3] + checks[:3]
+    return handoffs, checks
 
 
 def trial_overdue(page):
@@ -206,6 +208,7 @@ def load(path):
     try:
         state = json.loads(read(path))
         assert all(isinstance(state[k], t) for k, t in (("seen", dict), ("told", dict), ("asked", list), ("weekly", (int, float))))
+        state["seen"] = {s: v for s, v in state["seen"].items() if isinstance(v, list) and len(v) == 3 and all(isinstance(n, (int, float)) for n in v)}
         return state
     except (OSError, ValueError, KeyError, TypeError, AssertionError):
         return {}
@@ -241,7 +244,7 @@ def checkin(event, now):
     if session in state["seen"] and now - since < DAY and re.search(r"\?[*_`)\"'”’\s]*$", event.get("last_assistant_message") or ""):
         return ""
     if size < end:
-        before = 0  # the transcript was rewritten
+        before = end = 0  # the transcript was rewritten
 
     def save():
         state["seen"].pop(session, None)
@@ -258,13 +261,16 @@ def checkin(event, now):
     # Subagents count from the last time the seat wrote something down, or was asked to.
     heard = max([f.stat().st_mtime for f in (friction, log) if f.is_file()] + state["asked"][-1:] + [now - 7 * DAY])
     agents, reported = subagent_facts(transcript.with_suffix(""), heard) if transcript else ([], False)
-    facts += [("due", f) for f in due(noted, changed)]
+    told = {k: t for k, t in state["told"].items() if now - t < DAY}
+    for items in due(noted, changed):
+        # The ones not raised today come first, so a long list can't hide the rest for good.
+        facts += [(f, f) for f in sorted(items, key=lambda f: f in told)[:3]]
     overdue = trial_overdue(words)
     if overdue:
-        facts.append(("due", f"Your trial was due to end on {overdue}. Keep it or undo it, and write that on your page."))
-    kinds = {k for k, _ in facts} | ({"subagents"} if reported else set())
+        facts.append(("trial", f"Your trial was due to end on {overdue}. Keep it or undo it, and write that on your page."))
+    fresh = ({k for k, _ in facts} | ({"subagents"} if reported else set())) - set(told)
     weekly = now - state["weekly"] >= 7 * DAY
-    if not weekly and all(now - state["told"].get(k, 0) < DAY for k in kinds):
+    if not (weekly or fresh):
         save()
         return ""
 
@@ -290,7 +296,7 @@ Dates are YYYY-MM-DD. Look at what costs most: in how you work, your subagents, 
 3. If no fix is worth its cost, change nothing and write: date | none | why. That is a good answer when it's true.
 4. Tell the owner only what the charter says to speak up about, in one line with the number. If your last message left something for them, repeat it at the end.""")
     state["asked"] = [t for t in asked if now - t < 60 * DAY] + [now]
-    state["told"].update((k, now) for k in kinds)
+    state["told"] = {**told, **{k: now for k in fresh}}
     if weekly:
         state["weekly"] = now
     save()
