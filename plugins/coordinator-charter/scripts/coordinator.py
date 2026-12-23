@@ -2,7 +2,7 @@
 """Make a session a coordinator, and give it the charter again at every start.
 
     coordinator.py start <seat> --session <id>   create the seat's folder if it is new, and link the session
-    coordinator.py stop --session <id>           unlink the session; the seat's files stay
+    coordinator.py stop --session <id>           stop giving the session the charter; the seat's files stay
     coordinator.py list                          show the seats and their sessions
     coordinator.py report [--days 7]             what each seat improved after its check-ins
     coordinator.py hook charter|page             SessionStart hooks: read the hook JSON on stdin
@@ -27,11 +27,18 @@ LIMIT = 9500  # Claude Code moves hook output over 10,000 characters to a file
 
 
 def read(path):
-    return path.read_text(encoding="utf-8")
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def write(path, text):
+    """Replace a file in one step, so a hook that runs at the same time never reads half of it."""
+    part = path.with_name(f"{path.name}.{os.getpid()}.part")
+    part.write_text(text, encoding="utf-8")
+    os.replace(part, path)
 
 
 def seat_of(session, title=""):
-    """The seat linked to this session id, or the seat with the session's name."""
+    """The seat linked to this session id, or the seat with the session's name. An empty link means stopped."""
     if NAME.fullmatch(session or ""):
         linked = HOME / "sessions" / session
         if linked.is_file():
@@ -47,7 +54,7 @@ def charter(seat, session):
     return (
         f"You are the coordinator `{seat}`. This is your charter. Your own page comes with it.\n"
         f"Your page: {page}\nYour friction log: {folder / 'friction.md'}\nYour improvements: {folder / 'improvements.md'}\n"
-        f"What your subagents reported: python3 \"{PLUGIN / 'scripts' / 'friction.py'}\" --days 7 --session {session}\n\n"
+        f"What your subagents reported: \"{sys.executable}\" \"{PLUGIN / 'scripts' / 'friction.py'}\" --days 7 --session {session}\n\n"
         + read(PLUGIN / "charter.md")
     )
 
@@ -61,8 +68,8 @@ def own_page(seat):
 
 
 def link(seat, session):
-    (HOME / "sessions").mkdir(exist_ok=True)
-    (HOME / "sessions" / session).write_text(seat + "\n", encoding="utf-8")
+    (HOME / "sessions").mkdir(parents=True, exist_ok=True)
+    write(HOME / "sessions" / session, seat + "\n")
 
 
 def start(seat, session):
@@ -73,7 +80,7 @@ def start(seat, session):
         page.write_text(read(PLUGIN / "page-template.md").replace("{seat}", seat), encoding="utf-8")
         print(f"New seat. Fill in {page}\n")
     if not log.exists():
-        log.write_text("# friction\n\nOne line when it happens: date | what happened | what it cost.\nSent to another seat: add `sent to <seat> <date>`, then `answered <date>`. Fixed: add `closed <date>: what fixed it`. Never delete a line.\n\n", encoding="utf-8")
+        log.write_text("# friction\n\nOne line when it happens: date | what happened | what it cost.\nSent to another seat: add `sent to <seat> <date>`, then `answered <date>`. Fixed: add `closed <date>: what fixed it`. Never delete a line. Dates are YYYY-MM-DD.\n\n", encoding="utf-8")
     link(seat, session)
     print(charter(seat, session), own_page(seat), sep="\n---\n\n")
 
@@ -89,8 +96,9 @@ def report(days):
         lines = [l.strip(" -|") for l in read(log).splitlines()] if log.is_file() else []
         lines = [l for l in lines if re.match(r"\d{4}-\d{2}-\d{2}", l) and l[:10] >= first]
         nothing = [l for l in lines if re.match(r"[\d-]+\s*\|\s*none\b", l, re.I)]
+        audits = [l for l in lines if re.match(r"[\d-]+\s*\|\s*audit\b", l, re.I)]
         recent = sum(t > time.time() - days * 86400 for t in asked)
-        print(f"{folder.name}: {recent} check-ins, {len(lines) - len(nothing)} improvements, {len(nothing)} with nothing to fix")
+        print(f"{folder.name}: {recent} check-ins, {len(lines) - len(nothing) - len(audits)} improvements, {len(audits)} audits, {len(nothing)} with nothing to fix")
         for line in lines:
             print(f"  - {line}")
 
@@ -121,7 +129,7 @@ def main():
     elif a.cmd == "stop":
         linked = HOME / "sessions" / a.session
         print(f"{read(linked).strip()} is no longer linked to this session" if linked.is_file() else "this session is not linked to a seat")
-        linked.unlink(missing_ok=True)
+        link("", a.session)  # an empty link, so the session's name doesn't bring the seat back
     elif a.cmd == "list":
         links = [(f.name, read(f).strip()) for f in (HOME / "sessions").glob("*")]
         for folder in sorted((HOME / "seats").glob("*")):
@@ -136,7 +144,7 @@ def main():
         session = event.get("session_id") or ""
         seat = seat_of(session, event.get("session_title"))
         if seat:
-            if NAME.fullmatch(session):
+            if NAME.fullmatch(session) and not (HOME / "sessions" / session).is_file():
                 link(seat, session)  # the Stop hook gets no session name, so a seat found by name is linked here
             print(charter(seat, session) if a.part == "charter" else own_page(seat))
 
