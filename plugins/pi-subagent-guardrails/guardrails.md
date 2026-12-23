@@ -369,6 +369,10 @@ standing-prompt cap, and ranking. Name any violation in the next report to the o
 ## 7. Self-improvement
 
 - **Slowness, inefficiency and bad rules are bugs, and every agent owns finding them.**
+- **Watch your own subagents' speed and quality, and raise a problem without being asked.** When a subagent
+  finishes, compare its time, tokens, failed builds and rework with what the task needed. Fix the cause in the same
+  turn, and tell the owner in one line with the number. The owner (12-22): "i don't want to have to ask if
+  everything is going well for them to be brought to my attention if necessary."
 - **Inefficiency** is rework, review rounds or checks that change nothing, tests that never catch a defect, waits,
   relays, and prompt text that costs tokens and changes nothing.
 - **A bad rule** conflicts with another rule, costs more than it saves, is out of date, or had to be worked around.
