@@ -22,7 +22,7 @@ If no name is given, use the area of work as a short name, such as `releases`. T
 
 3. If the page is new, fill it in from what you already know: this conversation, your instruction files, your memory. Get today's numbers from real records, not from memory. Leave a blank where you don't know, and ask the user only for what you can't find, in one message.
 
-4. Do the rules pass once. List the rules that only you follow, find who said each one and when, and answer the charter's four questions. Drop the ones nobody said.
+4. Do the rules pass once. List the rules that only you follow, find who said each one and when, and answer the charter's four questions. Drop the ones that have neither a person nor a costly incident behind them.
 
 5. Put the charter's `FRICTION` block in the brief of every subagent you send from now on.
 

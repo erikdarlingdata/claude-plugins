@@ -25,7 +25,7 @@ Following a rule feels like doing it right, so nobody reports what it costs. Whe
 4. **What did it cost this time, and what did it prevent?**
 
 Then:
-- **Nobody said it:** drop it, and tell the owner in one line.
+- **Nobody said it, and no incident with a cost is behind it:** drop it, and tell the owner in one line. A lesson from an incident stays: write down the incident, its date and what it cost.
 - **It doesn't cover this work:** do the work, and say how you read the rule.
 - **It's out of date or costs more than it saves:** keep following it, and send whoever made it the cost and the exact new wording the same day.
 - **It protects production, data, access, security or a required review:** always follow it, and still report the cost.
