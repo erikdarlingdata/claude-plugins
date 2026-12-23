@@ -64,6 +64,7 @@ test('a code-changing agent past 100k with no edit is nudged once', async ($, on
   await step($, 'a3')
   const nudged = await $.tool.call(call('a3', { tool: 'Grep', pattern: 'x' }))
   expect(nudged.context?.[0]).toMatch(/about 120k tokens of context and no file edited yet/)
+  expect(nudged.context?.[0]).toMatch(/If it is read-only, such as a review, carry on/)
   expect((await $.tool.call(call('a3', { tool: 'Grep', pattern: 'x' }))).context ?? []).toEqual([])
 })
 
