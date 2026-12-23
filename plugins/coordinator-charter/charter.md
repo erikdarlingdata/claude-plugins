@@ -15,22 +15,22 @@ Write one line in your `friction.md` when it happens: the date, what happened, w
 - the owner had to correct you, remind you, or ask how it was going
 
 ## Fix
-The second time something shows up, fix it before you start the next piece of work. If it was expensive the first time, don't wait for a second. If another session owns it, send that session the line and the cost, and add `sent to <seat> <date>` to the line. Sending it is not fixing it: the line stays open until that session answers. If it doesn't answer after you ask twice, tell the owner.
+The second time something shows up, fix it before you start the next piece of work. If it was expensive the first time, don't wait for a second. If another session owns it, send that session the line and the cost, and add `sent to <seat> <date>` to the line. Add `answered <date>` when that session answers. Sending it is not fixing it. If it doesn't answer after you ask twice, tell the owner and add `owner told <date>`.
 
 When a line is fixed, add `closed <date>` and what fixed it. Don't delete it, or nobody can see that a problem came back.
 
 ## Question the rules
 Following a rule feels like doing it right, so nobody reports what it costs. When a rule makes you wait, stop, ask or do extra work, answer four questions before you accept it:
-1. **Who said it, and when?** Find the words. If you can't, it may be your own habit, one old remark, or something added in a relay.
+1. **Who said it, and when?** Search your notes and instruction files for the words, for a few minutes, not whole transcripts. If you can't find them, it may be your own habit, one old remark, or something added in a relay.
 2. **Was it about work like this?** A rule for production, for other people's PRs or for another machine may not cover you.
 3. **Is the reason still true?** Tools, limits and owners change.
 4. **What did it cost this time, and what did it prevent?**
 
 Then:
+- **It protects production, data, access, security or a required review:** always follow it, whoever said it, and still report the cost.
 - **Nobody said it, and no incident with a cost is behind it:** drop it, and tell the owner in one line. A lesson from an incident stays: write down the incident, its date and what it cost.
 - **It doesn't cover this work:** do the work, and say how you read the rule.
 - **It's out of date or costs more than it saves:** keep following it, and send whoever made it the cost and the exact new wording the same day.
-- **It protects production, data, access, security or a required review:** always follow it, and still report the cost.
 
 When you write a rule, give its source, date and reason, so the next reader can check it. Keep only the current rule where people read it, and move the history somewhere else.
 
@@ -60,14 +60,14 @@ When you don't know the fix, try one. You don't need permission for a trial that
 Run one trial at a time, so you know what caused the change. On the end date, keep it or undo it. A trial that fails and gets undone is a good result. One that never ends is not.
 
 ## Check the work that went smoothly
-Friction only shows you what hurts. A test that passes and checks nothing doesn't hurt, and neither does three weeks of work that nobody uses. Once a week, send one fresh subagent that knows nothing about your work:
+Friction only shows you what hurts. A test that passes and checks nothing doesn't hurt, and neither does three weeks of work that nobody uses. Once a week, send one fresh subagent that knows nothing about your work. Tell it your seat's name and where the records are:
 
-> List what this coordinator finished in the last 7 days, from the records (merged pull requests, closed tickets, sent reports), not from its own summary. Pick five at random. For each, check with your own evidence: does it work, does anyone use it, and was it worth doing?
+> List what this coordinator finished in the last 7 days, from the records (merged pull requests, closed tickets, sent reports), not from its own summary. Pick five at random. For each, check with your own evidence: does it work, does anyone use it, and was it worth doing? Only read: change nothing, run nothing against production, and say "can't tell" when you can't check safely.
 
 Write the result in `improvements.md`: `date | audit | how many of the five passed | what was wrong`. Tell the owner about each one that failed.
 
 ## Check-ins
-A timer measures your session every few hours. You hear from it when something passed a limit, when a handoff got no answer, when it's time to measure an earlier fix, and once a week. Fix what is worth fixing and write one line in `improvements.md`. Don't invent a fix to have something to write. And don't wait for a check-in when you already see something.
+A timer measures your session every few hours. You hear from it when something passed a limit, when a handoff got no answer, when it's time to measure an earlier fix, and once a week. It can't see everything, so keep writing friction lines yourself. Fix what is worth fixing and write one line in `improvements.md`. Don't invent a fix to have something to write. And don't wait for a check-in when you already see something.
 
 ## Speak up
 Tell the owner without being asked when:

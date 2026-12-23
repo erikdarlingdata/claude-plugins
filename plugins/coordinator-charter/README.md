@@ -39,10 +39,13 @@ In a group of long-lived agent sessions, important problems came up only when th
 A charter read at the start fades during long work, so a `Stop` hook brings it up again with evidence. At most every 4 hours, when the session finishes a turn, the hook measures what happened since the last time. It speaks up only when something passed a limit:
 
 - tool calls over 10 minutes that add up to 30 minutes, or the same error 5 times
-- two `FRICTION` lines from subagents, or a subagent that named none although its own run passed one of the limits above
+- background jobs over 10 minutes that add up to 2 hours. Watchers and listeners don't count
+- two `FRICTION` lines from subagents while the seat wrote nothing down, or a subagent that named none although its own run passed one of the limits above
 - two times that you stopped or refused something
 - a handoff that another seat left unanswered for 2 days
 - an earlier fix whose number is due, or a trial past its end date
+
+Each kind can cause a check-in at most once a day.
 
 Once a week it also asks for the seat's numbers next to those from about a month ago and from the first page, for the friction lines that are still open, and for the audit of finished work.
 
@@ -66,10 +69,10 @@ python3 scripts/friction.py --days 7
 
 `friction.py` lists the `FRICTION` lines from subagents' final reports on this machine, by the session that started them. It only reads. If every report says `FRICTION: none`, change how the brief asks.
 
-Requires Python 3.8 or later. Set `COORDINATOR_CHARTER_HOME` to keep the files somewhere else. In another harness, have the session read `charter.md` and a copy of `page-template.md` at every start.
+Requires Python 3.8 or later, and on Windows Git Bash, because the hooks use `sh`. Set `COORDINATOR_CHARTER_HOME` to keep the files somewhere else. In another harness, have the session read `charter.md` and a copy of `page-template.md` at every start.
 
 ## What is known so far
 
 The charter started a trial in two sessions on December 22, 2026. In the first hour, one session found three rules that nobody had given it. One of them had kept an old test list in use, so its check before each push ran almost no tests. Whether the charter lowers the number of problems the owner has to find is not measured yet.
 
-Before version 1.2.0, models from five companies reviewed the design. Four of the five said that check-ins that always ask for a fix produce busywork, so now a check-in needs a reason. All five said that everything here starts from friction, so smooth work that is wrong stays invisible. The weekly audit is there for that, and it is untested.
+Before version 1.2.0, models from five companies reviewed the design. Four of the five said that check-ins that always ask for a fix produce busywork, so now a check-in needs a reason. All five said that everything here starts from friction, so smooth work that is wrong stays invisible. The weekly audit is there for that, and it is untested. Two code reviews and a run on two real sessions led to 1.2.1. The most important find: both seats run builds in the background, so the first version saw none of their waiting.

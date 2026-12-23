@@ -2,6 +2,7 @@
 """Stop hook: every few hours, measure a coordinator's own session, and speak up when something passed a limit.
 
 Reads the hook JSON on stdin. Silent for other sessions, when it is too soon, and when nothing passed a limit.
+Each kind of fact can cause a check-in at most once a day.
 $COORDINATOR_CHECKIN_HOURS sets how often it measures (default 4, 0 turns check-ins off).
 """
 import json
@@ -13,20 +14,24 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from coordinator import HOME, read, seat_of
-from friction import LINE, last_text
+from coordinator import HOME, PLUGIN, read, seat_of, write
+from friction import final_report, problems_in
 
 HOUR = 3600
-SLOW = 600                 # seconds before a tool call counts as a wait
-WAITED = 1800              # seconds of such waits worth a check-in
+DAY = 24 * HOUR
+SLOW = 600                 # seconds before a call or a background job counts as a wait
+WAITED = 1800              # seconds of slow calls worth a check-in
+BACKGROUND = 7200          # seconds of slow background jobs worth a check-in
 FAILED = 5                 # failures with the same error
 STOPPED = 2                # times the owner stopped or refused something
-PROBLEMS = 2               # FRICTION lines from subagents
+PROBLEMS = 2               # FRICTION lines from subagents that the seat logged nothing about
 UNANSWERED = 2             # days another seat may leave a handoff unanswered
-MAX_READ = 50_000_000      # transcripts can be gigabytes, so read only the newest part
+MAX_READ = 100_000_000     # transcripts can be gigabytes, so read only the newest part
 WAITS_ON_PEOPLE = {"AskUserQuestion", "ExitPlanMode"}
 SUBAGENT_TOOLS = {"Agent", "Task"}
 REFUSED = ("[Request interrupted by user", "The user doesn't want to proceed")
+WATCHER = re.compile(r"watch|listen|poll|monitor|inbox|re-?arm|tail -f", re.I)  # meant to run long
+DATE = r"\d{4}-\d{2}-\d{2}"
 
 
 def seconds(stamp):
@@ -52,6 +57,14 @@ def rows(path, offset=0):
                 yield row
 
 
+def blocks_of(row):
+    message = row.get("message")
+    content = message.get("content") if isinstance(message, dict) else row.get("content")
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}]
+    return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+
+
 def error_line(content):
     """The first line that says what went wrong, or nothing when a command only answered "no", as grep does."""
     text = content if isinstance(content, str) else "\n".join(str(b.get("text", "")) for b in content or [] if isinstance(b, dict))
@@ -60,165 +73,227 @@ def error_line(content):
         lines = lines[1:] or ([] if lines[0] == "Exit code 1" else lines)
     if lines and lines[0].startswith("Traceback"):
         lines = lines[-1:]
-    return re.sub(r"\d+", "#", lines[0])[:100] if lines else ""
+    # Long numbers are ids that differ between equal errors. Short ones, such as 404, can be the error.
+    return re.sub(r"\d{4,}", "#", lines[0])[:100] if lines and re.search(r"[A-Za-z]", lines[0]) else ""
+
+
+def total(kind, waits):
+    waits.sort(reverse=True)
+    return f"{len(waits)} {kind} took over 10 minutes, {sum(s for s, _ in waits) / 60:.0f} minutes added up. Longest: {waits[0][1]}, {waits[0][0] / 60:.0f} minutes."
 
 
 def session_facts(path, offset, since):
-    """What went slowly, failed or was stopped in one transcript, when it passed a limit."""
-    calls, failed, slow, refused = {}, Counter(), [], 0
+    """(kind, fact) for what went slowly, failed or was stopped since then. Rows before `since` only supply starts."""
+    calls, failed, slow, background, refused = {}, Counter(), [], [], []
     for row in rows(path, offset):
         when = seconds(row.get("timestamp"))
-        if when < since:
-            continue
-        content = (row.get("message") or {}).get("content")
-        blocks = content if isinstance(content, list) else [{"type": "text", "text": content}] if isinstance(content, str) else []
-        for b in blocks:
-            if not isinstance(b, dict):
-                continue
+        for b in blocks_of(row):
             if b.get("type") == "tool_use":
-                command = str((b.get("input") or {}).get("command") or "")
-                label = f"{b.get('name')} `{' '.join(command.split()[:2])[:50]}`" if command else str(b.get("name"))
-                calls[b.get("id")] = (b.get("name"), label, when)
+                given = b.get("input") if isinstance(b.get("input"), dict) else {}
+                command = str(given.get("command") or "")
+                about = str(given.get("description") or " ".join(command.split()))[:60]
+                calls[b.get("id")] = (b.get("name"), f"{b.get('name')} `{about}`" if about else str(b.get("name")), when,
+                                      bool(given.get("run_in_background")) and b.get("name") not in SUBAGENT_TOOLS and not WATCHER.search(about + command))
+            elif when < since:
+                continue
             elif b.get("type") == "tool_result":
-                name, label, began = calls.get(b.get("tool_use_id"), ("", "", when))
+                name, label, began, _ = calls.get(b.get("tool_use_id"), ("", "", when, False))
                 error = error_line(b.get("content")) if b.get("is_error") else ""
                 if error.startswith(REFUSED):
-                    refused += 1
+                    refused.append(when)
                 elif error:
-                    failed[f"{name or 'a tool'}: {error}"] += 1
+                    failed[f"{name or 'A tool'}: {error}"] += 1
                 if when - began >= SLOW and name not in WAITS_ON_PEOPLE | SUBAGENT_TOOLS:
                     slow.append((when - began, label))
-            elif row.get("type") == "user" and str(b.get("text")).startswith(REFUSED[0]):
-                refused += 1
+            else:
+                text = str(b.get("text"))
+                if row.get("type") == "user" and text.startswith(REFUSED[0]):
+                    refused.append(when)
+                if "<task-notification>" in text:
+                    for call in re.findall(r"<tool-use-id>([^<]+)<", text):
+                        name, label, began, waited = calls.pop(call, ("", "", when, False))
+                        if waited and began and when - began >= SLOW:
+                            background.append((when - began, label))
     out = []
     if sum(s for s, _ in slow) >= WAITED:
-        slow.sort(reverse=True)
-        out.append(f"{len(slow)} tool calls took over 10 minutes, {sum(s for s, _ in slow) / 60:.0f} minutes in total. Longest: {slow[0][1]}, {slow[0][0] / 60:.0f} minutes.")
-    out += [f"The same error {n} times. {error}" for error, n in failed.most_common(3) if n >= FAILED]
-    if refused >= STOPPED:
-        out.append(f"The owner stopped or refused something {refused} times.")
+        out.append(("slow", total("tool calls", slow)))
+    if sum(s for s, _ in background) >= BACKGROUND:
+        out.append(("background", total("background jobs", background)))
+    out += [("failed", f"The same error {n} times. {error}") for error, n in failed.most_common(3) if n >= FAILED]
+    # One refusal can leave two rows.
+    refused = [t for i, t in enumerate(refused) if not i or t - refused[i - 1] > 5]
+    if len(refused) >= STOPPED:
+        out.append(("refused", f"The owner stopped or refused something {len(refused)} times."))
     return out
 
 
 def subagent_facts(folder, since):
-    """What the subagents said slowed them down, and what they left out. Also whether that passed a limit."""
+    """What finished subagents said slowed them down, and what they left out. Also whether that passed a limit."""
     took, silent, problems, hidden = [], 0, [], []
     for f in folder.rglob("*.jsonl") if folder.is_dir() else []:
         if f.stat().st_mtime < since:
             continue
-        stamps = [s for s in (seconds(r.get("timestamp")) for r in rows(f)) if s]
-        text = last_text(f)
+        read_rows = list(rows(f))
+        stamps = [s for s in (seconds(r.get("timestamp")) for r in read_rows) if s]
+        text = final_report(read_rows)
         if not stamps or not text:
             continue
         took.append((max(stamps) - min(stamps), f.stem))
-        hits = LINE.findall(text)
-        silent += not hits
-        named = [h for h in hits if not re.match(r"none\b", h, re.I)]
+        named, answered = problems_in(text)
+        silent += not answered
         problems += named
         if not named:
-            hidden += [f"{f.stem} named no friction, but: {fact}" for fact in session_facts(f, 0, 0)]
+            hidden += [f"{f.stem} named no friction, but: {fact}" for _, fact in session_facts(f, 0, 0)]
     if not took:
         return [], False
     took.sort(reverse=True)
-    out = [f"{len(took)} subagents worked. The longest took {took[0][0] / 60:.0f} minutes ({took[0][1]}). {silent} gave no FRICTION line."]
-    out += [f"A subagent reported: {p[:300]}" for p in problems[:6]]
+    out = [f"{len(took)} subagents finished. The longest took {took[0][0] / 60:.0f} minutes ({took[0][1]}). {silent} gave no FRICTION line."]
+    if problems:
+        out.append(f"They reported {len(problems)} problems since you last wrote in your friction log or improvements:")
+    out += [f"  {p[:300]}" for p in problems[:6]]
     if len(problems) > 6:
-        out.append(f"{len(problems) - 6} more FRICTION lines are in their reports.")
+        out.append(f"  and {len(problems) - 6} more, in their reports.")
     out += hidden[:3]
     return out, bool(hidden) or len(problems) >= PROBLEMS
+
+
+def entries(log):
+    """The lines that start with a date. The rest is headings and instructions."""
+    return [l for l in log.splitlines() if re.match(rf"[\s*-]*(\d\d-\d\d|{DATE})\b", l)]
 
 
 def due(friction, improvements):
     """Handoffs nobody answered, and changes whose number is due."""
     today, limit = date.today().isoformat(), (date.today() - timedelta(days=UNANSWERED)).isoformat()
-    out = []
-    for line in friction.splitlines():
-        sent = re.search(r"\bsent to ([^|]+?),? (\d{4}-\d{2}-\d{2})", line, re.I)
-        if sent and sent.group(2) <= limit and not re.search(r"\b(answered|closed)\b", line, re.I):
-            out.append(f"No answer from {sent.group(1)} since {sent.group(2)}: {line.strip(' -')[:200]}. Ask once more. If you already did, tell the owner.")
-    for line in improvements.splitlines():
-        check = re.search(r"\bcheck (\d{4}-\d{2}-\d{2})", line, re.I)
-        if check and check.group(1) <= today:
-            out.append(f"Measure this now and write the number in place of the date: {line.strip(' -')[:200]}. If it didn't get better, undo it.")
-    return out[:6]
+    handoffs, checks = [], []
+    for line in entries(friction):
+        sent = list(re.finditer(r"\bsent\b[^|]{0,15}?\bto\s+(\S+)", line, re.I))
+        if not sent:
+            continue
+        rest, shown = line[sent[-1].start():], line.strip(" -*")[:200]
+        if re.search(rf"\b(answered|closed|fixed|replied|owner told)\b\W*{DATE}", rest, re.I):
+            continue
+        dates = re.findall(DATE, rest)
+        if not dates:
+            handoffs.append(f"This handoff has no date, so nobody can see how long it waits. Add it as YYYY-MM-DD: {shown}")
+        elif max(dates) <= limit:
+            handoffs.append(f"No answer from {sent[-1].group(1).strip('(),.:;|')} since {max(dates)}: {shown}. Ask again and add `asked again <date>`. If you already asked twice, tell the owner and add `owner told <date>`.")
+    for line in entries(improvements):
+        checks_here = list(re.finditer(rf"\bcheck\b[\s:*<|(]*(?:on|by|at)?[\s:*<(|]*({DATE})", line, re.I))
+        if not checks_here or checks_here[-1].group(1) > today:
+            continue
+        if not re.search(r"\d|\b(kept|undid|undone|dropped)\b", line[checks_here[-1].end():], re.I):
+            checks.append(f"Measure this now and write the number after the date: {line.strip(' -*')[:200]}. If it didn't get better, undo it.")
+    return handoffs[:3] + checks[:3]
 
 
 def trial_overdue(page):
-    section = re.search(r"^## Trial now\s*\n(.*?)(?=^## |\Z)", page, re.M | re.S)
-    dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", section.group(1)) if section else []
+    section = re.search(r"^##+ [^\n]*\btrial\b[^\n]*\n(.*?)(?=^##|\Z)", page, re.M | re.S | re.I)
+    text = section.group(1).strip() if section else ""
+    dates = [] if re.match(r"\W*none\b", text, re.I) else re.findall(DATE, text)
     return max(dates) if dates and max(dates) < date.today().isoformat() else ""
+
+
+def interval():
+    try:
+        return float(os.environ.get("COORDINATOR_CHECKIN_HOURS") or 4) * HOUR
+    except ValueError:
+        return 4 * HOUR
+
+
+def load(path):
+    """The seat's state. `seen` is per session: when it was last measured, the size then, and the size the time before."""
+    try:
+        state = json.loads(read(path))
+        assert all(isinstance(state[k], t) for k, t in (("seen", dict), ("told", dict), ("asked", list), ("weekly", (int, float))))
+        return state
+    except (OSError, ValueError, KeyError, TypeError, AssertionError):
+        return {}
 
 
 def checkin(event, now):
     """The text to give the session, or an empty string."""
-    every = float(os.environ.get("COORDINATOR_CHECKIN_HOURS") or 4) * HOUR
-    seat = seat_of(event.get("session_id") or "")
-    if not seat or every <= 0 or event.get("stop_hook_active"):
+    session = event.get("session_id") or ""
+    seat, every = seat_of(session), interval()
+    if not seat or not every > 0 or event.get("stop_hook_active"):
         return ""
     folder = HOME / "seats" / seat
     page, log, state_file = folder / "page.md", folder / "improvements.md", folder / "state.json"
     friction, history = folder / "friction.md", folder / "history"
-    transcript = Path(event.get("transcript_path") or "").expanduser()
-    size = transcript.stat().st_size if transcript.is_file() else 0
-
-    def save(**new):
-        state.update(new, session=event.get("session_id"), offset=size)
-        state_file.write_text(json.dumps(state), encoding="utf-8")
+    folder.mkdir(parents=True, exist_ok=True)
+    given = event.get("transcript_path")
+    transcript = Path(given).expanduser() if given else None
+    size = transcript.stat().st_size if transcript and transcript.is_file() else 0
+    words = read(page) if page.is_file() else ""
 
     def keep_page():
-        history.mkdir(exist_ok=True)
-        (history / f"{date.today().isoformat()}.md").write_text(words, encoding="utf-8")
+        if words and words != read(PLUGIN / "page-template.md").replace("{seat}", seat):
+            history.mkdir(exist_ok=True)
+            write(history / f"{date.today().isoformat()}.md", words)
 
-    try:
-        state = json.loads(read(state_file))
-    except (OSError, ValueError):
-        state = {}
-    words, noted, changed = (read(f) if f.is_file() else "" for f in (page, friction, log))
-    if not state:
+    if not history.is_dir():
         keep_page()
-        save(last=now, asked=[], weekly=now)
-        return ""
-    if now - state["last"] < every:
+    state = load(state_file) or {"seen": {}, "told": {}, "asked": [], "weekly": now}
+    since, end, before = state["seen"].get(session) or (now, size, size)
+    if session in state["seen"] and 0 <= now - since < every:
         return ""
     # A question to the owner stays the last thing on the screen, for up to a day.
-    if now - state["last"] < 24 * HOUR and (event.get("last_assistant_message") or "").rstrip().rstrip("*_`)").endswith("?"):
+    if session in state["seen"] and now - since < DAY and re.search(r"\?[*_`)\"'”’\s]*$", event.get("last_assistant_message") or ""):
+        return ""
+    if size < end:
+        before = 0  # the transcript was rewritten
+
+    def save():
+        state["seen"].pop(session, None)
+        state["seen"][session] = [now, size, end]
+        state["seen"] = dict(list(state["seen"].items())[-5:])
+        write(state_file, json.dumps(state))
+
+    if session not in state["seen"] or since > now:
+        save()
         return ""
 
-    since = state["last"]
-    offset = state["offset"] if state.get("session") == event.get("session_id") else 0
-    facts = session_facts(transcript, offset, since) if size else []
-    agents, reported = subagent_facts(transcript.with_suffix(""), since)
-    facts += due(noted, changed)
+    noted, changed = (read(f) if f.is_file() else "" for f in (friction, log))
+    facts = session_facts(transcript, before, since) if size else []
+    # Subagents count from the last time the seat wrote something down, or was asked to.
+    heard = max([f.stat().st_mtime for f in (friction, log) if f.is_file()] + state["asked"][-1:] + [now - 7 * DAY])
+    agents, reported = subagent_facts(transcript.with_suffix(""), heard) if transcript else ([], False)
+    facts += [("due", f) for f in due(noted, changed)]
     overdue = trial_overdue(words)
     if overdue:
-        facts.append(f"Your trial was due to end on {overdue}. Keep it or undo it.")
-    weekly = now - state["weekly"] >= 7 * 24 * HOUR
-    if not (facts or reported or weekly):
-        save(last=now)
+        facts.append(("due", f"Your trial was due to end on {overdue}. Keep it or undo it, and write that on your page."))
+    kinds = {k for k, _ in facts} | ({"subagents"} if reported else set())
+    weekly = now - state["weekly"] >= 7 * DAY
+    if not weekly and all(now - state["told"].get(k, 0) < DAY for k in kinds):
+        save()
         return ""
 
-    hours = (now - since) / HOUR
-    out = [f"Check-in for coordinator `{seat}`, sent by a timer and not by the owner. Measured in the last {hours:.0f} hours:"]
-    out += [f"- {f}" for f in facts + agents] or ["- Nothing passed a limit."]
+    out = [f"Check-in for coordinator `{seat}`, sent by a timer and not by the owner. Measured in the last {(now - since) / HOUR:.0f} hours:"]
+    out += [f"- {f}" for f in [f for _, f in facts] + agents] or ["- Nothing passed a limit."]
     asked = state["asked"]
     if asked and (not log.is_file() or log.stat().st_mtime < asked[-1]):
         out.append("- You wrote nothing down after the last check-in.")
     if weekly:
         old = sorted(history.glob("*.md")) if history.is_dir() else []
+        month = (date.today() - timedelta(days=28)).isoformat()
+        against = dict.fromkeys(str(f) for f in [f for f in old if f.stem <= month][-1:] + old[:1])
         keep_page()
-        against = " and ".join(dict.fromkeys(str(f) for f in (old[-4:][:1] + old[:1])))
         out.append(f"- Weekly: measure the numbers on your page again ({page})."
-                   + (f" Compare them with {against}, and with the limit you wrote for each. If one got half again as bad or passed its limit, find out why." if old else ""))
-        still = sum(bool(re.match(r"[\s-]*\d", l)) and not re.search(r"\bclosed\b", l, re.I) for l in noted.splitlines())
-        out.append(f"- Weekly: {still} lines in {friction} are open. Close the ones that are fixed, with the date and what fixed them.")
+                   + (f" Compare them with {' and '.join(against)}, and with the limit you wrote for each. If one got half again as bad or passed its limit, find out why." if old else ""))
+        still = sum(not re.search(rf"\bclosed\b\W*{DATE}", l, re.I) for l in entries(noted))
+        out.append(f"- Weekly: {still} lines in {friction} are open. Close the ones that are fixed: `closed <date>: what fixed it`.")
         out.append("- Weekly: do the audit in your charter under \"Check the work that went smoothly\".")
     out.append(f"""
-Look at what costs most: in how you work, your subagents, your environment or your processes.
-1. If a fix costs less than the problem will, make it now, inside your charter's limits. If it isn't yours, send it to whoever owns it with the cost, and note in {friction}: sent to <seat> <date>.
+Dates are YYYY-MM-DD. Look at what costs most: in how you work, your subagents, your environment or your processes.
+1. If a fix costs less than the problem will, make it now, inside your charter's limits. If it isn't yours, send it to whoever owns it with the cost, and add to its line in {friction}: sent to <seat> <date>.
 2. Add one line to {log}: date | self, subagents, environment or process | what was wrong | what you changed | the number before | check <the date you will measure it again>. Don't guess the number after.
 3. If no fix is worth its cost, change nothing and write: date | none | why. That is a good answer when it's true.
 4. Tell the owner only what the charter says to speak up about, in one line with the number. If your last message left something for them, repeat it at the end.""")
-    save(last=now, asked=[t for t in asked if now - t < 60 * 24 * HOUR] + [now], weekly=now if weekly else state["weekly"])
+    state["asked"] = [t for t in asked if now - t < 60 * DAY] + [now]
+    state["told"].update((k, now) for k in kinds)
+    if weekly:
+        state["weekly"] = now
+    save()
     return "\n".join(out)
 
 
@@ -229,7 +304,7 @@ def main():
         event = json.load(sys.stdin)
     except ValueError:
         return
-    text = checkin(event, time.time())
+    text = checkin(event, time.time()) if isinstance(event, dict) else ""
     if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": text}}))
 
