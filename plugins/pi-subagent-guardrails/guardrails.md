@@ -53,14 +53,20 @@ wakes is the bill.
 
 ## 2. Model choice
 
-**Use Sonnet as much as possible, Opus only when required, Fable only in extreme cases** (Erik, 2026-12-15: "use sonnet as much as possible. only use opus when required. only use fable in extreme circumstances."). Give the reason in the brief whenever you pick Opus or Fable. This applies to every seat, pi or Claude Code, and to every subagent it dispatches.
+**On Claude Code, run subagents on Opus at low effort, and go to high only when low fails or cannot do the job** (Erik, 2026-12-23: "swap all sonnet for opus low", then "yeah let's do it"). This is a trial until 2026-12-26 and replaces his 2026-12-15 rule to use Sonnet as much as possible.
+
+- Name the effort in every dispatch (`model: "opus"`, `effort: "low"`). With no effort named, the session's settings decide, and they are often high or xhigh.
+- Redo at high when a low subagent gives up, or when its work still fails review after one repair. Skip medium: it scored the same as low in the tests below.
+- Start at high for a final review before a merge, security review, design and hard debugging. Give the reason in the brief. Fable stays for extreme cases only.
+- Why: in Artificial Analysis's tests (December 2026), Opus 5.6 low scored 59 at $1.44 a task, Sonnet 5.6 medium 49 at $0.74, and Sonnet 5.6 xhigh 57 at $2.83. Against Sonnet medium, low has to save repair rounds to pay for itself.
+- pi seats keep Sonnet as the default, and give a reason in the brief for Opus or Fable.
 
 Name models by tier and moving alias, never by an explicit version. A pinned version strands a seat a release behind.
 
 | Tier | pi (OpenRouter) | Claude Code | Use for |
 |---|---|---|---|
-| **default** | `openrouter/~anthropic/claude-sonnet-latest` | `sonnet` | Building from a clear brief: a one-file fix, a grep-driven audit, a flake investigation, recon. The top tier or a real test checks its work. |
-| **top** | `openrouter/~anthropic/claude-opus-latest` | `opus` | Review and verification of any change before it merges, design, security review, and hard debugging. Name which one in the brief. |
+| **default** | `openrouter/~anthropic/claude-sonnet-latest` | `opus` at low effort | Building from a clear brief: a one-file fix, a grep-driven audit, a flake investigation, recon. The top tier or a real test checks its work. |
+| **top** | `openrouter/~anthropic/claude-opus-latest` | `opus` at high effort | Review and verification of any change before it merges, design, security review, and hard debugging. Name which one in the brief. |
 | small | `openrouter/~openai/gpt-luna-latest` | `haiku` | Pure lookups, and text-only edits such as docs (never a build or a test run). (GPT Luna is about 20× cheaper than the default. Use Haiku instead if your provider allows it.) |
 | rare | `openrouter/~anthropic/claude-fable-latest`, or Opus if your provider blocks it | `fable` (Fable 5) | Only these three, named in the brief: a tie-break on a tier-1 security or design PR when Opus review rounds conflict; the validator in a design crew; a short, high-judgment coordinator session. Never a worker, a routine reviewer, or a long-running coordinator. About 2.5× the top tier and 5× the default per token. |
 
@@ -445,5 +451,5 @@ owner more than any mistake it prevents, and an ask repeated by several sessions
 | follow-up | `steer_subagent`; `intercom` send/ask | `SendMessage` |
 | stop | `bg_kill`; agents end when they return | `TaskStop` |
 | isolation | `Agent` `isolation: "worktree"` | `isolation: "worktree"` |
-| model | `Agent` `model`, or the agent file's `model:` | `model: "sonnet"` / `"opus"` / `"haiku"` |
+| model | `Agent` `model`, or the agent file's `model:` | `model: "opus"` / `"sonnet"` / `"haiku"`, with `effort` |
 | fan-out | `SubagentWorkflow`, `fusion_*` | `Workflow` |
