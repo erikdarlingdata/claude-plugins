@@ -5,7 +5,13 @@ import type { Tracked } from '../types'
 
 const agents = atom({ plugin: 'subagent-wall', key: 'agents' } as const, {} as Record<string, Tracked>)
 
+// Subagents that edited a file or were already nudged. A resumed subagent is spawned again under the same id,
+// so this outlives the entry above.
+const settled = atom({ plugin: 'subagent-wall', key: 'settled' } as const, [] as string[])
+
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit'])
+// Shell commands that change files or commit them.
+const SHELL_EDIT = /\bgit\b[^|;&\n]*\scommit\b|\b(sed|perl)\s+-\w*i|\.write(_text|_bytes)?\(|\b(Set-Content|Out-File)\b/
 
 // What stays allowed past the limit: git and gh commands, and note writes.
 const GIT_GH = /^(git|gh)(\s|$)/
@@ -13,6 +19,31 @@ const isNote = (path: unknown) => /\.(md|txt)$/.test(String(path ?? '').trim().t
 
 function patch($: EngineInterface, id: string, fn: (t: Tracked) => Tracked) {
   return update($, agents, all => (all[id] ? { ...all, [id]: fn(all[id]) } : all))
+}
+
+// Changes an agent's entry only if `isDue` still holds, and says whether it did. Tool calls run in parallel,
+// so without this each of them would send the same note.
+async function claim($: EngineInterface, id: string, isDue: (t: Tracked) => boolean, change: Partial<Tracked>) {
+  let isMine = false
+  await patch($, id, t => {
+    isMine = isDue(t)
+
+    return isMine ? { ...t, ...change } : t
+  })
+
+  return isMine
+}
+
+// Adds an agent to the settled list, and says whether it was new there.
+async function settle($: EngineInterface, id: string) {
+  let isNew = false
+  await update($, settled, ids => {
+    isNew = !ids.includes(id)
+
+    return isNew ? [...ids, id].slice(-500) : ids
+  })
+
+  return isNew
 }
 
 export const register: Register = (on, options) => {
@@ -35,7 +66,7 @@ export const register: Register = (on, options) => {
       const startedAt = await $.clock.now()
       await update($, agents, all => ({
         ...all,
-        [id]: { type: e.subagentType, startedAt, edits: 0, context: 0, hasTimeWarning: false, hasEditNudge: false, lastReportSlot: 0 },
+        [id]: { type: e.subagentType, startedAt, context: 0, hasTimeWarning: false, lastReportSlot: 0 },
       }))
     }
 
@@ -99,13 +130,12 @@ export const register: Register = (on, options) => {
     }
 
     const notes: string[] = []
-    const isEdit = EDIT_TOOLS.has(e.tool) && ran.isError !== true
-    if (isEdit) {
-      await patch($, id, t => ({ ...t, edits: t.edits + 1 }))
+    const isShell = e.tool === 'Bash' || e.tool === 'PowerShell'
+    if (ran.isError !== true && (EDIT_TOOLS.has(e.tool) || (isShell && SHELL_EDIT.test(String(e.command ?? ''))))) {
+      await settle($, id)
     }
 
-    if (warnMs > 0 && elapsed >= warnMs && !tracked.hasTimeWarning) {
-      await patch($, id, t => ({ ...t, hasTimeWarning: true }))
+    if (warnMs > 0 && elapsed >= warnMs && (await claim($, id, t => !t.hasTimeWarning, { hasTimeWarning: true }))) {
       notes.push(
         `subagent-wall: ${minutes} minutes in. At ${limitMs / 60000} minutes only git, gh and .md/.txt writes ` +
         'will be allowed. Start no new item: finish the one in hand, commit, push, and report.',
@@ -116,15 +146,13 @@ export const register: Register = (on, options) => {
     // have no lastReportSlot.
     const slot = reportMs > 0 ? Math.floor(elapsed / reportMs) : 0
     const reportCeiling = warnMs > 0 ? warnMs : limitMs
-    if (slot >= 1 && slot > (tracked.lastReportSlot ?? 0) && (reportCeiling <= 0 || elapsed < reportCeiling)) {
-      await patch($, id, t => ({ ...t, lastReportSlot: slot }))
+    if (slot >= 1 && (reportCeiling <= 0 || elapsed < reportCeiling) &&
+        (await claim($, id, t => slot > (t.lastReportSlot ?? 0), { lastReportSlot: slot }))) {
       const used = limitMs > 0 ? `${minutes} of ${limitMs / 60000} minutes used` : `${minutes} minutes used`
       notes.push(`subagent-wall: ${used}, about ${Math.round(tracked.context / 1000)}k tokens of context.`)
     }
 
-    if (nudgeTokens > 0 && codeTypes.has(tracked.type) && tracked.edits === 0 && !isEdit &&
-        tracked.context >= nudgeTokens && !tracked.hasEditNudge) {
-      await patch($, id, t => ({ ...t, hasEditNudge: true }))
+    if (nudgeTokens > 0 && codeTypes.has(tracked.type) && tracked.context >= nudgeTokens && (await settle($, id))) {
       notes.push(
         `subagent-wall: about ${Math.round(tracked.context / 1000)}k tokens of context and no file edited yet. ` +
         'If your task is to change code, stop exploring: make the change now from what you know, or report what ' +
