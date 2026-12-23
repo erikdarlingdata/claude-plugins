@@ -116,7 +116,8 @@ a file (`cat x.py`, `git diff x.py`) doesn't make it read the file. It looks for
   - The word `into` counts only when the same command or script also has `SELECT`, `INSERT`, `MERGE` or `OUTPUT` in it,
     so a script whose comment says "into a cell" runs.
   - In Bash, text that `echo`, `printf` or `cat <<EOF` writes to a `.md` or `.txt` file isn't checked when nothing else
-    in the command could run it, so a note about `sqlcmd` gets through.
+    in the command could run it, so a note about `sqlcmd` gets through. The same goes for `python3 - <<'EOF'` code that
+    edits such a file, when it imports only common modules and starts no program.
 
 ## Name the copy
 

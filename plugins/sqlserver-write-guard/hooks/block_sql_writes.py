@@ -241,6 +241,14 @@ RUNS_INSIDE = re.compile(r"\$\(|`|[<>]\(")
 CAN_RUN_NOTES = re.compile(r"\b(?:ba|z|da|k)?sh\b|\b(?:ssh|source|eval|exec|xargs|docker|podman|kubectl|wsl|pwsh|powershell|cmd)\b"
                            r"|(?:^|[\s;&|(])\.\s|\.(?:sql|bash|py|ps1|bat|cmd)\b", re.IGNORECASE)
 
+# Python from a heredoc that edits a .md or .txt file: it imports only these, and starts nothing.
+PY_IMPORT = re.compile(r"^[ \t]*(?:import|from)\b[^\n]*|;[ \t]*(?:import|from)\b[^\n]*", re.MULTILINE)
+PY_SAFE_IMPORT = re.compile(r"[;\s]*(?:import\s+(?:(?:sys|os|re|json|io|csv|glob|string|textwrap|datetime|pathlib)[\s,]*)+"
+                            r"|from\s+(?:re|json|io|csv|glob|string|textwrap|datetime|pathlib)\s+import\s+[\w\s,]+)")
+PY_STARTS = re.compile(r"\b(?:subprocess|importlib|__\w+__|builtins|globals|locals|vars|getattr|exec|eval|compile|modules)\b"
+                       r"|\bos\s*\.\s*(?:system|popen|exec|spawn|posix_spawn|startfile)|\bos\b(?!\s*\.)(?!\s*(?:,|$))"
+                       r"|\.(?:sql|sh|bash|py|ps1|bat|cmd|zsh)\b", re.IGNORECASE | re.MULTILINE)
+
 
 def deny(reason):
     msg = (f"Blocked by block_sql_writes.py: {reason}. "
@@ -1093,8 +1101,19 @@ def driver_calls(text):
     return calls + extra or [[]]
 
 
+def python_edits_notes(words, part, bodies):
+    # python3 - args <<'EOF', where the code can only read and write files and names a .md or .txt file.
+    if not re.match(r"(?:python(?:3(?:\.\d+)?)?|py)$", words[0]) or "_RUNS__" in part or RUNS_INSIDE.search(part):
+        return False
+    if len(words) < 2 or not (words[1] == "-" or words[1].startswith("<<")):
+        return False
+    code = "\n".join(bodies[int(n)] for n in re.findall(r"<<__BODY_(\d+)_", part))
+    return bool(re.search(r"\.(?:md|txt)['\"]", code) and not PY_STARTS.search(code) and not uses_driver(code)
+                and all(PY_SAFE_IMPORT.fullmatch(m.group(0)) for m in PY_IMPORT.finditer(code)))
+
+
 def only_writes_notes(command):
-    # True when each mention of sqlcmd is text that echo, printf or cat <<EOF puts in a .md or .txt file,
+    # True when each mention of sqlcmd is text that echo, printf, cat <<EOF or python <<EOF puts in a .md or .txt file,
     # and the rest of the command runs nothing that could send it.
     bodies, lines, rest = [], [], command.split("\n")
 
@@ -1121,6 +1140,8 @@ def only_writes_notes(command):
         piped = parts[k + 1:k + 2] and parts[k + 1][0] == "|"
         if (words[0] in ("echo", "printf", "cat") and targets and not piped and "_RUNS__" not in part
                 and all(re.search(r"\.(?:md|txt)$|^/dev/null$", t) for t in targets) and not RUNS_INSIDE.search(live)):
+            notes += 1
+        elif not piped and not targets and python_edits_notes(words, part, bodies):
             notes += 1
         else:
             other += "\n" + part + "\n".join(bodies[int(n)] for n in re.findall(r"<<__BODY_(\d+)_", part))

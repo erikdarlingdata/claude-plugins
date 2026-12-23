@@ -1,7 +1,7 @@
 {
   "name": "sqlserver-write-guard",
   "displayName": "SQL Server: Write Guard",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "A PreToolUse hook that stops Claude from running SQL that writes or changes settings, unless it is aimed at a copy server you name. Covers sqlcmd, Invoke-Sqlcmd, dbatools, MCP SQL tools, and PowerShell or Python code that connects through SqlClient, ODBC, or pyodbc. A seatbelt, not a lock.",
   "author": { "name": "Erik Darling", "email": "erik@erikdarling.com", "url": "https://erikdarling.com" },
   "homepage": "https://erikdarling.com",
