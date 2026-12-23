@@ -83,7 +83,10 @@ def session_facts(path, offset, since):
     often = [f"{label} {n} times" for label, n in failed.most_common(3) if n >= 3]
     if often:
         out.append(f"{sum(failed.values())} tool calls failed. Most often: {', '.join(often)}.")
-    out += [f"You ran the same command {n} times: `{c if len(c) <= 120 else c[:60] + " ... " + c[-55:]}`" for c, n in same.most_common(2) if n >= 5]
+    for command, n in same.most_common(2):
+        if n >= 5:
+            shown = command if len(command) <= 120 else command[:60] + " ... " + command[-55:]
+            out.append(f"You ran the same command {n} times: `{shown}`")
     if refused:
         out.append(f"The owner stopped or refused something {refused} times.")
     return out
