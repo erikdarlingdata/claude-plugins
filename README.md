@@ -258,6 +258,23 @@ answer from the tool's own output. Hook and command cases run the commands in yo
 case file from someone else before you run it. Requires Python 3.8 or later, and the `claude` CLI for model
 cases. See the [plugin README](plugins/agent-evals/README.md).
 
+### `coordinator-charter`
+
+Turns a long-lived session into a coordinator that improves how its work gets done, and tells you about
+problems before you ask.
+
+```
+/plugin install coordinator-charter@erikdarling
+/coordinator-charter:coordinate releases
+```
+
+The two-page charter tells the session to log friction when it happens and fix it the second time, to question
+rules that cost more than they save, to catch what gets slowly worse, to ask every subagent what slowed it down,
+and to run small trials with an end date. Rules that protect production, data, access, security or a required
+review are always followed. Each seat also has its own page for what it owns and the numbers it watches. A
+`SessionStart` hook brings both back after every restart and compaction, and other sessions get nothing. Requires
+Python 3.8 or later. See the [plugin README](plugins/coordinator-charter/README.md).
+
 ### `bug-hunt`
 
 A skill and a script to hunt for bugs that nobody has reported, in code that you already have.
