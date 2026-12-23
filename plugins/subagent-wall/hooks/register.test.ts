@@ -86,6 +86,49 @@ test('the nudge skips an agent that edited and every other agent type', async ($
   expect((await $.tool.call(call('b2', { tool: 'Grep', pattern: 'x' }))).context ?? []).toEqual([])
 })
 
+test('calls that run at the same time send one nudge, one report and one warning', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  engine(on, 'p1', 120000)
+  await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'general-purpose' })
+  await step($, 'p1')
+  const notes = async () =>
+    (await Promise.all([1, 2, 3, 4].map(() => $.tool.call(call('p1', { tool: 'Grep', pattern: 'x' }))))).flatMap(r => r.context ?? [])
+  expect(await notes()).toHaveLength(1)
+  await clock.advance(16 * MIN)
+  expect(await notes()).toHaveLength(1)
+  await clock.advance(30 * MIN)
+  expect(await notes()).toHaveLength(1)
+})
+
+test('a resumed subagent that edited before is not nudged', async ($, on) => {
+  mock.clock(on, { now: 0 })
+  engine(on, 'p2', 150000)
+  await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'general-purpose' })
+  await $.tool.call(call('p2', { tool: 'Edit', file_path: 'C:/x.cs', old_string: 'a', new_string: 'b' }))
+  await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted: false, reason: 'answer', text: '', agentId: 'p2' })
+  await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'general-purpose' })
+  await step($, 'p2')
+  expect((await $.tool.call(call('p2', { tool: 'Grep', pattern: 'x' }))).context ?? []).toEqual([])
+})
+
+for (const [command, isEdit] of [
+  ["sed -i '' 's/a/b/' x.cs", true],
+  ["perl -pi -e 's/a/b/' x.cs", true],
+  ["python3 -c \"open('x.cs','wb').write(b'')\"", true],
+  ['git -C /w -c user.name="A B" commit -m x', true],
+  ['git log --oneline -5', false],
+  ["sed -n '1,40p' x.cs", false],
+] as const) {
+  test(`${command} ${isEdit ? 'counts' : 'does not count'} as an edit`, async ($, on) => {
+    mock.clock(on, { now: 0 })
+    engine(on, 'p3', 150000)
+    await $.agent.spawn({ prompt: 'x', description: 'x', subagentType: 'general-purpose' })
+    await $.tool.call(call('p3', { tool: 'Bash', command }))
+    await step($, 'p3')
+    expect((await $.tool.call(call('p3', { tool: 'Grep', pattern: 'x' }))).context ?? []).toHaveLength(isEdit ? 0 : 1)
+  })
+}
+
 const ls = (agentId: string) => call(agentId, { tool: 'Bash', command: 'ls' })
 
 test('a subagent is told its time and context every 15 minutes before the warning', async ($, on) => {
