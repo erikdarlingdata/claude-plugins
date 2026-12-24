@@ -53,13 +53,13 @@ wakes is the bill.
 
 ## 2. Model choice
 
-**On Claude Code, run subagents on Opus at low effort, and go to high only when low fails or cannot do the job** (Erik, 2026-12-23: "swap all sonnet for opus low", then "yeah let's do it"). This is a trial until 2026-12-26 and replaces his 2026-12-15 rule to use Sonnet as much as possible.
+**On Claude Code, run subagents on Opus at low effort. When low fails or the job is harder, use medium, and use high only when medium fails or for the reviews below** (Erik, 2026-12-23: "swap all sonnet for opus low", then "yeah let's do it"; 2026-12-24: "maybe try medium instead of high more often?"). This is a trial until 2026-12-26 and replaces his 2026-12-15 rule to use Sonnet as much as possible.
 
 - Name the effort in every dispatch (`model: "opus"`, `effort: "low"`). With no effort named, the session's settings decide, and they are often high or xhigh.
-- Redo at high when a low subagent gives up, or when its work still fails review after one repair. For building and fixing, skip medium: it scored the same as low in the tests below.
-- Use medium for two jobs only: finding bugs and checking claims (Erik, 2026-12-23). In 24 test hunts, Opus at medium gave the best price for each bug found (see the `bug-hunt` plugin). In a later hunt at medium, 39 of 41 reported bugs were real, and the checkers rejected all 3 false claims planted to test them. The final review before a merge still runs at high.
-- Start at high for a final review before a merge, security review, design and hard debugging. Give the reason in the brief. Fable stays for extreme cases only.
-- Why: in Artificial Analysis's tests (December 2026), Opus 5.6 low scored 59 at $1.44 a task, Sonnet 5.6 medium 49 at $0.74, and Sonnet 5.6 xhigh 57 at $2.83. Against Sonnet medium, low has to save repair rounds to pay for itself.
+- Redo at medium when a low subagent gives up, or when its work still fails review after one repair. Redo at high only when medium fails too. Start a harder fix or hard debugging at medium.
+- Also use medium to find bugs and check claims (Erik, 2026-12-23). In 24 test hunts, Opus at medium gave the best price for each bug found (see the `bug-hunt` plugin). In a later hunt at medium, 39 of 41 reported bugs were real, and the checkers rejected all 3 false claims planted to test them. The final review before a merge still runs at high.
+- Start at high for a final review before a merge, security review and design. Give the reason in the brief. Fable stays for extreme cases only.
+- Why: in Artificial Analysis's tests (December 2026), Opus 5.6 low scored 59 at $1.44 a task, medium 59 at $1.62, high 61 at $2.20, Sonnet 5.6 medium 49 at $0.74, and Sonnet 5.6 xhigh 57 at $2.83. Against Sonnet medium, low has to save repair rounds to pay for itself.
 - pi seats keep Sonnet as the default, and give a reason in the brief for Opus or Fable.
 
 Name models by tier and moving alias, never by an explicit version. A pinned version strands a seat a release behind.
@@ -67,8 +67,8 @@ Name models by tier and moving alias, never by an explicit version. A pinned ver
 | Tier | pi (OpenRouter) | Claude Code | Use for |
 |---|---|---|---|
 | **default** | `openrouter/~anthropic/claude-sonnet-latest` | `opus` at low effort | Building from a clear brief: a one-file fix, a grep-driven audit, a flake investigation, recon. The top tier or a real test checks its work. |
-| bug finding | `openrouter/~anthropic/claude-opus-latest` | `opus` at medium effort | Finding bugs in existing code, and checking whether a reported bug or claim is real. Not for building or fixing. |
-| **top** | `openrouter/~anthropic/claude-opus-latest` | `opus` at high effort | Review and verification of any change before it merges, design, security review, and hard debugging. Name which one in the brief. |
+| middle | `openrouter/~anthropic/claude-opus-latest` | `opus` at medium effort | Finding bugs in existing code, checking whether a reported bug or claim is real, harder fixes, hard debugging, and a fix that failed at low effort. |
+| **top** | `openrouter/~anthropic/claude-opus-latest` | `opus` at high effort | Review and verification of any change before it merges, design, security review, and a job that failed at medium effort. Name which one in the brief. |
 | small | `openrouter/~openai/gpt-luna-latest` | `haiku` | Pure lookups, and text-only edits such as docs (never a build or a test run). (GPT Luna is about 20× cheaper than the default. Use Haiku instead if your provider allows it.) |
 | rare | `openrouter/~anthropic/claude-fable-latest`, or Opus if your provider blocks it | `fable` (Fable 5) | Only these three, named in the brief: a tie-break on a tier-1 security or design PR when Opus review rounds conflict; the validator in a design crew; a short, high-judgment coordinator session. Never a worker, a routine reviewer, or a long-running coordinator. About 2.5× the top tier and 5× the default per token. |
 
