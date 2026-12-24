@@ -46,7 +46,7 @@ For each step, the skill uses the first tool in the row that you have. None of t
 
 Steps 1, 2, 7 and 8 only read, and the skill tells Claude not to install anything on production. Steps 3 to 5 run queries, create indexes and drop them. The skill runs them only on the copy, which is a restored or cloned database on a server that no user depends on. The skill also tells Claude not to clear the buffer pool or the plan cache on a server that other people or other agents use.
 
-The skill is an instruction, not a lock. Run Claude with a login that cannot change production. To block SQL writes on every server except the copy, also install the `sqlserver-write-guard` plugin from this marketplace.
+The skill is an instruction, not a lock. Run Claude with a login that cannot change production.
 
 The skill is for queries that read data. If the slow statement changes data, the skill asks you how to test it on the copy.
 
