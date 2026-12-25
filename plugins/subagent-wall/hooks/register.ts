@@ -13,6 +13,12 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit'])
 // Shell commands that change files or commit them.
 const SHELL_EDIT = /\bgit\b[^|;&\n]*\scommit\b|\b(sed|perl)\s+-\w*i|\.write(_text|_bytes)?\(|\b(Set-Content|Out-File)\b/
 
+// A zsh expansion flag, such as ${(f)F} or ${(j: :)args}, outside a quoted heredoc. Claude Code asks a person to
+// approve these even in bypass mode, so the subagent waits until someone looks.
+const ZSH_FLAG = /\$\{\([A-Za-z@%#~:. ]{1,10}\)[\w"$=^~:@{]/
+const QUOTED_HEREDOC = /<<-?\s*(['"])(\w+)\1[\s\S]*?\n\s*\2(?!\w)/g
+const hasZshFlag = (command: unknown) => ZSH_FLAG.test(String(command ?? '').replace(QUOTED_HEREDOC, ''))
+
 // What stays allowed past the limit: git and gh commands, and note writes.
 const GIT_GH = /^(git|gh)(\s|$)/
 const isNote = (path: unknown) => /\.(md|txt)$/.test(String(path ?? '').trim().toLowerCase())
@@ -99,6 +105,14 @@ export const register: Register = (on, options) => {
 
   on('tool.call', async ($, e, next) => {
     const id = e.agentId
+    if (id && e.tool === 'Bash' && hasZshFlag(e.command)) {
+      return {
+        deny:
+          'subagent-wall: a zsh expansion flag such as ${(f)F} stops at an approval prompt and waits for a person. ' +
+          'Make one call per file, or loop with: printf \'%s\\n\' "$F" | while IFS= read -r f; do ...; done',
+      }
+    }
+
     const tracked = id ? (await read($, agents))[id] : undefined
     if (!id || !tracked) {
       return next(e)

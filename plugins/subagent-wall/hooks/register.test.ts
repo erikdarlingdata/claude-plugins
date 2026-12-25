@@ -202,3 +202,27 @@ test('an agent stored by an older version, without lastReportSlot, still reports
   expect(older).toBe(false)
   expect((await $.tool.call(ls('r5'))).context ?? []).toEqual([])
 })
+
+test('a zsh expansion flag is refused at once in a subagent, and only there', async ($, on) => {
+  engine(on, 'z1')
+  const deny = async (command: string, id: string | undefined = 'z1') =>
+    (await $.tool.call(call(id, { tool: 'Bash', command }))).deny
+  for (const command of [
+    'F=$(git ls-files); for f in ${(f)F}; do cat $f; done',
+    'P=(${(f)"$(git diff --name-only dev)"})',
+    'files=("${(@f)$(git diff --name-only)}")',
+    'for f in ${(u)=F}; do echo $f; done',
+    'echo ${#${(j: :)args}}',
+    "cat <<'E' > a.txt\nx\nE\necho ${(z)H}",
+  ]) expect(await deny(command)).toMatch(/zsh expansion flag/)
+
+  for (const command of [
+    'for f in $F; do echo ${f%.cs} ${#F} ${F:-x} $(date); done',
+    "cat <<'E' > run.zsh\nfor f in ${(f)F}; do echo $f; done\nE",
+    'node -e \'console.log(`${(from||"").slice(5)}`, `${(a + b).toFixed()}`, `${(x)}`)\'',
+    "python3 -c 'print(f\"${(c+o)*p/1e6:.0f}\")'",
+    'git grep "ANY(${(scopedToServer ? 1 : 2)}"',
+  ]) expect(await deny(command)).toBeUndefined()
+
+  expect((await $.tool.call(call(undefined, { tool: 'Bash', command: 'echo ${(f)F}' }))).deny).toBeUndefined()
+})
