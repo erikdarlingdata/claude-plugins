@@ -578,7 +578,9 @@ missing folder, create the folder once.
 A wall-clock limit for subagents. After a warning time, a subagent is told to finish up. After the
 limit, it can only run `git` and `gh` commands and write `.md` or `.txt` files. It commits, reports
 and ends instead of running on. It also nudges a code-changing subagent that has a lot of context
-but no edited file to stop exploring and make the change. The main session is never limited.
+but no edited file to stop exploring and make the change. A Bash command with a zsh expansion flag, such
+as `${(f)F}`, is refused at once, because it stops at an approval prompt and waits for a person, even in
+bypass mode. The main session is never limited.
 
 ```
 /plugin install subagent-wall@erikdarling
