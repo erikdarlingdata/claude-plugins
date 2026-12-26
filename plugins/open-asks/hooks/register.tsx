@@ -19,8 +19,9 @@ const RULE = {
     'Open asks: every time a reply asks the user a question or leaves a decision to them, record each one with ' +
     'ask_add before the reply ends: the full question with the context needed to answer it, and your ' +
     'recommendation. When a user message answers, declines or moots one, call ask_resolve with its id before acting ' +
-    'on it. Whenever a reply mentions open asks, write each one out in full with your recommendation; never refer to ' +
-    'them by id or number alone.',
+    'on it. Write an ask out in full in the reply that raises it. After that, mention it only when something about it ' +
+    'changed or the user asks about it: the band already shows it. When a reply does mention one, write it out in ' +
+    'full with your recommendation; never refer to an ask by id or number alone.',
 } as const
 
 const book = atom({ plugin: 'open-asks', key: 'book' } as const, { asks: [], nextId: 1 } as Book)
