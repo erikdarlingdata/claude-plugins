@@ -53,7 +53,7 @@ wakes is the bill.
 
 ## 2. Model choice
 
-**On Claude Code, run subagents on Opus at low effort. When low fails or the job is harder, use medium, and use high only when medium fails or for the reviews below** (Erik, 2026-12-23: "swap all sonnet for opus low", then "yeah let's do it"; 2026-12-24: "maybe try medium instead of high more often?"). This is a trial until 2026-12-26 and replaces his 2026-12-15 rule to use Sonnet as much as possible.
+**On Claude Code, run subagents on Opus at low effort. When low fails or the job is harder, use medium, and use high only when medium fails or for the reviews below** (Erik, 2026-12-23: "swap all sonnet for opus low", then "yeah let's do it"; 2026-12-24: "maybe try medium instead of high more often?"). This is a trial until 2026-12-30 and replaces his 2026-12-15 rule to use Sonnet as much as possible. Until then the PerformanceMonitor seat alone splits routine fixes to compare the two: odd issue numbers on Sonnet at medium effort, even ones on Opus at low (Erik, 2026-12-26).
 
 - Name the effort in every dispatch (`model: "opus"`, `effort: "low"`). With no effort named, the session's settings decide, and they are often high or xhigh.
 - Redo at medium when a low subagent gives up, or when its work still fails review after one repair. Redo at high only when medium fails too. Start a harder fix or hard debugging at medium.
@@ -386,6 +386,10 @@ standing-prompt cap, and ranking. Name any violation in the next report to the o
 - **A bad rule** conflicts with another rule, costs more than it saves, is out of date, or had to be worked around.
 - **Fix the ones in your own scope.** A fix in code another session owns goes to that session on its message bus,
   and a subagent's goes to whoever dispatched it, with evidence (calls, minutes, tokens, rounds).
+- **Before you blame a change for a problem, check an earlier busy day for the same problem.** If it was there
+  before the change, the change did not start it, though it can have made it worse.
+- **Anything that saves a copy on every run says how many it keeps and what deletes the rest.** That covers disk
+  snapshots, backups, logs and result files.
 - **Follow a rule you think is wrong until it changes, and flag it.** Never work around a safety, security or
   hard-never rule.
 - **A report that ends a piece of work ends with one line on its biggest cost, in numbers:** what it cost
@@ -425,6 +429,9 @@ owner more than any mistake it prevents, and an ask repeated by several sessions
 - **Before you ask, read your own notes.** If a note already says who decides, or says that the item is noise, do
   not ask. When two sessions need the same decision, they agree on the split between them, and one session asks
   the owner once and tells the other the answer.
+- **Before you tell the owner that you have no access, look for a login already approved for that work.** Check your
+  charter, your notes and the session that runs the system. If there is none, ask the session that hands out access.
+  Never use a login that was approved for other work.
 - **Wake a session only when it must act.** A message that asks the receiver to do something, or names a
   deadline, always wakes it: never send it with a quiet flag (on seat-mesh, `--quiet`). A message that needs
   nothing back (an acknowledgement, a result, a "done") does not wake it.
