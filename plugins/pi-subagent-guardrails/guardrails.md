@@ -337,7 +337,8 @@ Also:
   can't be merged from the UI. On 2026-09-23 three PRs opened ready were merged mid-verification, and one put a
   regression on dev.
 - If the operator is unavailable (overnight), keep working down the ranked queue. When it's done, take an issue that nobody
-  works on. Hold only what needs the operator's OK: going over the section 1 caps, publishing and spending.
+  works on. Hold only what needs the operator's OK: going over the section 1 caps, publishing, spending, and
+  production changes or formal approvals that they have not already approved.
 
 ## 6. What is enforced mechanically, and what isn't
 
