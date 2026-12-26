@@ -53,7 +53,7 @@ wakes is the bill.
 
 ## 2. Model choice
 
-**On Claude Code, run subagents on Opus at low effort. When low fails or the job is harder, use medium, and use high only when medium fails or for the reviews below** (Erik, 2026-12-23: "swap all sonnet for opus low", then "yeah let's do it"; 2026-12-24: "maybe try medium instead of high more often?"). This is a trial until 2026-12-30 and replaces his 2026-12-15 rule to use Sonnet as much as possible. Until then the PerformanceMonitor seat alone splits routine fixes to compare the two: odd issue numbers on Sonnet at medium effort, even ones on Opus at low (Erik, 2026-12-26).
+**On Claude Code, run subagents on Opus at low effort. When low fails or the job is harder, use medium, and use high only when medium fails or for the reviews below** (Erik, 2026-12-23: "swap all sonnet for opus low", then "yeah let's do it"; 2026-12-24: "maybe try medium instead of high more often?"). This is a trial until 2027-01-02 and replaces his 2026-12-15 rule to use Sonnet as much as possible. Until then the PerformanceMonitor seat alone splits routine fixes to compare the two: odd issue numbers on Sonnet at medium effort, even ones on Opus at low (Erik, 2026-12-26).
 
 - Name the effort in every dispatch (`model: "opus"`, `effort: "low"`). With no effort named, the session's settings decide, and they are often high or xhigh.
 - Redo at medium when a low subagent gives up, or when its work still fails review after one repair. Redo at high only when medium fails too. Start a harder fix or hard debugging at medium.
