@@ -430,7 +430,7 @@ that match `pacing_types`. For example:
 Never paste full test output. Grep for the failures and the totals.
 Read files by offset and limit. Never read a whole large file.
 GitHub's REST quota (5,000 calls an hour) is shared by every session and agent on the account. Read code, history and diffs with git. Never poll `gh` in a loop. Never crawl runs, jobs, logs or artifacts in bulk. Work that needs more than about 50 `gh` calls gets the dispatcher's OK and a call budget first. When you must read from GitHub, run `gh` through `recipes/scripts/ghq.py` in the claude-plugins repo: it refuses under a reserve and caches reads.
-One command per shell call. Never chain commands with `&&`, `||` or a semicolon, never `cd` before another command (use absolute paths or `git -C`), and never delete recursively. A pipe into `head`, `tail`, `grep` or `cut` is fine. A chained call can wait hours for a permission prompt nobody sees, or time out. A denied or timed-out chained call is not a ban on the work: split it into single commands and run each one. Only a single command that is denied again is off limits: skip that step, name it in your report and finish the rest.
+Never delete recursively (`rm -r`, `rm -rf`), and never `rm` a path with `..` in it: Claude Code can hold such a delete for hours for an approval nobody sees, even in bypass mode. Make a new uniquely named folder instead. `rm -f <absolute path>` is fine. Chained commands are fine in bypass mode. In any other mode, send one command per call. If a chain is denied or times out, split it and run each command. If a single command is denied again, skip that step, name it in your report and finish the rest.
 
 # Pacing
 

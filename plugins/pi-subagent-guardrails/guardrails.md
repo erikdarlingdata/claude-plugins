@@ -48,8 +48,9 @@ wakes is the bill.
 - **Workflow and multi-model fan-out tools need the operator's explicit ask every time** (see the tool table). A call that
   fans out to N models counts as N agents against the caps; a pi `fusion_*` call is 5.
 - **Finished agents stop; they don't idle.** Stop background tasks you no longer need. A seat whose queue is done
-  tells the operator and stops sending itself work. In a live session, every incoming message re-reads its whole
-  context. The operator decides whether to end the seat, and asks for a handoff when they do.
+  takes an issue that nobody works on. With none left, it tells the operator and stops sending itself work. In a live
+  session, every incoming message re-reads its whole context. The operator decides whether to end the seat, and asks
+  for a handoff when they do.
 
 ## 2. Model choice
 
@@ -372,7 +373,7 @@ at or below these rules. The pi settings below are the recommended ones; the plu
   whole-file reads of large files), but sets no time or context limit. Every other rule here is honor system there.
 
 **Honor system everywhere:** the 8-subagent cap where no harness enforces it, follow-up discipline, no running handoff files, the
-standing-prompt cap, and ranking. Name any violation in the next report to the operator.
+standing-prompt cap, and ranking.
 
 ## 7. Self-improvement
 
