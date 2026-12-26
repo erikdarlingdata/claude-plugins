@@ -1,6 +1,6 @@
 {
   "name": "open-asks",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A band above the prompt listing each question the session is waiting on from the person, with the recommended answer, trimmed as each is answered; ask_add / ask_resolve / ask_list tools for the model and an /asks command",
   "types": "./types/index.d.ts",
   "author": { "name": "Erik Darling", "email": "erik@erikdarling.com", "url": "https://erikdarling.com" },

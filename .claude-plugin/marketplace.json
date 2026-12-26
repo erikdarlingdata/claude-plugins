@@ -278,7 +278,7 @@
       "displayName": "Open Asks",
       "source": "./plugins/open-asks",
       "description": "A band above the prompt listing each question the session is waiting on from you, with the recommended answer, trimmed as each is answered. Adds ask_add, ask_resolve and ask_list tools for the model and an /asks command.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": {
         "name": "Erik Darling",
         "email": "erik@erikdarling.com",
