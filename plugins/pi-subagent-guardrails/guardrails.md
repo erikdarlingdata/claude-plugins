@@ -313,8 +313,7 @@ Write the ranked queue, show it to the operator, get an OK, then work top-down.
 Also:
 - PerformanceMonitor seats only: before a release cut, start tier 1-2 work first. Nothing is parked for after the
   cut: work not ready by the cut ships in the next release. Only Erik holds or defers work (Erik 12-09).
-- An issue filed mid-wave joins the queue at its tier. It doesn't jump to "now" unless it is tier 1. **Filing an
-  issue is not permission to work it.**
+- An issue filed mid-wave joins the queue at its tier. It doesn't jump to "now" unless it is tier 1.
 - The tiers order new work. They are never a reason to file a small fix instead of doing it: a gap in something you
   just shipped, or a small in-lane defect (under ~30 minutes), gets fixed now (the "Finish the work" rule).
 - Re-rank at every wave boundary.
