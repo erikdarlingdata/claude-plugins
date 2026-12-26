@@ -336,8 +336,8 @@ Also:
 - **Agent PRs open as drafts** (`gh pr create --draft`); the coordinator readies each one after verifying it. A draft
   can't be merged from the UI. On 2026-09-23 three PRs opened ready were merged mid-verification, and one put a
   regression on dev.
-- If the operator is unavailable (overnight), work only the pre-approved slice. When it's done, stop. Don't extend the queue
-  yourself.
+- If the operator is unavailable (overnight), keep working down the ranked queue. When it's done, take an issue that nobody
+  works on. Hold only what needs the operator's OK: going over the section 1 caps, publishing and spending.
 
 ## 6. What is enforced mechanically, and what isn't
 
