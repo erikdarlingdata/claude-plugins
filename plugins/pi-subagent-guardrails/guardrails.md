@@ -382,6 +382,11 @@ standing-prompt cap, and ranking.
   finishes, compare its time, tokens, failed builds and rework with what the task needed. Fix the cause in the same
   turn, and tell the owner in one line with the number. The owner (12-22): "i don't want to have to ask if
   everything is going well for them to be brought to my attention if necessary."
+- **Shift left: a mistake seen twice gets a check, not another sentence in a brief.** Put the check at the earliest
+  point that could catch the mistake. For code, try in this order: a required parameter or a type, a banned call, a
+  behavior test. Never use a test that reads source text, because it breaks on correct changes. For process, use a
+  script or a hook. See the check fail without the fix, then delete the brief line that it replaces. What no check
+  can catch stays as text.
 - **Inefficiency** is rework, review rounds or checks that change nothing, tests that never catch a defect, waits,
   relays, and prompt text that costs tokens and changes nothing.
 - **A bad rule** conflicts with another rule, costs more than it saves, is out of date, or had to be worked around.
