@@ -10,6 +10,8 @@ between every character:
 - `grep PlanAffectingConvert plan.sqlplan` matches nothing, even when the plan is
   full of implicit conversions. It reports no match rather than an error, so a
   negative result is worthless.
+- `rg` finds the text only when the file starts with a byte order mark. Without
+  one, it matches nothing and reports no error either.
 - `head`, `cat`, and `wc -l` produce garbage.
 
 Convert first:

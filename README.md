@@ -44,8 +44,8 @@ conclusions that sound authoritative and are wrong:
 It also ships `scripts/extract.py`, which flattens a `.sqlplan` into a compact
 digest. This is not a convenience:
 
-- `.sqlplan` files are **UTF-16**, so `grep` silently matches nothing and reports
-  no error. A negative result from `grep` on a plan file is worthless.
+- `.sqlplan` files are **UTF-16**, so plain `grep` silently matches nothing and
+  reports no error. A negative result from `grep` on a plan file is worthless.
 - Some plans are UTF-8 bytes that still declare `encoding="utf-16"`, because they
   were opened and re-saved. Strict XML parsers reject them.
 - A trivial two-table join is 120 KB. Real plans run to megabytes. Reading one
