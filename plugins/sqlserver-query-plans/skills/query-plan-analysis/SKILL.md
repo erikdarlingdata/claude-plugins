@@ -21,9 +21,10 @@ from forming the opinion first.
 - They are large. A trivial two-table join runs 120 KB; real plans run into
   megabytes. Reading one wastes your context and you will still miss things,
   because the interesting attributes are scattered across thousands of lines.
-- They are usually **UTF-16**, so `grep`, `rg`, and friends silently match
-  nothing. Finding no `PlanAffectingConvert` in a UTF-16 plan tells you
-  nothing at all about whether the plan contains one.
+- They are usually **UTF-16**, so plain `grep` silently matches nothing. `rg`
+  reads UTF-16 only when the file starts with a byte order mark, and without
+  one it matches nothing too. Finding no `PlanAffectingConvert` in a UTF-16
+  plan tells you nothing at all about whether the plan contains one.
 - Some plans lie about their own encoding: SSMS writes UTF-16, but a plan
   that has been opened and re-saved is often UTF-8 bytes still declaring
   `encoding="utf-16"`. Strict XML parsers reject those.
