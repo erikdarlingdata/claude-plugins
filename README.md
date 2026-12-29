@@ -3,6 +3,8 @@
 A [Claude Code plugin marketplace](https://code.claude.com/docs/en/plugin-marketplaces)
 from [Darling Data](https://erikdarling.com).
 
+Read these docs as a website: <https://erikdarlingdata.github.io/claude-plugins/>
+
 ```
 /plugin marketplace add erikdarlingdata/claude-plugins
 ```

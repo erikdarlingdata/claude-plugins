@@ -1,0 +1,58 @@
+site_name: Darling Data Claude Code plugins
+site_url: https://erikdarlingdata.github.io/claude-plugins/
+repo_url: https://github.com/erikdarlingdata/claude-plugins
+repo_name: erikdarlingdata/claude-plugins
+docs_dir: docs-site
+strict: true
+
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.indexes
+    - navigation.prune
+    - navigation.top
+    - search.suggest
+    - content.code.copy
+    - content.action.edit
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+plugins:
+  - search
+
+# The hook adds the repo's markdown files as pages and builds the nav.
+hooks:
+  - docs-site/site_hook.py
+
+exclude_docs: |
+  /site_hook.py
+  /requirements.txt
+  __pycache__/
+
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    anchors: warn
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+      # Heading ids match GitHub's, so the #anchor links in the pages work in both places.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.magiclink
