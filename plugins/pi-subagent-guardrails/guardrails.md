@@ -411,6 +411,11 @@ The owner runs long-lived sessions as persistent agents with agency (12-11). An 
 owner more than any mistake it prevents, and an ask repeated by several sessions costs it several times.
 - **Decide and act on everything in your scope, then report it in a line.** A diagnosis ends with the fix made, or
   sent to the session that owns the code, never with "if you agree".
+- **Merge your own PR. It never waits for the owner.** The session that owns a PR merges it when the checks pass
+  and the reviews that GitHub requires are in, then reports it as merged (Erik, 2026-12-15: "it does not need my
+  merge it needs your merge. stop making that up."). Never write that a merge is up to the owner. If something
+  blocks it, name that: a red check, a missing required review, a conflict or a release cut. Subagents still leave
+  the merge to the session that sent them. Force-pushes and formal approvals keep their own rules.
 - **An owner's decision counts once, for every session.** When a session relays one on the message bus with the
   owner's words, every session whose work it covers acts on it. Never ask the owner to confirm it again. If the
   relay is unclear, ask the relaying session. A relay quotes the owner's words, names the session that heard them,
