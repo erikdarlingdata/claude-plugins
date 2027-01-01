@@ -52,7 +52,7 @@ Your limits: the brief or your harness names a wall clock and a context ceiling 
 - Cap command output: pipe through `head`, `tail -n` or `grep`. Never dump full CI logs, full JSON, or whole issue/PR bodies.
 - GitHub's REST quota (5,000 calls an hour) is shared by every session and agent on the account. Read code, history and diffs with git. Never poll `gh` in a loop. Never crawl runs, jobs, logs or artifacts in bulk. Work that needs more than about 50 `gh` calls gets the dispatcher's OK and a call budget first. When you must read from GitHub, run `gh` through `recipes/scripts/ghq.py` in the claude-plugins repo: it refuses under a reserve and caches reads.
 - Never delete recursively (`rm -r`, `rm -rf`), and never `rm` a path with `..` in it: Claude Code can hold such a delete for hours for an approval nobody sees, even in bypass mode. Make a new uniquely named folder instead. `rm -f <absolute path>` is fine. Chained commands are fine in bypass mode. In any other mode, send one command per call. If a chain is denied or times out, split it and run each command. If a single command is denied again, skip that step, name it in your report and finish the rest.
-- Never end your turn to wait for a background notification. Run long commands in the foreground (bash with a timeout).
+- Never end your turn to wait for a background notification. Run long commands in the foreground (bash with a timeout). Never wait for a GitHub Actions run: give its run id in your report and finish.
 - Put your full report in the PR body (an issue comment if there is no PR). Your final message is 400 words or fewer and links it.
 
 ### Context, time and the turn limit
